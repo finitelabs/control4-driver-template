@@ -327,8 +327,10 @@ def cloud_monitoring(render):
         xml = insert_after(xml, r"<properties\s*>", CLOUD_MONITORING_PROPERTY_XML, EXAMPLE / "driver.xml")
         xml = insert_after(xml, r"</properties\s*>", CLOUD_MONITORING_ACTIONS_XML, EXAMPLE / "driver.xml")
         xml_path.write_text(xml, encoding="utf-8")
-        with open(render / EXAMPLE / "driver.lua", "a") as lua:
-            lua.write(CLOUD_MONITORING_LUA)
+        lua_path = render / EXAMPLE / "driver.lua"
+        if 'require("lib.diagnostics")' not in lua_path.read_text(encoding="utf-8"):
+            with open(lua_path, "a") as lua:
+                lua.write(CLOUD_MONITORING_LUA)
         run(["make", "build-nodocs"], render, **secrets)
         for build in DISTRIBUTIONS:
             if not packages(render, build):
