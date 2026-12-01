@@ -1666,8 +1666,18 @@ do
     { "a nil message type passed on", 2, { {}, nil }, CALL_TYPE },
     { "a nil 5th passed on", 3, { {}, "COMMAND", nil }, FIFTH },
     { "a string 5th", 3, { {}, "COMMAND", "x" }, FIFTH },
-    { "no parameters", 2, { nil, "NOTIFY" }, "Error: 3rd parameter must be a string (strValue) or table (tParams)" },
-    { "no parameters passed on", 1, { nil }, "Error: 3rd parameter must be a string (strValue) or table (tParams)" },
+    {
+      "no parameters",
+      2,
+      { nil, "NOTIFY" },
+      "Error: 3rd parameter must be a string (strValue) or table (tParams)",
+    },
+    {
+      "no parameters passed on",
+      1,
+      { nil },
+      "Error: 3rd parameter must be a string (strValue) or table (tParams)",
+    },
     { "too few arguments", 0, {}, TOO_FEW },
   }
   for _, case in ipairs(proxyCalls) do
@@ -1783,6 +1793,52 @@ do
     F.dofileBuild(path, "neither")
   end, "neither")
   os.remove(path)
+end
+
+T.section("C4:url() starts a transfer that never answers")
+do
+  USER_AGENT = nil
+  local sentHeaders
+  local transfer = C4.url
+  C4.url = function()
+    local t = transfer(C4)
+    function t:Get(_, headers)
+      sentHeaders = headers
+      return self
+    end
+    return t
+  end
+  local settled = false
+  require("lib.http"):get("http://192.0.2.1/status", nil, { maxBytes = 1000 }):next(function()
+    settled = true
+  end, function()
+    settled = true
+  end)
+  C4.url = transfer
+  T.eq(
+    "the User-Agent names the driver's model and version",
+    sentHeaders and sentHeaders["User-Agent"],
+    "Control4/" .. C4:GetVersionInfo().version .. "/Example Driver/1"
+  )
+  T.falsy("and the request stays pending", settled)
+  USER_AGENT = nil
+end
+
+T.section("ShimFireTimers fires only the timers it names")
+do
+  require("drivers-common-public.global.timer")
+  local fired = {}
+  for _, name in ipairs({ "Wanted", "Window" }) do
+    SetTimer(name, 60 * 60 * 1000, function()
+      fired[#fired + 1] = name
+    end)
+  end
+  ShimFireTimers("Wanted")
+  T.eq("the named one fires", fired, { "Wanted" })
+  ShimFireTimers("NotArmed")
+  T.eq("a name with no timer fires nothing", fired, { "Wanted" })
+  ShimFireTimers()
+  T.eq("with no name, the rest fire", fired, { "Wanted", "Window" })
 end
 
 T.finish()

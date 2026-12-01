@@ -1,5 +1,5 @@
 -- lib.diagnostics: when Cloud Monitoring reports, what it posts and where, and the driver's own points; and that
--- each driver's late init goes through wrapLateInit.
+-- every driver reports, its late init going through wrapLateInit.
 --
 -- Run from the driver root:
 --   make test
@@ -424,7 +424,7 @@ T.falsy("with the property Disabled it turns off", late:isEnabled())
 T.eq("and sends nothing", #sent, 0)
 Properties["Cloud Monitoring"] = nil
 
-T.section("Each driver that reports wraps its late init with wrapLateInit")
+T.section("Each driver reports, and wraps its late init with wrapLateInit")
 local drivers = (debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./") .. "../drivers/"
 local pipe = assert(io.popen(string.format("ls %q 2>/dev/null", drivers)))
 for name in pipe:lines() do
@@ -433,7 +433,7 @@ for name in pipe:lines() do
   if fh then
     fh:close()
   end
-  if src:find('require%("lib%.diagnostics"%)') then
+  if fh then
     -- Each open #ifdef/#ifndef: true inside DRIVERCENTRAL, false in its other branch, nil for another symbol.
     local open, defined, wrapped = {}, false, false
     for line in (src .. "\n"):gmatch("([^\n]*)\n") do
@@ -462,7 +462,7 @@ for name in pipe:lines() do
         wrapped = inDc
       end
     end
-    T.truthy(name .. " wraps its late init, in DriverCentral builds only", wrapped)
+    T.truthy(name .. " reports, wrapping its late init in DriverCentral builds only", wrapped)
   end
 end
 pipe:close()

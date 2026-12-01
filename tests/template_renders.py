@@ -26,6 +26,8 @@ from pathlib import Path
 
 import yaml
 
+from build_checks import CLOUD_MONITORING_LUA
+
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_DRIVERS = ROOT / "example-driver" / "drivers"
 # example_light is an adapter over lib.light, so only a render with the light token gets it, and its rig.
@@ -103,6 +105,12 @@ def add_example(name, directory):
                     sys.exit(f"{path} has no {old} to rename")
                 path.write_text(text.replace(old, new, 1), encoding="utf-8")
             print(f"added {embedded}, a copy of the example driver, for {pair.split(':')[0]} to embed")
+    # test_diagnostics_reporting fails a driver that never reports, in a repo that ships lib.diagnostics.
+    if answers(RENDERS / f"{name}.yml").get("cloud_diagnostics"):
+        for lua in sorted(drivers.glob("*/driver.lua")):
+            with open(lua, "a", encoding="utf-8") as f:
+                f.write(CLOUD_MONITORING_LUA)
+        print("wired Cloud Monitoring into each example driver")
 
 
 def file_list(directory):
