@@ -864,6 +864,11 @@ instance's memory use and largest tables, and a report of each error it hits, to
 InfluxDB. Its header and LuaDoc say what a report holds and what is scrubbed
 from an error before it is sent.
 
+A driver's action can send a report a person asks for with `sendReport`, as a
+`device_report` in the logs database. It goes whether Cloud Monitoring is
+enabled or not, since the press is the request, and an OSS build prints it in
+the Lua output instead.
+
 It takes four build secrets inside an `#ifdef DRIVERCENTRAL`, so an OSS build
 carries none and never reports:
 
