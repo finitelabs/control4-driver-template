@@ -1046,21 +1046,14 @@ function Diagnostics:_writeErrorLog(message, traceback, source, timestamp)
   self:_post(line, self._server.logsDb)
 end
 
---- The text in parts of at most `max` bytes, each cut after a line where one fits.
+--- The text in parts of at most `max` bytes, each cut after a line. No line is longer than `max`: sendReport's
+--- scrub caps each one.
 --- @param text string
 --- @param max number
 --- @return string[]
 local function splitReport(text, max)
   local parts, current = {}, ""
   for line in (text:gsub("\n?$", "\n")):gmatch("([^\n]*)\n") do
-    while #line > max do
-      if current ~= "" then
-        table.insert(parts, current)
-        current = ""
-      end
-      table.insert(parts, line:sub(1, max))
-      line = line:sub(max + 1)
-    end
     local joined = current == "" and line or current .. "\n" .. line
     if #joined > max then
       table.insert(parts, current)
