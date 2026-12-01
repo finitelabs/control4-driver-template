@@ -111,9 +111,12 @@ There is no other module-to-module gating: every other `src/lib/*.lua` renders u
 `gen-squishy` bundles only what a driver actually requires, so a rendered-but-unused
 module is zero bytes in the `.c4z`. A new `src/lib` file needs no `_exclude` entry.
 
-Every repo builds both distributions, `drivercentral` and `oss`, so nothing is
-gated on a distribution. `dc_pid` names the DriverCentral product and renders
-into `src/lib/drivercentral.lua`.
+Every repo builds both distributions, `drivercentral` and `oss`, so no answer
+gates a file on a distribution. A repo outside finitelabs that doesn't ship to
+DriverCentral can set `DISTRIBUTIONS := oss` in `Makefile.local`.
+`check-distributions` stops any build that leaves out `oss`, since releases are
+built from it, and the `narrowed` build check covers both cases. `dc_pid` names
+the DriverCentral product and renders into `src/lib/drivercentral.lua`.
 
 `_skip_if_exists` holds `CHANGELOG.md`, `src/constants.lua`, `.env.default`,
 `resources/Driver Icons.sketch` and `resources/drivercentral/**` except
