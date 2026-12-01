@@ -195,6 +195,9 @@ def check_upload_retention(data, directory):
     skipped = text.count("if: always() && hashFiles('drivers/*/driver.xml') != ''")
     if skipped != uploads:
         return [f"every upload step in build.yml must skip a repo with no driver yet ({skipped} of {uploads} do)"]
+    unbuilt = [d for d in ("drivercentral", "oss") if f"hashFiles('dist/{d}/**') != ''" not in text]
+    if unbuilt:
+        return [f"the {', '.join(unbuilt)} upload in build.yml must skip a distribution the build didn't make"]
     return []
 
 
