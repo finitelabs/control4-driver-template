@@ -143,7 +143,11 @@ In `resources/Driver Icons.sketch`:
    make that about 15% darker.
 2. Replace the circle in the `Icon` and `Icon White` symbols with the brand's icon mark, taken
    from its official SVG kit.
-3. In `Documentation Header`, replace `Brand Logo` with the brand's logo and set the driver name.
+3. In `Documentation Header`, replace `Brand Logo` with the brand's logo and set the driver name,
+   or delete the name when the logo already spells it. Keep the frame at 3358x649, so every
+   driver's header shows at the same height in the docs, with the logo at its full height (its full
+   width when it is wider), left-aligned and not cropped. The Finite Labs logo is never in this
+   file: the template ships it.
 4. Leave the grids hidden, or they end up in the exports.
 
 Then `make icons` exports everything to `dist/icons/`:
@@ -160,9 +164,12 @@ fill from both frames so the icons stay transparent, and change the copy for tha
 then exports its icons to `www/icons/` as `<id>_experience_70.png` and so on, at the same 18 sizes.
 
 It also refreshes each of those files a driver already has under `drivers/*/www/`, and the
-repo-root `documentation/images/header.png` a root-docs README is built from. Run
-`make docs-readme`, then commit what both refreshed, so `make icons` leaves a clean tree. For a new driver,
-copy the ones it uses from `dist/icons/www/` into `drivers/<name>/www/` once.
+repo-root `documentation/images/header.png` a root-docs README is built from, then compresses them
+with `make images`. Run `make docs-readme`, then commit what both refreshed together with the Sketch
+file, so `make icons` leaves a clean tree. For a new driver, copy the ones it uses from
+`dist/icons/www/` into `drivers/<name>/www/` once and run `make images`. Every driver that carries
+the brand ships all 18 sizes, a companion included; a companion for a generic class of device ships
+none and takes the proxy's icons.
 
 ### Update an Existing Driver with Latest Template
 
