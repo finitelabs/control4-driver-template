@@ -1666,18 +1666,8 @@ do
     { "a nil message type passed on", 2, { {}, nil }, CALL_TYPE },
     { "a nil 5th passed on", 3, { {}, "COMMAND", nil }, FIFTH },
     { "a string 5th", 3, { {}, "COMMAND", "x" }, FIFTH },
-    {
-      "no parameters",
-      2,
-      { nil, "NOTIFY" },
-      "Error: 3rd parameter must be a string (strValue) or table (tParams)",
-    },
-    {
-      "no parameters passed on",
-      1,
-      { nil },
-      "Error: 3rd parameter must be a string (strValue) or table (tParams)",
-    },
+    { "no parameters", 2, { nil, "NOTIFY" }, "Error: 3rd parameter must be a string (strValue) or table (tParams)" },
+    { "no parameters passed on", 1, { nil }, "Error: 3rd parameter must be a string (strValue) or table (tParams)" },
     { "too few arguments", 0, {}, TOO_FEW },
   }
   for _, case in ipairs(proxyCalls) do
