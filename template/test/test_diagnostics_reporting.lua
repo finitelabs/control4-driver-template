@@ -346,7 +346,8 @@ T.section("A build without the server prints the report instead")
 local printed
 sent = posted(function()
   local _, _, out = T.capture(function()
-    result = settled(fresh({ url = "", token = "", metricsDb = "", logsDb = "" }):sendReport("zigbee_device", "Model: Thing"))
+    result =
+      settled(fresh({ url = "", token = "", metricsDb = "", logsDb = "" }):sendReport("zigbee_device", "Model: Thing"))
   end)
   printed = out
 end)
