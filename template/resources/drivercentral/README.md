@@ -6,7 +6,7 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 | --- | --- | --- |
 | `banners/spotlight-4096x848` | 4096x848 | DriverCentral homepage spotlight banner (emailed to DriverCentral, not uploaded) |
 | `banners/launch-post-2400x1200` | 2400x1200 | Launch posts (c4forums, Reddit, Discord) |
-| `banners/facts-strip-2400x136` | 2400x136 | The first image in the listing's description: four facts in a row, three-quarters of the width, on a transparent background. Put it in a plain paragraph in the description, not a heading, which adds its own spacing |
+| `banners/facts-strip-1200x68` | 1200x68 | The first image in the listing's description: four facts in a row, three-quarters of the width, on a transparent background. Put it in a plain paragraph in the description, not a heading, which adds its own spacing |
 | `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch` |
 | `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |
 
@@ -29,7 +29,7 @@ Write it from the driver docs (Overview, Features, System Requirements, Compatib
 
 The sections come in this order, with the same headings in every listing.
 
-1. The facts strip image, in a plain paragraph. Upload `banners/facts-strip-2400x136.png` through the description editor and put the URL it gives in the `src`, at width 1200 and height 68. A GitHub URL won't load from a private repo. A beta driver's warning box follows it.
+1. The facts strip image, in a plain paragraph. Upload `banners/facts-strip-1200x68.png` through the description editor and put the URL it gives in the `src`, at width 1200 and height 68. A GitHub URL won't load from a private repo. A beta driver's warning box follows it.
 2. `## Overview` opens with the repo README's disclaimer in italics, with no "Disclaimer" label. One or two short paragraphs follow, on what it controls, how it connects (local or cloud, hub or none), and what the integrator gets in Control4. Lead with the outcome.
 3. `## Features` has 6 to 8 bullets, most valuable first, each a capability in integrator terms.
 4. `## Included drivers` has a `###` section of a line or two for each driver, when the product has more than one.
@@ -79,7 +79,7 @@ Every page takes its accent, `--accent`, from the repo's `primary_color`. The ba
 resources/drivercentral/render.sh
 ```
 
-This needs Google Chrome, python3 and a network connection (the pages load Inter from Google Fonts). It renders every page at 2x and overwrites the PNGs. Pass a directory to render somewhere else instead.
+This needs Google Chrome, python3 and a network connection (the pages load Inter from Google Fonts). It renders the banners and photos at 2x, and the facts strip at 1x, the size DriverCentral shows it, and overwrites the PNGs. Pass a directory to render somewhere else instead.
 
 Chrome sometimes hangs on a page. After 60 seconds on one page, `render.sh` stops Chrome and fails, naming the page; run it again. `RENDER_TIMEOUT` sets the limit in seconds.
 
