@@ -365,7 +365,9 @@ and the tree is clean (`verify-clean`).
 
 Every repo builds two distributions, each its own set of `.c4z` files with code
 paths selected by `#ifdef` directives: `drivercentral`, which defines
-`DRIVERCENTRAL`, and `oss`, which defines `OSS`.
+`DRIVERCENTRAL`, and `oss`, which defines `OSS`. A repo that ships only one sets
+`DISTRIBUTIONS` in `Makefile.local`, which `copier update` never touches, and CI
+uploads only the distributions the build made.
 
 The DriverCentral build reports to DriverCentral as the product named by the
 `dc_pid` answer in `.copier-answers.yml`. It is 0 until the product exists in
