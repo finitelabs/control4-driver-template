@@ -224,25 +224,41 @@ update-xml-modified: $(VENV_STAMP)
 .PHONY: docs docs-html docs-pdf docs-readme docs-drivercentral
 docs: docs-readme docs-html docs-pdf docs-drivercentral ## Generate all documentation
 
-# The README is committed, so it comes from the OSS docs, which never carry the support contacts.
-{% if readme_driver_slug == "root" %}
-docs-readme: preprocess $(VENV_STAMP)
+# A repo that narrows DISTRIBUTIONS in Makefile.local builds only what it lists, so
+# each docs target that reads one distribution's build skips itself when that
+# distribution isn't built. Makefile.local is included last, so the check is made
+# in the recipe, which expands once every makefile is read: a prerequisite list
+# here would still see the default.
+built = $(filter $(1),$(DISTRIBUTIONS))
+
+# The README is committed, so it comes from the OSS docs, which never carry the
+# support contacts. A repo that builds no oss keeps the README it has, as its only
+# docs are a DriverCentral build's, which carry those contacts.
+define DOCS_README
+{%- if readme_driver_slug == "root" %}
 	rm -rf ./images
 	@if [ -d documentation/images ]; then cp -r documentation/images .; fi
 	$(VENV_PY) tools/docs.py readme \
 		build/oss/documentation/index.md README.md
-{% else %}
-docs-readme: preprocess $(VENV_STAMP)
+{%- else %}
 	rm -rf ./images
 	@if [ -d build/oss/drivers/$(README_DRIVER)/www/documentation/images ]; then cp -r build/oss/drivers/$(README_DRIVER)/www/documentation/images .; fi
 	$(VENV_PY) tools/docs.py readme \
 		build/oss/drivers/$(README_DRIVER)/www/documentation/index.md README.md
-{% endif %}
+{%- endif %}
+endef
+
+docs-readme: preprocess $(VENV_STAMP)
+	$(if $(call built,oss),$(DOCS_README),@echo "No oss in DISTRIBUTIONS: README.md left as it is")
 
 # What a DriverCentral upload needs beyond the zip and the PDFs: the listing's
 # description, Revisions tab and images. It sits beside the zip integrators
-# download, not in it.
+# download, not in it. A repo that builds no drivercentral has no listing and
+# writes nothing under dist/drivercentral, so CI uploads no drivercentral artifact.
 docs-drivercentral: preprocess $(VENV_STAMP)
+	$(if $(call built,drivercentral),$(DOCS_DRIVERCENTRAL),@echo "No drivercentral in DISTRIBUTIONS: no DriverCentral listing")
+
+define DOCS_DRIVERCENTRAL
 	@rm -rf dist/drivercentral/listing && mkdir -p dist/drivercentral/listing
 	$(VENV_PY) tools/docs.py revisions \
 		build/drivercentral/{% if readme_driver_slug == "root" %}documentation{% else %}drivers/$(README_DRIVER)/www/documentation{% endif %}/index.md \
@@ -260,6 +276,7 @@ docs-drivercentral: preprocess $(VENV_STAMP)
 		mkdir -p "$(CURDIR)/dist/drivercentral/listing/$$(dirname "$$f")"; \
 		cp "$$f" "$(CURDIR)/dist/drivercentral/listing/$$f"; \
 	done
+endef
 
 docs-html: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \
