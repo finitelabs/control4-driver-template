@@ -107,7 +107,7 @@ build-ui-page: ## Check a page that embeds lib/ui ships the kit inline
 build-embedded: ## Check a host in embedded_drivers ships each driver it names in its package
 	$(PYTHON) tests/build_checks.py embedded "$(RENDER)"
 
-build-narrowed: ## Check make build passes with DISTRIBUTIONS narrowed to either distribution
+build-narrowed: ## Check make build passes with DISTRIBUTIONS := oss and stops when oss is left out
 	$(PYTHON) tests/build_checks.py narrowed "$(RENDER)"
 
 BUILD_LEG := render build-driverless render-example in-render-init build-doc-alerts in-render-check in-render-test \

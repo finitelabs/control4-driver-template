@@ -11,7 +11,7 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py cloud-monitoring DIR  Cloud Monitoring as CONTRIBUTING.md wires it reaches only DriverCentral
     tests/build_checks.py ui-page DIR           a page that embeds lib/ui ships it inline, in every distribution
     tests/build_checks.py embedded DIR          a host in embedded_drivers ships each driver it names in its package
-    tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS narrowed to either distribution
+    tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS := oss and stops when oss is left out
 
 encrypted, cloud-monitoring and ui-page each wire a probe into the example driver, run `make build-nodocs` with fake
 secrets, and put the files they edit back afterwards. Neither depends on how those files are formatted.
@@ -291,34 +291,43 @@ def readme_images(render):
 
 
 def narrowed(render):
-    """A repo that ships one distribution sets DISTRIBUTIONS in Makefile.local, as CONTRIBUTING.md says. make build
-    must pass with either one alone and leave nothing under the other, or CI's upload of the other would act on it.
+    """CONTRIBUTING.md's one supported narrowing is DISTRIBUTIONS := oss in Makefile.local. That build must pass and
+    write nothing under dist/drivercentral, or CI's drivercentral upload would act on it. oss can't be dropped, since
+    releases are built from it, so a build without it must stop with the error that says so, before it writes dist/.
     """
     problems = []
-    readme = render / "README.md"
-    for only in DISTRIBUTIONS:
-        other = next(d for d in DISTRIBUTIONS if d != only)
-        with restored(render, Path("Makefile.local"), Path("README.md")):
-            (render / "Makefile.local").write_text(f"DISTRIBUTIONS := {only}\n")
-            for build in DISTRIBUTIONS:
-                shutil.rmtree(render / "dist" / build, ignore_errors=True)
-            before = readme.read_bytes() if readme.is_file() else None
-            result = subprocess.run(["make", "build"], cwd=render, capture_output=True, text=True)
-            if result.returncode != 0:
-                lines = (result.stdout + result.stderr).splitlines()
-                why = next((line for line in reversed(lines) if "Error" in line), lines[-1] if lines else "")
-                problems.append(f"make build with DISTRIBUTIONS := {only} fails: {why.strip()[:200]}")
-                continue
+
+    def build_with(distributions):
+        (render / "Makefile.local").write_text(f"DISTRIBUTIONS := {distributions}\n")
+        for build in DISTRIBUTIONS:
+            shutil.rmtree(render / "dist" / build, ignore_errors=True)
+        return subprocess.run(["make", "build"], cwd=render, capture_output=True, text=True)
+
+    with restored(render, Path("Makefile.local")):
+        result = build_with("oss")
+        if result.returncode != 0:
+            lines = (result.stdout + result.stderr).splitlines()
+            why = next((line for line in reversed(lines) if "Error" in line), lines[-1] if lines else "")
+            problems.append(f"make build with DISTRIBUTIONS := oss fails: {why.strip()[:200]}")
+        else:
             # verify-clean is left out: the probe's own Makefile.local dirties the tree.
             if subprocess.run(["make", "verify-pdfs", "verify-size"], cwd=render).returncode != 0:
-                problems.append(f"make verify with DISTRIBUTIONS := {only} fails")
-            if not packages(render, only):
-                problems.append(f"with DISTRIBUTIONS := {only}, the {only} build made no package")
-            if (render / "dist" / other).exists():
-                problems.append(f"with DISTRIBUTIONS := {only}, the build still wrote dist/{other}")
-            if "oss" not in only and (readme.read_bytes() if readme.is_file() else None) != before:
-                problems.append(f"with DISTRIBUTIONS := {only}, the build rewrote README.md")
-    return report(problems, "make build passes with each distribution alone and writes nothing for the other")
+                problems.append("make verify with DISTRIBUTIONS := oss fails")
+            if not packages(render, "oss"):
+                problems.append("with DISTRIBUTIONS := oss, the oss build made no package")
+            if (render / "dist" / "drivercentral").exists():
+                problems.append("with DISTRIBUTIONS := oss, the build still wrote dist/drivercentral")
+
+        result = build_with("drivercentral")
+        if result.returncode == 0:
+            problems.append("make build with DISTRIBUTIONS := drivercentral passes, but oss can't be dropped")
+        elif "must include oss" not in result.stderr:
+            problems.append("make build with DISTRIBUTIONS := drivercentral fails without saying oss is required")
+        if any((render / "dist" / build).exists() for build in DISTRIBUTIONS):
+            problems.append("make build with DISTRIBUTIONS := drivercentral wrote dist/ before stopping")
+    return report(
+        problems, "make build passes with DISTRIBUTIONS := oss, and stops with its error when oss is left out"
+    )
 
 
 def encrypted(render):
