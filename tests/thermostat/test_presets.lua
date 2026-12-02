@@ -239,6 +239,26 @@ do
   T.eq("Off", last("HOLD_MODE_CHANGED"), { MODE = "Off" })
 end
 
+T.section("Until Next chosen over a deferred event holds; the event due is not applied")
+do
+  local t, adapter = fresh()
+  ReceivedFromProxy(PROXY, "SET_EVENTS", events({ { "Home", 3, 7, 0 }, { "Eco", 3, 9, 0 } }))
+  ReceivedFromProxy(PROXY, "SET_EVENT", { PRESET = "Home" })
+  ReceivedFromProxy(PROXY, "SET_MODE_HOLD", { MODE = "Permanent" })
+  ReceivedFromProxy(PROXY, "SET_EVENT", { PRESET = "Eco" })
+  local n = #adapter.sent
+  ReceivedFromProxy(PROXY, "SET_MODE_HOLD", { MODE = "Until Next" })
+  T.eq("Until Next", last("HOLD_MODE_CHANGED"), { MODE = "Until Next" })
+  T.eq("persisted", persist:get("Hold").mode, "Until Next")
+  T.eq("Eco not applied", #adapter.sent, n)
+  T.eq("Eco still scheduled", persist:get("ScheduledPreset"), { preset = "Eco" })
+  t:lost()
+  t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", fanMode = "Auto" })
+  T.eq("a reconnect does not release it", last("HOLD_MODE_CHANGED"), { MODE = "Until Next" })
+  ReceivedFromProxy(PROXY, "SET_EVENT", { PRESET = "Home" })
+  T.eq("the next event releases it", last("HOLD_MODE_CHANGED"), { MODE = "Off" })
+end
+
 T.section("a hold with no schedule but Permanent is refused, and Off told back")
 do
   local _, adapter = fresh()

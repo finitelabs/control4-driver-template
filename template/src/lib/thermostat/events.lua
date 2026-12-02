@@ -13,8 +13,8 @@
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local Holds = require("lib.thermostat.holds")
-local Timer = require("lib.thermostat.timer")
 
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 local POLL_MS = 60 * 1000
@@ -134,11 +134,11 @@ function Events:_poll()
   end
   self.polling = want
   if want then
-    Timer.arm("Thermostat.boundary", POLL_MS, function()
+    SetTimer("Thermostat.boundary", POLL_MS, function()
       self:_boundary()
     end, true)
   else
-    Timer.cancel("Thermostat.boundary")
+    CancelTimer("Thermostat.boundary")
   end
 end
 
@@ -339,8 +339,9 @@ function Events:setHold(mode)
   self.hold.user = true
   self:_setHold(mode)
   self:_saveHold()
-  if mode ~= Holds.PERMANENT and self.pending then
-    self:run()
+  -- Until Next holds against the event already due as well; the next event or boundary releases it.
+  if mode == Holds.NEXT then
+    self.pending = false
   end
   return true
 end
@@ -352,12 +353,6 @@ function Events:reconcile()
     return
   end
   self:_setHold(self.host.matches(self.scheduled) and Holds.OFF or Holds.NEXT)
-end
-
---- The thermostat is gone for good from this process: the poll stops.
-function Events:stop()
-  Timer.cancel("Thermostat.boundary")
-  self.polling = false
 end
 
 return Events
