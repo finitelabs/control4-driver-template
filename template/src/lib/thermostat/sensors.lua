@@ -5,10 +5,11 @@
 
 local log = require("lib.logging")
 local persist = require("lib.persist")
+local Caps = require("lib.thermostat.caps")
 local Scale = require("lib.thermostat.scale")
-local Timer = require("lib.thermostat.timer")
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 --- The persist keys of the remote reading, { celsius, at = os.time() }, and of the proxy's choice.
@@ -109,7 +110,7 @@ function Sensors:active(device)
   if not self.profile.remoteSensor or not self.inUse or not self.reading then
     return false
   end
-  local timeout = device and device.remote and device.remote.timeoutS or 900
+  local timeout = device and device.remote and device.remote.timeoutS or Caps.REMOTE_TIMEOUT_S
   return os.time() - self.reading.at < timeout
 end
 
@@ -144,8 +145,9 @@ function Sensors:read(celsius)
   end
 end
 
---- The remote command the device should be sent now, or nil when it was sent already. A device that takes
---- no reading is sent none.
+--- The remote command the device should be sent now, or nil when it was sent already. Each connection sends
+--- one, so a device left on a reading is handed its own sensor back. A device that takes no reading is sent
+--- none.
 --- @param device ThermostatDevice|nil
 --- @return ThermostatRemoteCommand|nil
 function Sensors:due(device)
@@ -160,9 +162,6 @@ function Sensors:due(device)
   if sent and sent.inUse == want.inUse and sent.celsius == want.celsius then
     return nil
   end
-  if not sent and not want.inUse then
-    return nil
-  end
   return want
 end
 
@@ -171,10 +170,10 @@ end
 --- @param remote ThermostatRemoteCommand
 function Sensors:sent(device, remote)
   self.delivered = remote
-  Timer.cancel("Thermostat.remoteResend")
+  CancelTimer("Thermostat.remoteResend")
   local resend = device.remote and device.remote.resendS
   if remote.inUse and resend then
-    Timer.arm("Thermostat.remoteResend", resend * 1000, function()
+    SetTimer("Thermostat.remoteResend", resend * 1000, function()
       self.delivered = nil
       self.onChange()
     end)
@@ -184,12 +183,12 @@ end
 --- Arm the timer for the reading in force to go stale.
 --- @param device ThermostatDevice|nil
 function Sensors:arm(device)
-  Timer.cancel("Thermostat.remoteStale")
+  CancelTimer("Thermostat.remoteStale")
   if not self:active(device) then
     return
   end
-  local timeout = device and device.remote and device.remote.timeoutS or 900
-  Timer.arm("Thermostat.remoteStale", (self.reading.at + timeout - os.time()) * 1000, function()
+  local timeout = device and device.remote and device.remote.timeoutS or Caps.REMOTE_TIMEOUT_S
+  SetTimer("Thermostat.remoteStale", (self.reading.at + timeout - os.time()) * 1000, function()
     self.onChange()
   end)
 end
@@ -197,8 +196,8 @@ end
 --- The connection is gone: the device is sent the reading again at the next one.
 function Sensors:reset()
   self.delivered = nil
-  Timer.cancel("Thermostat.remoteStale")
-  Timer.cancel("Thermostat.remoteResend")
+  CancelTimer("Thermostat.remoteStale")
+  CancelTimer("Thermostat.remoteResend")
 end
 
 return Sensors

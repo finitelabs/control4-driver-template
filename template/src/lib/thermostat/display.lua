@@ -8,9 +8,9 @@
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local Scale = require("lib.thermostat.scale")
-local Timer = require("lib.thermostat.timer")
 
 require("drivers-common-public.global.handlers")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 --- The proxy's SCALE variable, read by id.
@@ -117,7 +117,7 @@ end
 function Display:_resolve()
   local value = self:_read()
   if value then
-    Timer.cancel("Thermostat.scale")
+    CancelTimer("Thermostat.scale")
     local letter = Scale.letter(value)
     if #value > 1 and letter then
       self:_adopt(letter, true)
@@ -132,7 +132,7 @@ function Display:_resolve()
     log:debug("the proxy's scale is not readable yet; read again at the next connection")
     return
   end
-  Timer.arm("Thermostat.scale", RETRY_MS, function()
+  SetTimer("Thermostat.scale", RETRY_MS, function()
     if not self.letter then
       self:_resolve()
     end

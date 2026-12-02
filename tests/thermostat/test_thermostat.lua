@@ -411,6 +411,22 @@ do
   T.eq("the device takes its own sensor back", adapter.sent[#adapter.sent].remote, { inUse = false })
 end
 
+T.section("after a reconnect, a device last sent a reading is handed its own sensor back")
+do
+  local t, adapter = online("C", dual({ remote = { timeoutS = 900 } }))
+  ReceivedFromProxy(PROXY, "SET_REMOTE_SENSOR", { IN_USE = "true" })
+  ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = "18", TIMESTAMP = tostring(os.time()) })
+  T.eq("the reading went out", adapter.sent[#adapter.sent].remote, { inUse = true, celsius = 18 })
+  t:lost()
+  ReceivedFromProxy(PROXY, "SET_REMOTE_SENSOR", { IN_USE = "false" })
+  local n = #adapter.sent
+  t:report({ kind = "push", temperature = 21 })
+  T.eq("one command at the reconnect", #adapter.sent, n + 1)
+  T.eq("its own sensor", adapter.sent[#adapter.sent].remote, { inUse = false })
+  t:report({ kind = "push", temperature = 21 })
+  T.eq("and only once", #adapter.sent, n + 1)
+end
+
 T.section("Extras: composed with one command per object, and an action becomes an extra command")
 do
   local t, adapter = online("C")

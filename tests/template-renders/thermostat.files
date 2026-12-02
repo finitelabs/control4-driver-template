@@ -47,7 +47,6 @@ src/lib/thermostat/ledger.lua
 src/lib/thermostat/proxy.lua
 src/lib/thermostat/scale.lua
 src/lib/thermostat/sensors.lua
-src/lib/thermostat/timer.lua
 src/lib/thermostat/types.lua
 src/lib/update-settings.lua
 src/lib/utils.lua

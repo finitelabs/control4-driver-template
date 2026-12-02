@@ -6,7 +6,8 @@
 --- A refusal or the window's end shows the reported value again.
 
 local Caps = require("lib.thermostat.caps")
-local Timer = require("lib.thermostat.timer")
+
+require("drivers-common-public.global.timer")
 
 --- The aspects the ledger keeps, in the order a command carries them.
 --- @type ThermostatAspect[]
@@ -137,8 +138,8 @@ end
 function Ledger:reset()
   self.windows = {}
   self.last = nil
-  Timer.cancel("Thermostat.window")
-  Timer.cancel("Thermostat.retry")
+  CancelTimer("Thermostat.window")
+  CancelTimer("Thermostat.retry")
 end
 
 --- Arm the timer for the earliest window's end.
@@ -151,10 +152,10 @@ function Ledger:_arm()
     end
   end
   if earliest == nil then
-    Timer.cancel("Thermostat.window")
+    CancelTimer("Thermostat.window")
     return
   end
-  Timer.arm("Thermostat.window", earliest - C4:GetTime(), function()
+  SetTimer("Thermostat.window", earliest - C4:GetTime(), function()
     self:_expire()
   end)
 end
@@ -180,10 +181,10 @@ end
 function Ledger:_armRetry()
   local retryMs = self.device and self.device.feedback.retryMs
   if not retryMs or not self.last then
-    Timer.cancel("Thermostat.retry")
+    CancelTimer("Thermostat.retry")
     return
   end
-  Timer.arm("Thermostat.retry", retryMs, function()
+  SetTimer("Thermostat.retry", retryMs, function()
     local last = self.last
     for _, w in pairs(self.windows) do
       if last and w.id == last.id then
