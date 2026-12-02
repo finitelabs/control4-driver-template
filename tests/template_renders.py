@@ -33,6 +33,9 @@ EXAMPLE_DRIVERS = ROOT / "example-driver" / "drivers"
 # example_light is an adapter over lib.light, so only a render with the light token gets it, and its rig.
 EXAMPLE_LIGHT = "example_light"
 EXAMPLE_LIGHT_RIGS = ROOT / "example-driver" / "test" / "light_rigs.lua"
+# example_thermostat is an adapter over lib.thermostat, so only a render with the thermostat token gets it, and its rig.
+EXAMPLE_THERMOSTAT = "example_thermostat"
+EXAMPLE_THERMOSTAT_RIGS = ROOT / "example-driver" / "test" / "thermostat_rigs.lua"
 RENDERS = ROOT / "tests" / "template-renders"
 INVALID = RENDERS / "invalid"
 FIXTURES = RENDERS / "fixtures.yml"
@@ -78,10 +81,14 @@ def render_into(name, directory):
 def add_example(name, directory):
     """A render has no driver to build; example-driver/, outside template/ so never rendered, is one."""
     drivers = Path(directory) / "drivers"
-    light = "light" in str(answers(RENDERS / f"{name}.yml").get("vendor_modules", "")).split()
-    shutil.copytree(EXAMPLE_DRIVERS, drivers, ignore=None if light else shutil.ignore_patterns(EXAMPLE_LIGHT))
+    tokens = str(answers(RENDERS / f"{name}.yml").get("vendor_modules", "")).split()
+    light, thermostat = "light" in tokens, "thermostat" in tokens
+    skip = [n for n, on in ((EXAMPLE_LIGHT, light), (EXAMPLE_THERMOSTAT, thermostat)) if not on]
+    shutil.copytree(EXAMPLE_DRIVERS, drivers, ignore=shutil.ignore_patterns(*skip) if skip else None)
     if light:
         shutil.copy(EXAMPLE_LIGHT_RIGS, Path(directory) / "test" / "light_rigs.lua")
+    if thermostat:
+        shutil.copy(EXAMPLE_THERMOSTAT_RIGS, Path(directory) / "test" / "thermostat_rigs.lua")
     variants = RENDERS / f"{name}.example-variants.json"
     if variants.exists():
         shutil.copy(variants, drivers / "example" / "variants.json")
@@ -214,6 +221,12 @@ def check_contributing(data, directory):
     if has != light:
         problems.append(
             f"CONTRIBUTING.md's Writing a Light Driver section is {'there' if has else 'missing'} with the light token {'on' if light else 'off'}"
+        )
+    thermostat = "thermostat" in str(data.get("vendor_modules", "")).split()
+    has = "\n## Writing a Thermostat Driver\n" in text
+    if has != thermostat:
+        problems.append(
+            f"CONTRIBUTING.md's Writing a Thermostat Driver section is {'there' if has else 'missing'} with the thermostat token {'on' if thermostat else 'off'}"
         )
     return problems
 

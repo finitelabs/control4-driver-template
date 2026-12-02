@@ -324,4 +324,69 @@ do
   T.eq("library, none", Caps.holdModes(d, lib, false), { "Off" })
 end
 
+T.section("schedule_default: one day's block, in tenths of a degree Celsius, entries spread over the day")
+do
+  local p = profileOf({ schedule = "entries", scheduleDefault = { entries = 2, heat = 20.5, cool = 24 } })
+  local block = Caps.scheduleDefault(p, "    ")
+  T.check("one block", select(2, block:gsub("<schedule_day_info ", "")) == 1, block)
+  T.check("tenths", block:find('DefaultHeat="205" DefaultCool="240"', 1, true) ~= nil, block)
+  T.eq("two entries", select(2, block:gsub("<schedule_entry ", "")), 2)
+  T.check("the first named and timed", block:find('Name="Entry 1" Time="0"', 1, true) ~= nil, block)
+  T.check("the second at noon", block:find('Name="Entry 2" Time="720"', 1, true) ~= nil, block)
+  T.eq("none without entries", Caps.scheduleDefault(profileOf(), "  "), nil)
+end
+
+T.section("the build's writer fills the capabilities and the schedule, and stops without the line above them")
+do
+  local caps = assert(package.searchpath("lib.thermostat.caps", package.path))
+  local write = dofile((caps:gsub("src/lib/thermostat/caps%.lua$", "tools/thermostat-caps.lua")))
+  local LINE =
+    "<!-- The thermostat's capabilities are the build's, written from the profile the driver gives Thermostat.new. -->"
+  local path = os.tmpname()
+  --- @param body string What driver.xml holds inside its devicedata element.
+  --- @param profile ThermostatProfile
+  --- @return boolean ok, string|nil err, string xml
+  local function build(body, profile)
+    local f = assert(io.open(path, "wb"))
+    f:write("<devicedata>\n" .. body .. "</devicedata>\n")
+    f:close()
+    local ok, err = pcall(write, { profile = profile }, path)
+    f = assert(io.open(path, "rb"))
+    local xml = f:read("*a")
+    f:close()
+    return ok, err, xml
+  end
+  local entries = profileOf({ schedule = "entries", scheduleDefault = { entries = 1, heat = 21, cool = 35 } })
+  local ok, _, xml = build("  " .. LINE .. "\n  <capabilities/>\n", entries)
+  T.check("the capabilities are written", ok and xml:find("<scheduling>True</scheduling>", 1, true) ~= nil, xml)
+  T.check(
+    "and the schedule, inside them",
+    xml:find("<schedule_default .-</schedule_default>%s*</capabilities>") ~= nil,
+    xml
+  )
+  T.check("and the line stays", xml:find(LINE, 1, true) ~= nil, xml)
+  local again
+  ok, _, again = build(xml:match("<devicedata>\n(.*)</devicedata>"), entries)
+  T.eq("a second build changes nothing", again, xml)
+  local kept
+  ok, _, kept = build(
+    "  "
+      .. LINE
+      .. "\n  <capabilities>\n    <navigator_display_option>x</navigator_display_option>\n  </capabilities>\n",
+    profileOf()
+  )
+  T.check(
+    "a capability the driver keeps stays",
+    kept:find("<navigator_display_option>x</navigator_display_option>", 1, true) ~= nil,
+    kept
+  )
+  local without, err = build("  <capabilities/>\n", profileOf())
+  T.check("without the line, the build stops and names it", not without and tostring(err):find(LINE, 1, true), err)
+  T.check(
+    "with an element between them, it stops",
+    not build("  " .. LINE .. "\n  <name>x</name>\n  <capabilities/>\n", profileOf())
+  )
+  os.remove(path)
+end
+
 T.finish()

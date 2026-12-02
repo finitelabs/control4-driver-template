@@ -92,6 +92,7 @@ test/test_secret_sends_trace.lua
 test/test_sensor_params.lua
 test/test_shim_bindings.lua
 test/test_support_code.lua
+test/test_thermostat_conformance.lua
 test/test_update_property.lua
 test/test_update_settings.lua
 test/test_url_json.lua
@@ -101,6 +102,10 @@ test/test_values_property.lua
 test/test_watched_variable.lua
 test/test_websocket.lua
 test/testlib.lua
+test/thermostat_conformance.lua
+test/thermostat_drivers.lua
+test/thermostat_proxy_fake.lua
+test/thermostat_rig.lua
 test/values_harness.lua
 tools/deps.py
 tools/docs.py
@@ -117,6 +122,7 @@ tools/test_globals.py
 tools/test_package.py
 tools/test_preprocess.py
 tools/test_support_code.py
+tools/thermostat-caps.lua
 vendor/JSON.lua
 vendor/cloud-client-byte.lua
 vendor/deferred.lua

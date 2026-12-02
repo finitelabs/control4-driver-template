@@ -92,7 +92,7 @@ A template ticket is not done at merge; it is done when the drift is closed.
 `copier.yml`'s `_exclude` list drops files the answers did not select —
 `vendor_modules` the optional vendored libraries, `stale_issues` the stale-issue workflow, and
 `cloud_diagnostics` the Cloud Monitoring library and its tests, since a repo
-opts in to reporting. `vendor_modules` has four exceptions to holding only vendored
+opts in to reporting. `vendor_modules` has five exceptions to holding only vendored
 libraries. `expressions` gates `src/lib/expressions.lua`,
 `src/lib/expression-sandbox.lua` and their tests. It's an optional module a driver
 opts into, like crypto, and gating it keeps a render from conflicting with
@@ -107,6 +107,9 @@ library's own tests in `tests/light/` run in the template's render leg only.
 `test/blind_rig.lua` and `test/blind_fake_proxy.lua`): the blind proxy library a
 shade driver feeds through its own adapter, so a repo without shades carries
 neither.
+`thermostat` gates `src/lib/thermostat.lua`, `src/lib/thermostat/`, its test kit
+and `tools/thermostat-caps.lua`, as `light` does, with the library's own tests in
+`tests/thermostat/`.
 There is no other module-to-module gating: every other `src/lib/*.lua` renders unconditionally, and
 `gen-squishy` bundles only what a driver actually requires, so a rendered-but-unused
 module is zero bytes in the `.c4z`. A new `src/lib` file needs no `_exclude` entry.
