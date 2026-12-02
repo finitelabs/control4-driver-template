@@ -207,6 +207,50 @@ do
   T.eq("the device's report confirms it", t.schedule.pending[1001], nil)
 end
 
+T.section("on a dual device, the placeholder echoed for an entry with no cool is unset")
+do
+  persist:set("thermostat_scale", { letter = "F", chosen = true })
+  local adapter = { sent = {} }
+  function adapter:send(cmd)
+    self.sent[#self.sent + 1] = cmd
+  end
+  function adapter:refresh() end
+  local t = Thermostat.new(adapter, {
+    api = Types.API,
+    proxy = PROXY,
+    setpoints = { "dual" },
+    hvacModes = { "Off", "Heat", "Cool", "Auto" },
+    hvacStates = { "Off", "Heat", "Cool" },
+    schedule = "entries",
+    scheduleDefault = { entries = 1, heat = 21, cool = 24 },
+  })
+  t:start()
+  t:declare({
+    setpoints = "dual",
+    ranges = { heat = { min = 5, max = 30 }, cool = { min = 16, max = 35 } },
+    hvacModes = { "Off", "Heat", "Cool", "Auto" },
+  })
+  t:report({ kind = "push", temperature = 21, heat = 21, cool = 24, hvacMode = "Heat" })
+  t:entries({ { day = 1, index = 0, minutes = 360, enabled = true, heat = 21 } })
+  local n = #adapter.sent
+  ReceivedFromProxy(PROXY, "UPDATE_SCHEDULE_ENTRIES", {
+    ENTRIES = '<ScheduleEntryUpdate DayOfWeek="1" EntryIndex="0" EntryTime="360" IsEnabled="true" HeatSetpoint="'
+      .. dk(21)
+      .. '" CoolSetpoint="'
+      .. dk(35)
+      .. '"/>',
+  })
+  T.eq("the untouched echo sends nothing", #adapter.sent, n)
+  ReceivedFromProxy(PROXY, "UPDATE_SCHEDULE_ENTRIES", {
+    ENTRIES = '<ScheduleEntryUpdate DayOfWeek="1" EntryIndex="0" EntryTime="420" IsEnabled="true" HeatSetpoint="'
+      .. dk(21)
+      .. '" CoolSetpoint="'
+      .. dk(35)
+      .. '"/>',
+  })
+  T.eq("a time edit carries no cool", adapter.sent[#adapter.sent].entries[1].cool, nil)
+end
+
 T.section("on a cool-only device, the editor's HeatSetpoint is the cool setpoint")
 do
   persist:set("thermostat_scale", { letter = "C", chosen = true })

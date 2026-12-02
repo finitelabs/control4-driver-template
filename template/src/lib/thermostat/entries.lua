@@ -102,8 +102,9 @@ function Entries:shown()
 end
 
 --- Edits from the editor. A setpoint the editor shows unchanged keeps the stored value, so an edit to one
---- field never moves another by a rounding. A setpoint the device has not is dropped: the editor sends back
---- the cool placeholder, and on a device with only a cool setpoint, that setpoint as HeatSetpoint too.
+--- field never moves another by a rounding. A setpoint the device has not is dropped, and so is the cool
+--- placeholder echoed back for an entry with no cool. On a device with only a cool setpoint, the editor sends
+--- that setpoint as HeatSetpoint too.
 --- @param edits ThermostatEntry[] Each with what the editor sent; a field it did not send is nil.
 --- @param D "C"|"F"
 --- @param waitMs integer
@@ -134,6 +135,14 @@ function Entries:edit(edits, D, waitMs, has)
       heat = nil
     end
     if not has.cool then
+      cool = nil
+    end
+    -- An entry told with no cool setpoint was told the placeholder, which the editor echoes back.
+    if
+      cool ~= nil
+      and base.cool == nil
+      and Entries.shownSetpoint(cool, D) == Entries.shownSetpoint(COOL_PLACEHOLDER, D)
+    then
       cool = nil
     end
     local entry = {
