@@ -41,7 +41,7 @@ invalid-combinations: ## Check every combination in tests/template-renders/inval
 # ─── Render leg ───────────────────────────────────────────────────────────────
 # CI's render leg is `make render-checks`; each of its steps is a target of its own.
 
-.PHONY: render render-snapshot render-lib-loads render-crypto render-ui-js render-light render-checks
+.PHONY: render render-snapshot render-lib-loads render-crypto render-ui-js render-light render-thermostat render-checks
 render: ## Render NAME into RENDER, replacing an earlier render there
 	$(PYTHON) tests/template_renders.py render $(NAME) "$(RENDER)"
 
@@ -73,7 +73,12 @@ render-light: ## Run the light library's own tests, which no driver repo gets, a
 		LIGHT_FUZZ_HOLD=1 LIGHT_FUZZ_RUNS=$${LIGHT_FUZZ_RUNS:-2000} "$(RENDER)/test/run_test.sh" "$(CURDIR)/tests/light/fuzz.lua" || exit 1; \
 	else echo "This render has no lib.light."; fi
 
-RENDER_LEG := render render-snapshot render-lib-loads render-crypto render-ui-js in-render-test render-light
+render-thermostat: ## Run the thermostat library's own tests, which no driver repo gets, against the render's lib.thermostat
+	@if [ -d "$(RENDER)/src/lib/thermostat" ]; then \
+		for t in tests/thermostat/test_*.lua; do "$(RENDER)/test/run_test.sh" "$(CURDIR)/$$t" || exit 1; done; \
+	else echo "This render has no lib.thermostat."; fi
+
+RENDER_LEG := render render-snapshot render-lib-loads render-crypto render-ui-js in-render-test render-light render-thermostat
 render-checks: $(RENDER_LEG) ## Run CI's render leg for NAME
 
 # ─── Build leg ────────────────────────────────────────────────────────────────
