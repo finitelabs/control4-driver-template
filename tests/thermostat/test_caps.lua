@@ -99,6 +99,10 @@ T.section("hold modes: Off always first; aliases named as the library names them
 do
   local p = profileOf({ holdModes = { "Permanent", "Next Event", "Off" } })
   T.eq("device holds", p.holdModes, { "Off", "Permanent", "Until Next" })
+  local same = profileOf({ holdModes = { "Off", "Next Event", "Permanent" } })
+  local d, errors = deviceOf(same, { holdModes = { "off", "Next Event", "permanent", "Until Next" } })
+  T.eq("a device's holds are named the same way", d.holdModes, { "Off", "Until Next", "Permanent" })
+  T.eq("and none is dropped", errors, {})
   local lib = profileOf({ presets = true, schedule = "presets", holds = "library" })
   T.eq("library holds", lib.holdModes, { "Off", "Until Next", "Permanent" })
   local _, errors = Caps.profile({

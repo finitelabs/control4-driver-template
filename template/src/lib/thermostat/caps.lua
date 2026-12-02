@@ -385,8 +385,9 @@ end
 --- @param d table
 --- @param name string
 --- @param vocabulary string[]|nil
+--- @param rename (fun(mode: string): string)|nil How each is named before it is held to the profile's.
 --- @return string[]|nil
-local function modes(errors, d, name, vocabulary)
+local function modes(errors, d, name, vocabulary, rename)
   if d[name] == nil then
     return nil
   end
@@ -396,7 +397,8 @@ local function modes(errors, d, name, vocabulary)
     return nil
   end
   local known, out = set(vocabulary), {}
-  for _, mode in ipairs(list) do
+  for _, given in ipairs(list) do
+    local mode = rename and rename(given) or given
     if known[mode] then
       out[#out + 1] = mode
     else
@@ -531,8 +533,8 @@ function Caps.device(d, profile)
     end
   else
     local holds = { Holds.OFF }
-    for _, mode in ipairs(modes(errors, d, "holdModes", profile.holdModes) or {}) do
-      if mode ~= Holds.OFF then
+    for _, mode in ipairs(modes(errors, d, "holdModes", profile.holdModes, Holds.name) or {}) do
+      if mode ~= Holds.OFF and not has(holds, mode) then
         holds[#holds + 1] = mode
       end
     end
