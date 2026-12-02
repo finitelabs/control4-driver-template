@@ -31,6 +31,8 @@ require("lib.utils")
 --- @field extrasSetup string|nil
 --- @field extrasState string|nil
 --- @field message string|nil
+--- @field presetFields string|nil PRESET_FIELDS_CHANGED's document, with presets.
+--- @field preset string|nil The preset shown, "None" for none, with presets.
 
 --- The setpoint notify of each kind.
 local SETPOINT_NOTIFY = {
@@ -53,6 +55,7 @@ local ASPECT_NOTIFY = {
   single = SETPOINT_NOTIFY.single,
   humidify = SETPOINT_NOTIFY.humidify,
   dehumidify = SETPOINT_NOTIFY.dehumidify,
+  preset = "PRESET_CHANGED",
 }
 
 --- @class ThermostatProxy
@@ -165,6 +168,9 @@ function ThermostatProxy:sync(view, force)
     if self:_tell("ALLOWED_HOLD_MODES_CHANGED", { MODES = table.concat(view.holdModes or {}, ",") }) then
       force.HOLD_MODE_CHANGED = true
     end
+    if view.presetFields ~= nil then
+      self:_tell("PRESET_FIELDS_CHANGED", { XML = view.presetFields })
+    end
   end
   local only = not view.online and force or nil
   --- @param name string
@@ -208,6 +214,9 @@ function ThermostatProxy:sync(view, force)
   end
   if v.holdMode ~= nil then
     tell("HOLD_MODE_CHANGED", { MODE = v.holdMode })
+  end
+  if view.preset ~= nil then
+    tell("PRESET_CHANGED", { NAME = view.preset })
   end
   if device.humidity and device.humidity.current and view.humidity ~= nil then
     tell("HUMIDITY_CHANGED", { HUMIDITY = tostring(math.floor(view.humidity + 0.5)) })

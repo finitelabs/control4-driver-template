@@ -23,6 +23,8 @@ local Display = require("lib.thermostat.display")
 local Ledger = require("lib.thermostat.ledger")
 local Sensors = require("lib.thermostat.sensors")
 local Extras = require("lib.thermostat.extras")
+local Presets = require("lib.thermostat.presets")
+local Events = require("lib.thermostat.events")
 local ThermostatProxy = require("lib.thermostat.proxy")
 local Handlers = require("lib.thermostat.handlers")
 
@@ -86,6 +88,9 @@ local MODE_LISTS = {
 --- @field extraState table<string, string> Extras object values by id.
 --- @field extraHidden table<string, boolean> Extras objects hidden by id.
 --- @field message string|nil
+--- @field fields table<string, string> The device's presetFields values by id.
+--- @field presets ThermostatPresets|nil With profile.presets.
+--- @field events ThermostatEvents|nil With profile.schedule "presets".
 --- @field display ThermostatDisplay
 --- @field ledger ThermostatLedger
 --- @field sensors ThermostatSensors
@@ -135,7 +140,30 @@ function Thermostat.new(adapter, profile)
     readings = {},
     extraState = {},
     extraHidden = {},
+    fields = {},
   }, Thermostat)
+  if checked.presets then
+    self.presets = Presets.new()
+  end
+  if checked.schedule == "presets" then
+    self.events = Events.new(checked.holds == "library", {
+      apply = function(name)
+        return self:_apply(name)
+      end,
+      matches = function(name)
+        return self:_matches(name)
+      end,
+      known = function(name)
+        return self.presets:get(name) ~= nil
+      end,
+      ready = function(name)
+        return self:_ready(name)
+      end,
+      changed = function()
+        self:_followUp({})
+      end,
+    })
+  end
   self.display = Display.new(checked.proxy, function()
     if self.started then
       self:_followUp({})
@@ -221,7 +249,7 @@ local function checked(report)
       log:error("Thermostat:report: message is not a string; dropped")
     end
   end
-  for _, key in ipairs({ "extras", "hidden" }) do
+  for _, key in ipairs({ "extras", "hidden", "fields" }) do
     if report[key] ~= nil then
       if type(report[key]) == "table" then
         out[key] = report[key]
@@ -271,10 +299,16 @@ function Thermostat:report(report)
   if r.message ~= nil then
     self.message = r.message
   end
+  for id, v in pairs(r.fields or {}) do
+    self.fields[id] = tostring(v)
+  end
   if not self.online then
     self.online = true
     self.proxy:forget()
     self.display:online()
+    if self.events then
+      self.events:runPending()
+    end
   end
   self:_followUp({})
 end
@@ -385,57 +419,61 @@ function Thermostat:_kind(kind)
   return nil
 end
 
---- A setpoint: on the device's step, in its range, and the other setpoint moved off the deadband.
+--- Changes as the device takes them: each temperature on the device's step and in its range, each humidity a
+--- whole percent in its range, and the other setpoint of a pair moved off the deadband.
+--- @private
+--- @param changes table<ThermostatAspect, string|number>
+--- @return table<ThermostatAspect, string|number>
+function Thermostat:_target(changes)
+  local d = self.device
+  local out = {}
+  for aspect, v in pairs(changes) do
+    if d.ranges[aspect] then
+      out[aspect] = Scale.clamp(Scale.onStep(v, d.step), d.ranges[aspect], d.step)
+    elseif d.humidityRanges[aspect] then
+      local r = d.humidityRanges[aspect]
+      out[aspect] = math.max(math.ceil(r.min), math.min(math.floor(r.max), math.floor(v + 0.5)))
+    elseif MODE_LISTS[aspect] then
+      out[aspect] = v
+    end
+  end
+  if d.setpoints == "dual" and d.deadband and (out.heat or out.cool) then
+    local heat = out.heat or self.ledger:shown("heat")
+    local cool = out.cool or self.ledger:shown("cool")
+    if type(heat) == "number" and type(cool) == "number" then
+      out.heat, out.cool = Scale.deadband(heat, cool, d.deadband, out.heat and "heat" or "cool", d.ranges, d.step)
+    end
+  end
+  if d.humidityRanges.humidify and d.humidityRanges.dehumidify and (out.humidify or out.dehumidify) then
+    local h = out.humidify or self.ledger:shown("humidify")
+    local dh = out.dehumidify or self.ledger:shown("dehumidify")
+    local db = d.humidity.deadband
+    if type(h) == "number" and type(dh) == "number" and dh - h < db then
+      local hr, dr = d.humidityRanges.humidify, d.humidityRanges.dehumidify
+      if out.humidify then
+        dh = math.min(h + db, math.floor(dr.max))
+        h = math.min(h, dh - db)
+      else
+        h = math.max(dh - db, math.ceil(hr.min))
+        dh = math.max(dh, h + db)
+      end
+      out.humidify, out.dehumidify = h, dh
+    end
+  end
+  return out
+end
+
+--- A setpoint command: the kind the device has, as the device takes it.
 --- @param kind ThermostatSetpointKind|ThermostatHumidityKind
 --- @param value number Celsius, or percent for a humidity setpoint.
 function Thermostat:setpoint(kind, value)
-  local d = self.device
-  if HUMIDITY_KINDS[kind] then
-    local r = d.humidityRanges[kind]
-    if not r then
-      log:debug("the device has no %s setpoint; ignored", kind)
-      self:retell(kind)
-      return
-    end
-    local lo, hi = math.ceil(r.min), math.floor(r.max)
-    local v = math.max(lo, math.min(hi, math.floor(value + 0.5)))
-    local changes = { [kind] = v }
-    local other = kind == "humidify" and "dehumidify" or "humidify"
-    local o = self.ledger:shown(other)
-    local orange = d.humidityRanges[other]
-    if orange and type(o) == "number" then
-      local db = d.humidity.deadband
-      if kind == "humidify" and v > o - db then
-        o = math.min(v + db, math.floor(orange.max))
-        changes.humidify, changes.dehumidify = math.min(v, o - db), o
-      elseif kind == "dehumidify" and v < o + db then
-        o = math.max(v - db, math.ceil(orange.min))
-        changes.dehumidify, changes.humidify = math.max(v, o + db), o
-      end
-    end
-    self:_change(changes)
-    return
-  end
-  local k = self:_kind(kind)
-  if not k then
+  local k = HUMIDITY_KINDS[kind] and kind or self:_kind(kind)
+  if not k or not Caps.hasKind(self.device, k) then
     log:debug("the device has no %s setpoint; ignored", kind)
     self:retell(kind)
     return
   end
-  local c = Scale.clamp(Scale.onStep(value, d.step), d.ranges[k], d.step)
-  local changes = { [k] = c }
-  if d.setpoints == "dual" and d.deadband then
-    local heat, cool = self.ledger:shown("heat"), self.ledger:shown("cool")
-    if k == "heat" then
-      heat = c
-    else
-      cool = c
-    end
-    if type(heat) == "number" and type(cool) == "number" then
-      changes.heat, changes.cool = Scale.deadband(heat, cool, d.deadband, k, d.ranges, d.step)
-    end
-  end
-  self:_change(changes)
+  self:_change(self:_target({ [k] = value }))
 end
 
 --- One step of a setpoint: the next value on the device's step that the proxy shows differently, so each
@@ -470,6 +508,14 @@ end
 --- @param aspect "hvacMode"|"fanMode"|"holdMode"|"humidityMode"
 --- @param mode string|nil
 function Thermostat:mode(aspect, mode)
+  if aspect == "holdMode" and self.profile.holds == "library" then
+    local taken = self.events ~= nil and mode ~= nil and self.events:setHold(mode)
+    if not taken then
+      log:warn("hold %s refused", tostring(mode))
+    end
+    self:_followUp({}, { HOLD_MODE_CHANGED = true })
+    return
+  end
   local list = self.device[MODE_LISTS[aspect]]
   local known = false
   for _, m in ipairs(list or {}) do
@@ -494,6 +540,155 @@ function Thermostat:extra(id, tParams)
     return
   end
   self:_followUp({ { id = self:_id(), kind = "extra", extra = Extras.action(id, tParams) } })
+end
+
+--- SET_PRESETS: the proxy's whole preset list.
+--- @param xmlText string|nil
+function Thermostat:presetList(xmlText)
+  if not self.presets then
+    return
+  end
+  local active = self.events and self.events:active()
+  local renames, before = self.presets:replace(xmlText)
+  if renames and self.events then
+    local was = before[active] and Presets.signature(before[active])
+    local now = Presets.signature(self.presets:get(renames[active] or active))
+    self.events:presetsReplaced(renames, was ~= nil and now ~= was)
+  end
+  self:_followUp({})
+end
+
+--- SET_PRESET: a preset chosen by hand; an empty name returns to the schedule.
+--- @param name string|nil
+function Thermostat:preset(name)
+  if self.events then
+    self.events:choose(name)
+  elseif name and name ~= "" then
+    self:_apply(name)
+  end
+  self:_followUp({}, { PRESET_CHANGED = true })
+end
+
+--- SET_EVENTS: the proxy's whole schedule.
+--- @param xmlText string|nil
+function Thermostat:eventList(xmlText)
+  if self.events then
+    self.events:replace(xmlText)
+  end
+end
+
+--- SET_EVENT: the schedule's preset now.
+--- @param name string|nil
+function Thermostat:event(name)
+  if self.events then
+    self.events:event(name)
+    self:_followUp({})
+  end
+end
+
+--- Whether a preset can be applied now.
+--- @private
+--- @param name string
+--- @return boolean
+function Thermostat:_ready(name)
+  return self.online
+    and self.device ~= nil
+    and self.device.presets
+    and self.presets ~= nil
+    and self.presets:get(name) ~= nil
+end
+
+--- Apply a stored preset: one state command for what it asks of the device.
+--- @private
+--- @param name string
+--- @return boolean applied
+function Thermostat:_apply(name)
+  if not self:_ready(name) then
+    log:warn("preset %s can't be applied now", tostring(name))
+    return false
+  end
+  local changes, own = Presets.changes(self.presets:get(name), self.device)
+  local target = self:_target(changes)
+  if next(target) == nil and next(own) == nil then
+    log:warn("preset %s sets nothing this device has", name)
+    return false
+  end
+  log:info("applying preset %s", name)
+  self:_change(target, name, own)
+  return true
+end
+
+--- Whether the device shows a preset: every field it sets, a setpoint within a quarter degree or half the
+--- device's step.
+--- @private
+--- @param name string
+--- @return boolean
+function Thermostat:_matches(name)
+  local fields = self.presets and self.presets:get(name)
+  if not fields or not self.device then
+    return false
+  end
+  local changes, own = Presets.changes(fields, self.device)
+  local target = self:_target(changes)
+  if next(target) == nil and next(own) == nil then
+    return false
+  end
+  local tolerance = math.max(0.25, self.device.step / 2) + 1e-9
+  for aspect, v in pairs(target) do
+    local shown = self.ledger:shown(aspect)
+    if type(v) == "number" then
+      local tol = HUMIDITY_KINDS[aspect] and 0.5 or tolerance
+      if type(shown) ~= "number" or math.abs(shown - v) > tol then
+        return false
+      end
+    elseif shown ~= v then
+      return false
+    end
+  end
+  for id, v in pairs(own) do
+    if self.fields[id] ~= v then
+      return false
+    end
+  end
+  return true
+end
+
+--- The preset the device shows: the held one, else the scheduled one, else the one setting the most fields,
+--- by name; nil for none.
+--- @private
+--- @return string|nil
+function Thermostat:_matched()
+  local e = self.events
+  if e and e.hold.preset and self:_matches(e.hold.preset) then
+    return e.hold.preset
+  end
+  if e and e.scheduled and self:_matches(e.scheduled) then
+    return e.scheduled
+  end
+  local names = {}
+  for name in pairs(self.presets.list) do
+    names[#names + 1] = name
+  end
+  local function count(name)
+    local n = 0
+    for _ in pairs(self.presets.list[name]) do
+      n = n + 1
+    end
+    return n
+  end
+  table.sort(names, function(a, b)
+    local ca, cb = count(a), count(b)
+    if ca ~= cb then
+      return ca > cb
+    end
+    return a < b
+  end)
+  for _, name in ipairs(names) do
+    if self:_matches(name) then
+      return name
+    end
+  end
+  return nil
 end
 
 -----------------------------------------------------------------------------------------------------
@@ -527,9 +722,11 @@ end
 --- proxy hears each changed aspect back.
 --- @private
 --- @param changes table<ThermostatAspect, string|number>
-function Thermostat:_change(changes)
+--- @param preset string|nil The preset that made the changes.
+--- @param fields table<string, string>|nil That preset's presetFields values.
+function Thermostat:_change(changes, preset, fields)
   local force = {}
-  local cmd = { id = 0, kind = "state", sets = {} }
+  local cmd = { id = 0, kind = "state", sets = {}, preset = preset, fields = fields }
   for _, aspect in ipairs(Ledger.ASPECTS) do
     if self:_has(aspect) then
       cmd[aspect] = self.ledger:shown(aspect)
@@ -542,7 +739,11 @@ function Thermostat:_change(changes)
       cmd.sets[aspect] = true
     end
   end
-  if next(cmd.sets) == nil then
+  local own = false
+  for id, v in pairs(fields or {}) do
+    own = own or self.fields[id] ~= v
+  end
+  if next(cmd.sets) == nil and not own then
     self:_followUp({}, force)
     return
   end
@@ -561,7 +762,10 @@ function Thermostat:_view()
   end
   if self.profile.holds == "device" and values.holdMode == nil then
     values.holdMode = Holds.OFF
+  elseif self.profile.holds == "library" then
+    values.holdMode = self.events and self.events:holdMode() or Holds.OFF
   end
+  local presets = d and d.presets and self.presets ~= nil
   local r = self.readings
   return {
     online = self.online,
@@ -569,7 +773,9 @@ function Thermostat:_view()
     tellScale = self.display.letter ~= nil,
     device = d,
     caps = d and Caps.dynamic(d, self.profile),
-    holdModes = d and Caps.holdModes(d, self.profile, false),
+    holdModes = d and Caps.holdModes(d, self.profile, self.events ~= nil and self.events:any()),
+    presetFields = presets and Presets.fieldsXml(d) or nil,
+    preset = presets and (self:_matched() or "None") or nil,
     values = values,
     temperature = self.sensors:shown(d, r.temperature),
     outdoor = r.outdoor,
@@ -616,6 +822,9 @@ function Thermostat:_followUp(cmds, force)
       self.sensors:sent(d, due)
     end
     self.sensors:arm(d)
+    if self.events then
+      self.events:reconcile()
+    end
   end
   self.proxy:sync(self:_view(), force)
   if self.online then
