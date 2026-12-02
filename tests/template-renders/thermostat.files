@@ -37,9 +37,17 @@ src/lib/lru.lua
 src/lib/persist.lua
 src/lib/redact.lua
 src/lib/support-code.lua
+src/lib/thermostat.lua
 src/lib/thermostat/caps.lua
+src/lib/thermostat/display.lua
+src/lib/thermostat/extras.lua
+src/lib/thermostat/handlers.lua
 src/lib/thermostat/holds.lua
+src/lib/thermostat/ledger.lua
+src/lib/thermostat/proxy.lua
 src/lib/thermostat/scale.lua
+src/lib/thermostat/sensors.lua
+src/lib/thermostat/timer.lua
 src/lib/thermostat/types.lua
 src/lib/update-settings.lua
 src/lib/utils.lua
