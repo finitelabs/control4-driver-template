@@ -346,11 +346,12 @@ function Thermostat:entries(list)
       and type(e.enabled) == "boolean"
       and (e.heat == nil or Scale.finite(e.heat))
       and (e.cool == nil or Scale.finite(e.cool))
+      and (e.heat ~= nil or e.cool ~= nil)
     then
       ok[#ok + 1] =
         { day = e.day, index = e.index, minutes = e.minutes, enabled = e.enabled, heat = e.heat, cool = e.cool }
     else
-      log:error("Thermostat:entries: entry %d is not { day, index, minutes, enabled, heat, cool }; dropped", i)
+      log:error("Thermostat:entries: entry %d is not { day, index, minutes, enabled, heat and/or cool }; dropped", i)
     end
   end
   self.schedule:report(ok, self:displayScale())
@@ -600,7 +601,9 @@ function Thermostat:editEntries(edits)
   if not self.schedule then
     return
   end
-  local changed = self.schedule:edit(edits, self:displayScale(), self.device.feedback.waitMs)
+  local ranges = self.device.ranges
+  local has = { heat = ranges.heat ~= nil or ranges.cool == nil, cool = ranges.cool ~= nil }
+  local changed = self.schedule:edit(edits, self:displayScale(), self.device.feedback.waitMs, has)
   if #changed == 0 then
     self:_followUp({})
     return

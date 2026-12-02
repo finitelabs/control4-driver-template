@@ -238,7 +238,7 @@ function ThermostatProxy:sync(view, force)
     end
   end
   if view.online and view.entries then
-    local placeholder = Scale.format(Scale.roundTo(Scale.toScale(Entries.COOL_PLACEHOLDER, D), 1))
+    local placeholder = Scale.format(Entries.shownSetpoint(Entries.COOL_PLACEHOLDER, D))
     for _, e in ipairs(view.entries) do
       local heat = e.heat or (not device.ranges.heat and e.cool) or nil
       if heat == nil then

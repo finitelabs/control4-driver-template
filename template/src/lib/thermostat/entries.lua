@@ -5,10 +5,15 @@
 --- and stays shown until the device's schedule agrees or feedback.waitMs passes.
 
 local Scale = require("lib.thermostat.scale")
-local Timer = require("lib.thermostat.timer")
+
+require("drivers-common-public.global.timer")
 
 --- The cool setpoint told for a device with none: the editor reads 0 as unset.
 local COOL_PLACEHOLDER = 35
+
+--- The editor's grid: whole degrees in either scale.
+--- @type ThermostatResolution
+local WHOLE = { c = 1, f = 1 }
 
 --- @class ThermostatPendingEntry
 --- @field entry ThermostatEntry
@@ -41,7 +46,7 @@ end
 --- @param D "C"|"F"
 --- @return number
 function Entries.shownSetpoint(c, D)
-  return Scale.roundTo(Scale.toScale(c, D), 1)
+  return Scale.shown(c, D, WHOLE)
 end
 
 --- Whether two entries show the same in the editor.
@@ -56,7 +61,7 @@ local function same(a, b, D)
     if x == nil or y == nil then
       return x == y
     end
-    return Entries.shownSetpoint(x, D) == Entries.shownSetpoint(y, D)
+    return Scale.sameShown(x, y, D, WHOLE)
   end
   return a.minutes == b.minutes and a.enabled == b.enabled and sp(a.heat, b.heat) and sp(a.cool, b.cool)
 end
@@ -97,12 +102,14 @@ function Entries:shown()
 end
 
 --- Edits from the editor. A setpoint the editor shows unchanged keeps the stored value, so an edit to one
---- field never moves another by a rounding.
+--- field never moves another by a rounding. A setpoint the device has not is dropped: the editor sends back
+--- the cool placeholder, and on a device with only a cool setpoint, that setpoint as HeatSetpoint too.
 --- @param edits ThermostatEntry[] Each with what the editor sent; a field it did not send is nil.
 --- @param D "C"|"F"
 --- @param waitMs integer
+--- @param has { heat: boolean, cool: boolean } The setpoints the device's entries carry.
 --- @return ThermostatEntry[] changed
-function Entries:edit(edits, D, waitMs)
+function Entries:edit(edits, D, waitMs, has)
   local changed = {}
   local now = C4:GetTime()
   for _, e in ipairs(edits) do
@@ -119,13 +126,23 @@ function Entries:edit(edits, D, waitMs)
       end
       return new
     end
+    local heat, cool = e.heat, e.cool
+    if not has.heat then
+      if has.cool and heat ~= nil and (cool == nil or keep(cool, base.cool) == base.cool) then
+        cool = heat
+      end
+      heat = nil
+    end
+    if not has.cool then
+      cool = nil
+    end
     local entry = {
       day = e.day,
       index = e.index,
       minutes = e.minutes or base.minutes or 0,
       enabled = e.enabled,
-      heat = keep(e.heat, base.heat),
-      cool = keep(e.cool, base.cool),
+      heat = keep(heat, base.heat),
+      cool = keep(cool, base.cool),
     }
     if entry.enabled == nil then
       entry.enabled = base.enabled ~= false
@@ -142,7 +159,7 @@ end
 --- Every edit ends; the device's entries stay.
 function Entries:reset()
   self.pending = {}
-  Timer.cancel("Thermostat.entries")
+  CancelTimer("Thermostat.entries")
 end
 
 --- @private
@@ -154,10 +171,10 @@ function Entries:_arm()
     end
   end
   if earliest == nil then
-    Timer.cancel("Thermostat.entries")
+    CancelTimer("Thermostat.entries")
     return
   end
-  Timer.arm("Thermostat.entries", earliest - C4:GetTime(), function()
+  SetTimer("Thermostat.entries", earliest - C4:GetTime(), function()
     local now, closed = C4:GetTime(), false
     for k, p in pairs(self.pending) do
       if p.deadline <= now then

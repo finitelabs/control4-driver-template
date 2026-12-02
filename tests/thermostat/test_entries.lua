@@ -182,6 +182,71 @@ do
   T.eq("it", all[1].EntryIndex, "1")
 end
 
+T.section("the cool placeholder the editor sends back is no setpoint; an untouched entry is no change")
+do
+  local t, adapter = fresh("F")
+  local n = #adapter.sent
+  ReceivedFromProxy(PROXY, "UPDATE_SCHEDULE_ENTRIES", {
+    ENTRIES = '<ScheduleEntryUpdate DayOfWeek="1" EntryIndex="0" EntryTime="360" IsEnabled="true" HeatSetpoint="'
+      .. dk(21)
+      .. '" CoolSetpoint="'
+      .. dk(35)
+      .. '"/>',
+  })
+  T.eq("an untouched entry sends nothing", #adapter.sent, n)
+  ReceivedFromProxy(PROXY, "UPDATE_SCHEDULE_ENTRIES", {
+    ENTRIES = '<ScheduleEntryUpdate DayOfWeek="1" EntryIndex="1" EntryTime="1380" IsEnabled="true" HeatSetpoint="'
+      .. dk(18.5)
+      .. '" CoolSetpoint="'
+      .. dk(35)
+      .. '"/>',
+  })
+  local cmd = adapter.sent[#adapter.sent]
+  T.eq("the edit carries no cool", cmd.entries[1].cool, nil)
+  t:entries({ { day = 1, index = 1, minutes = 1380, enabled = true, heat = 18.5 } })
+  T.eq("the device's report confirms it", t.schedule.pending[1001], nil)
+end
+
+T.section("on a cool-only device, the editor's HeatSetpoint is the cool setpoint")
+do
+  persist:set("thermostat_scale", { letter = "C", chosen = true })
+  local adapter = { sent = {} }
+  function adapter:send(cmd)
+    self.sent[#self.sent + 1] = cmd
+  end
+  function adapter:refresh() end
+  local t = Thermostat.new(adapter, {
+    api = Types.API,
+    proxy = PROXY,
+    setpoints = { "cool" },
+    hvacModes = { "Off", "Cool" },
+    hvacStates = { "Off", "Cool" },
+    schedule = "entries",
+    scheduleDefault = { entries = 1, heat = 21, cool = 24 },
+  })
+  t:start()
+  t:declare({ setpoints = "cool", ranges = { cool = { min = 16, max = 32 } }, hvacModes = { "Off", "Cool" } })
+  t:report({ kind = "push", temperature = 25, cool = 24, hvacMode = "Cool" })
+  t:entries({ { day = 2, index = 0, minutes = 600, enabled = true, cool = 24 } })
+  ReceivedFromProxy(PROXY, "UPDATE_SCHEDULE_ENTRIES", {
+    ENTRIES = '<ScheduleEntryUpdate DayOfWeek="2" EntryIndex="0" EntryTime="600" IsEnabled="true" HeatSetpoint="'
+      .. dk(26)
+      .. '" CoolSetpoint="'
+      .. dk(24)
+      .. '"/>',
+  })
+  local e = adapter.sent[#adapter.sent].entries[1]
+  T.eq("the cool setpoint moves, and no heat is sent", { e.heat, math.floor(e.cool + 0.5) }, { nil, 26 })
+end
+
+T.section("an entry from the device with no setpoint is dropped with an error")
+do
+  local t = fresh("F")
+  sent = {}
+  t:entries({ { day = 3, index = 0, minutes = 480, enabled = true } })
+  T.eq("not told", #told("SCHEDULE_ENTRY_CHANGED"), 0)
+end
+
 T.section("an edit while not connected is refused")
 do
   local t, adapter = fresh("F")
