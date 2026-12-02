@@ -6,7 +6,9 @@
 ---
 --- Every send is a literal SendToProxy( call, since a suite may replace the global after it loads.
 
+local log = require("lib.logging")
 local values = require("lib.values")
+local Entries = require("lib.thermostat.entries")
 local Scale = require("lib.thermostat.scale")
 
 require("drivers-common-public.global.lib")
@@ -33,6 +35,7 @@ require("lib.utils")
 --- @field message string|nil
 --- @field presetFields string|nil PRESET_FIELDS_CHANGED's document, with presets.
 --- @field preset string|nil The preset shown, "None" for none, with presets.
+--- @field entries ThermostatEntry[]|nil The device's weekly schedule, with schedule "entries".
 
 --- The setpoint notify of each kind.
 local SETPOINT_NOTIFY = {
@@ -104,13 +107,15 @@ end
 --- @param name string
 --- @param params table<string, string>
 --- @param force boolean|nil
+--- @param key string|nil What the dedupe keys on, when a notify carries more than one thing. Default the name.
 --- @return boolean told
-function ThermostatProxy:_tell(name, params, force)
+function ThermostatProxy:_tell(name, params, force, key)
+  key = key or name
   local s = serialize(params)
-  if not force and self.told[name] == s then
+  if not force and self.told[key] == s then
     return false
   end
-  self.told[name] = s
+  self.told[key] = s
   SendToProxy(self.profile.proxy, name, params, "NOTIFY")
   return true
 end
@@ -230,6 +235,26 @@ function ThermostatProxy:sync(view, force)
   for _, kind in ipairs({ "humidify", "dehumidify" }) do
     if device.humidityRanges[kind] and v[kind] ~= nil then
       tell(SETPOINT_NOTIFY[kind], { SETPOINT = tostring(math.floor(v[kind] + 0.5)) })
+    end
+  end
+  if view.online and view.entries then
+    local placeholder = Scale.format(Scale.roundTo(Scale.toScale(Entries.COOL_PLACEHOLDER, D), 1))
+    for _, e in ipairs(view.entries) do
+      local heat = e.heat or (not device.ranges.heat and e.cool) or nil
+      if heat == nil then
+        log:warn("schedule day %d entry %d has no setpoint; not told", e.day, e.index)
+      else
+        local cool = e.cool and Scale.format(Entries.shownSetpoint(e.cool, D)) or placeholder
+        self:_tell("SCHEDULE_ENTRY_CHANGED", {
+          DayIndex = tostring(e.day),
+          EntryIndex = tostring(e.index),
+          TimeMinutes = tostring(e.minutes),
+          EnabledFlag = tostring(e.enabled),
+          HeatSetpoint = Scale.format(Entries.shownSetpoint(heat, D)),
+          CoolSetpoint = cool,
+          Units = D,
+        }, false, "SCHEDULE_ENTRY_CHANGED:" .. e.day .. ":" .. e.index)
+      end
     end
   end
   if view.remoteInUse ~= nil then
