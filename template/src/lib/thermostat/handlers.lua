@@ -44,6 +44,9 @@ local MODE = {
   SET_MODE_HOLD = "holdMode",
 }
 
+--- Commands that edit a schedule the device keeps.
+local ENTRIES = { UPDATE_SCHEDULE_ENTRIES = true, SCHEDULE_ENTRY = true, UPDATE_SCHEDULE_ENTRY_ENABLED_FLAG = true }
+
 --- Commands the thermostat takes whether or not the device is connected.
 local SETTINGS = { SET_SCALE = true, SET_REMOTE_SENSOR = true, SET_PRESETS = true, SET_EVENTS = true, SET_EVENT = true }
 
@@ -66,7 +69,7 @@ local IGNORED = {
 --- @type string[]
 Handlers.COMMANDS = {}
 do
-  for _, set in ipairs({ SETPOINT, STEP, MODE, SETTINGS, { SET_PRESET = true }, IGNORED }) do
+  for _, set in ipairs({ SETPOINT, STEP, MODE, SETTINGS, ENTRIES, { SET_PRESET = true }, IGNORED }) do
     for command in pairs(set) do
       Handlers.COMMANDS[#Handlers.COMMANDS + 1] = command
     end
@@ -92,6 +95,77 @@ function Handlers.celsius(tParams, D)
     return k - 273.15
   end
   return nil
+end
+
+--- A setpoint in tenths of a kelvin, as the schedule editor sends it, in Celsius.
+--- @param v any
+--- @return number|nil
+local function decikelvin(v)
+  local n = tonumber(v)
+  if not Scale.finite(n) or n <= 0 then
+    return nil
+  end
+  return n / 10 - 273.15
+end
+
+--- @param v any
+--- @return boolean|nil
+local function flag(v)
+  if v == nil or v == "" then
+    return nil
+  end
+  return toboolean(v)
+end
+
+--- The edits a schedule command carries: an ENTRIES list of ScheduleEntryUpdate elements, or flat params.
+--- @param tParams table<string, string>
+--- @return ThermostatEntry[]
+function Handlers.entries(tParams)
+  local edits = {}
+  --- @param day any
+  --- @param index any
+  --- @param minutes any
+  --- @param enabled any
+  --- @param heat any
+  --- @param cool any
+  local function add(day, index, minutes, enabled, heat, cool)
+    local d, i = tointeger(day), tointeger(index)
+    if d == nil or i == nil or d < 0 or d > 6 or i < 0 then
+      log:warn("a schedule edit names no entry; skipped")
+      return
+    end
+    edits[#edits + 1] = {
+      day = d,
+      index = i,
+      minutes = tointeger(minutes),
+      enabled = flag(enabled),
+      heat = decikelvin(heat),
+      cool = decikelvin(cool),
+    }
+  end
+  local list = tParams.ENTRIES
+  if type(list) == "string" and list ~= "" then
+    local ok, tree = pcall(ParseXml, "<Entries>" .. list .. "</Entries>")
+    local updates = ok and Select(tree, "Entries", "ScheduleEntryUpdate") or {}
+    -- A lone element comes back bare rather than as a one-element list.
+    if updates._attr ~= nil then
+      updates = { updates }
+    end
+    for _, u in ipairs(updates) do
+      local a = u._attr or {}
+      add(a.DayOfWeek, a.EntryIndex, a.EntryTime, a.IsEnabled, a.HeatSetpoint, a.CoolSetpoint)
+    end
+  elseif tParams.DAY_INDEX ~= nil then
+    add(
+      tParams.DAY_INDEX,
+      tParams.ENTRY_INDEX,
+      tParams.ENTRY_TIME,
+      tParams.ENABLED or tParams.ENABLED_FLAG,
+      tParams.HEAT_SETPOINT,
+      tParams.COOL_SETPOINT
+    )
+  end
+  return edits
 end
 
 --- A command on the proxy binding.
@@ -123,6 +197,14 @@ local function onProxy(thermostat, strCommand, tParams)
     else
       log:debug("SET_PRESET refused: the thermostat is not connected")
       thermostat:retell("preset")
+    end
+    return
+  end
+  if ENTRIES[strCommand] then
+    if thermostat.online then
+      thermostat:editEntries(Handlers.entries(tParams))
+    else
+      log:debug("%s refused: the thermostat is not connected", strCommand)
     end
     return
   end

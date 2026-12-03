@@ -25,6 +25,7 @@ local Sensors = require("lib.thermostat.sensors")
 local Extras = require("lib.thermostat.extras")
 local Presets = require("lib.thermostat.presets")
 local Events = require("lib.thermostat.events")
+local Entries = require("lib.thermostat.entries")
 local ThermostatProxy = require("lib.thermostat.proxy")
 local Handlers = require("lib.thermostat.handlers")
 
@@ -91,6 +92,7 @@ local MODE_LISTS = {
 --- @field fields table<string, string> The device's presetFields values by id.
 --- @field presets ThermostatPresets|nil With profile.presets.
 --- @field events ThermostatEvents|nil With profile.schedule "presets".
+--- @field schedule ThermostatEntries|nil With profile.schedule "entries".
 --- @field display ThermostatDisplay
 --- @field ledger ThermostatLedger
 --- @field sensors ThermostatSensors
@@ -144,6 +146,11 @@ function Thermostat.new(adapter, profile)
   }, Thermostat)
   if checked.presets then
     self.presets = Presets.new()
+  end
+  if checked.schedule == "entries" then
+    self.schedule = Entries.new(function()
+      self:_followUp({})
+    end)
   end
   if checked.schedule == "presets" then
     self.events = Events.new(checked.holds == "library", {
@@ -313,6 +320,46 @@ function Thermostat:report(report)
   self:_followUp({})
 end
 
+--- @param v any
+--- @param lo integer
+--- @param hi integer|nil
+--- @return boolean
+local function whole(v, lo, hi)
+  return type(v) == "number" and v % 1 == 0 and v >= lo and (hi == nil or v <= hi)
+end
+
+--- The device's weekly schedule, whole or the entries that changed. An entry that fails its check is dropped
+--- with an error.
+--- @param list ThermostatEntry[]
+function Thermostat:entries(list)
+  if not self.schedule then
+    log:error('Thermostat:entries: the profile has no schedule "entries"; dropped')
+    return
+  end
+  local ok = {}
+  for i, e in ipairs(type(list) == "table" and list or {}) do
+    if
+      type(e) == "table"
+      and whole(e.day, 0, 6)
+      and whole(e.index, 0)
+      and whole(e.minutes, 0, 1439)
+      and type(e.enabled) == "boolean"
+      and (e.heat == nil or Scale.finite(e.heat))
+      and (e.cool == nil or Scale.finite(e.cool))
+      and (e.heat ~= nil or e.cool ~= nil)
+    then
+      ok[#ok + 1] =
+        { day = e.day, index = e.index, minutes = e.minutes, enabled = e.enabled, heat = e.heat, cool = e.cool }
+    else
+      log:error("Thermostat:entries: entry %d is not { day, index, minutes, enabled, heat and/or cool }; dropped", i)
+    end
+  end
+  self.schedule:report(ok, self:displayScale())
+  if self.started and not self.inside then
+    self:_followUp({})
+  end
+end
+
 --- The device refused command id: the proxy is told the device's values.
 --- @param id integer
 function Thermostat:refused(id)
@@ -329,6 +376,9 @@ function Thermostat:lost()
   self.online = false
   self.ledger:reset()
   self.sensors:reset()
+  if self.schedule then
+    self.schedule:reset()
+  end
   self.proxy:offline()
   self.sensors:lost()
 end
@@ -339,6 +389,9 @@ function Thermostat:reset()
   self.online = false
   self.ledger:reset()
   self.sensors:reset()
+  if self.schedule then
+    self.schedule:reset()
+  end
   self.proxy:offline()
   self:_refresh()
 end
@@ -540,6 +593,22 @@ function Thermostat:extra(id, tParams)
     return
   end
   self:_followUp({ { id = self:_id(), kind = "extra", extra = Extras.action(id, tParams) } })
+end
+
+--- Edits from the schedule editor: shown at once, and sent as one command with the entries that changed.
+--- @param edits ThermostatEntry[]
+function Thermostat:editEntries(edits)
+  if not self.schedule then
+    return
+  end
+  local ranges = self.device.ranges
+  local has = { heat = ranges.heat ~= nil or ranges.cool == nil, cool = ranges.cool ~= nil }
+  local changed = self.schedule:edit(edits, self:displayScale(), self.device.feedback.waitMs, has)
+  if #changed == 0 then
+    self:_followUp({})
+    return
+  end
+  self:_followUp({ { id = self:_id(), kind = "entries", entries = changed } })
 end
 
 --- SET_PRESETS: the proxy's whole preset list.
@@ -775,6 +844,7 @@ function Thermostat:_view()
     caps = d and Caps.dynamic(d, self.profile),
     holdModes = d and Caps.holdModes(d, self.profile, self.events ~= nil and self.events:any()),
     presetFields = presets and Presets.fieldsXml(d) or nil,
+    entries = d and d.schedule and self.schedule and self.schedule:shown() or nil,
     preset = presets and (self:_matched() or "None") or nil,
     values = values,
     temperature = self.sensors:shown(d, r.temperature),

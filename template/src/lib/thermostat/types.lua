@@ -297,8 +297,7 @@ Types.API = 1
 -- told, and its Connected variable. No driver or adapter keeps a copy of any of them.
 --
 -- Persist keys. An adapter's own keys never take one of these names:
---   thermostat_scale, Presets, Schedule, ScheduledPreset, Hold, RemoteReading, RemoteSensorInUse,
---   thermostat_entries
+--   thermostat_scale, Presets, Schedule, ScheduledPreset, Hold, RemoteReading, RemoteSensorInUse
 
 -----------------------------------------------------------------------------------------------------
 -- The library's own shapes
