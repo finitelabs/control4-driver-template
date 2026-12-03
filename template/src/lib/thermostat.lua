@@ -55,6 +55,9 @@ local NAMES = {
   "humidityState",
 }
 
+--- The profile's static list each state must be in.
+local STATE_LISTS = { hvacState = "hvacStates", fanState = "fanStates", humidityState = "humidityStates" }
+
 --- The readings the thermostat shows but never commands.
 local READINGS = { "temperature", "outdoor", "humidity", "hvacState", "fanState", "humidityState" }
 
@@ -221,10 +224,23 @@ function Thermostat:declare(device)
   end
 end
 
+--- @param list string[]|nil
+--- @param name string
+--- @return boolean
+local function hasName(list, name)
+  for _, v in ipairs(list or {}) do
+    if v == name then
+      return true
+    end
+  end
+  return false
+end
+
 --- A report's aspects that pass their checks; each one that fails is dropped with an error.
 --- @param report ThermostatReport
+--- @param profile ThermostatProfile
 --- @return ThermostatReport
-local function checked(report)
+local function checked(report, profile)
   local out = { kind = report.kind }
   for key, r in pairs(NUMBERS) do
     local v = report[key]
@@ -248,6 +264,13 @@ local function checked(report)
   end
   if out.holdMode then
     out.holdMode = Holds.name(out.holdMode)
+  end
+  -- The proxy reads the states from driver.xml only: one it was not given there shows as nothing.
+  for key, list in pairs(STATE_LISTS) do
+    if out[key] ~= nil and not hasName(profile[list], out[key]) then
+      log:error("Thermostat:report: %s %s is not in the profile's %s; dropped", key, out[key], list)
+      out[key] = nil
+    end
   end
   if report.message ~= nil then
     if type(report.message) == "string" then
@@ -290,7 +313,7 @@ function Thermostat:report(report)
     log:error("Thermostat:report: no device declared, so the report is dropped; declare comes first")
     return
   end
-  local r = checked(report)
+  local r = checked(report, self.profile)
   self.ledger:heard(r)
   for _, key in ipairs(READINGS) do
     if r[key] ~= nil then

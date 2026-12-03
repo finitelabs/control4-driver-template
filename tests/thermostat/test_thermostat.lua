@@ -224,6 +224,11 @@ do
   t:report({ kind = "push", temperature = 0 / 0, hvacMode = "Cool" })
   T.eq("the mode still applies", last("HVAC_MODE_CHANGED"), { MODE = "Cool" })
   T.eq("no temperature told", #told("TEMPERATURE_CHANGED"), 0)
+  t:report({ kind = "push", hvacState = "Heating", hvacMode = "Heat" })
+  T.eq("a state the profile lacks is not told", #told("HVAC_STATE_CHANGED"), 0)
+  T.eq("and the mode still applies", last("HVAC_MODE_CHANGED"), { MODE = "Heat" })
+  t:report({ kind = "push", hvacState = "Heat" })
+  T.eq("a state it has is told", last("HVAC_STATE_CHANGED"), { STATE = "Heat" })
 end
 
 T.section("SET_SETPOINT_HEAT in F reads FAHRENHEIT, lands on the step and is told back")

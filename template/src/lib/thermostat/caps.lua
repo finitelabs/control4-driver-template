@@ -821,6 +821,42 @@ function Caps.static(profile)
   return rows
 end
 
+--- driver.xml's schedule_default element for schedule "entries": one schedule_day_info block, setpoints in
+--- tenths of a degree Celsius. The proxy shows no entry the device reports while there is more than one block.
+--- @param profile ThermostatProfile A checked profile.
+--- @param indent string The element's own indent.
+--- @return string|nil
+function Caps.scheduleDefault(profile, indent)
+  local d = profile.scheduleDefault
+  if profile.schedule ~= "entries" or not d then
+    return nil
+  end
+  --- @param c number
+  --- @return string
+  local function tenths(c)
+    return tostring(math.floor(c * 10 + 0.5))
+  end
+  local attrs =
+    string.format('Entries="%d" DefaultHeat="%s" DefaultCool="%s"', d.entries, tenths(d.heat), tenths(d.cool))
+  local lines = {
+    "<schedule_default " .. attrs .. ">",
+    indent .. "  <schedule_day_info " .. attrs .. ">",
+  }
+  for i = 1, d.entries do
+    lines[#lines + 1] = string.format(
+      '%s    <schedule_entry Name="%s" Time="%d" Enabled="True" Heat="%s" Cool="%s" />',
+      indent,
+      d.names[i]:gsub("&", "&amp;"):gsub('"', "&quot;"):gsub("<", "&lt;"),
+      d.minutes[i],
+      tenths(d.heat),
+      tenths(d.cool)
+    )
+  end
+  lines[#lines + 1] = indent .. "  </schedule_day_info>"
+  lines[#lines + 1] = indent .. "</schedule_default>"
+  return table.concat(lines, "\n")
+end
+
 --- The full dynamic set the proxy is told for a device: every key, every time.
 --- @param device ThermostatDevice A checked device.
 --- @param profile ThermostatProfile A checked profile.
