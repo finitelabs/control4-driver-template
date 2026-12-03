@@ -59,33 +59,75 @@ local MOVES = {
 --- A Light V2 light over one adapter.
 --- @class Light
 --- @field adapter LightAdapter
---- @field profile LightProfile Checked, with its defaults filled.
+--- @field given LightProfile What the driver gave, checked.
+--- @field profile LightCaps|nil The proxy surface, checked, with its defaults filled; nil until the first load.
+--- @field broken boolean|nil driver.xml's capabilities leave no light to run.
+--- @field capErrors string[] What the load found wrong with driver.xml's capabilities.
 --- @field device LightDevice|nil The facts in force, checked; nil before the first declare.
 --- @field started boolean
 --- @field online boolean The connection has reported since start or its last loss.
 --- @field inside boolean The library is in a follow-up or a refresh: a report made now waits.
 --- @field waiting LightReport[] Reports given before start or inside a follow-up, in order.
---- @field settings LightSettings
---- @field picks LightPicks
---- @field buttons LightButtons
---- @field scenes LightScenes
---- @field motion LightMotion
---- @field ledger LightLedger
---- @field groups LightGroups
---- @field proxy LightProxy
+--- @field settings LightSettings|nil From the first load.
+--- @field picks LightPicks|nil From the first load.
+--- @field buttons LightButtons|nil From the first load.
+--- @field scenes LightScenes|nil From the first load.
+--- @field motion LightMotion|nil From the first load.
+--- @field ledger LightLedger|nil From the first load.
+--- @field groups LightGroups|nil From the first load.
+--- @field proxy LightProxy|nil From the first load.
 local Light = {}
 Light.__index = Light
 
 Light.API = Types.API
 
---- The lights made in this Lua process, in order. The build reads the one a driver's chunk made, and
---- writes driver.xml's light capabilities from its profile.
+--- The lights made in this Lua process, in order.
 --- @type Light[]
 Light.made = {}
 
---- Create the light and own its proxy and link bindings. Call it once, at the driver chunk's top level.
+--- The capability only a light_v2 proxy declares, which picks the light's proxy among several.
+local MARKER = "dimmer"
+
+--- The driver's proxy device ids, whichever form C4:GetProxyDevices gives them in.
+--- @return any[]
+local function proxyIds()
+  local ids = {}
+  for _, v in ipairs({ C4:GetProxyDevices() }) do
+    if type(v) == "table" then
+      for k, w in pairs(v) do
+        ids[#ids + 1] = type(k) == "number" and k or w
+      end
+    else
+      for id in tostring(v):gmatch("[^,%s]+") do
+        ids[#ids + 1] = tonumber(id) or id
+      end
+    end
+  end
+  return ids
+end
+
+--- A capability of the light's proxy as driver.xml declares it, "" for one it lacks.
+--- @return fun(key: string): string
+local function capabilityReader()
+  local ids = proxyIds()
+  local id = ids[1] or 0
+  if #ids > 1 then
+    for _, candidate in ipairs(ids) do
+      if tostring(C4:GetCapabilityById(candidate, MARKER) or "") ~= "" then
+        id = candidate
+        break
+      end
+    end
+  end
+  return function(key)
+    return tostring(C4:GetCapabilityById(id, key) or "")
+  end
+end
+
+--- Create the light and own its proxy and link bindings. Call it once, at the driver chunk's top level. The
+--- capabilities driver.xml declares are read the first time the light needs them, from OnDriverInit on.
 --- @param adapter LightAdapter
---- @param profile LightProfile
+--- @param profile LightProfile What driver.xml can't hold.
 --- @return Light
 function Light.new(adapter, profile)
   for _, method in ipairs(ADAPTER_METHODS) do
@@ -96,25 +138,52 @@ function Light.new(adapter, profile)
   if type(profile) ~= "table" or profile.api ~= Types.API then
     error(
       string.format(
-        "lib.light: the profile names API %s and this library is API %d; update the adapter",
+        "lib.light: the profile names API %s and this library is API %d: driver.xml declares the light's"
+          .. " capabilities, and the profile gives only what driver.xml can't hold",
         tostring(type(profile) == "table" and profile.api or nil),
         Types.API
       ),
       2
     )
   end
-  local checked, errors = Caps.profile(profile)
-  if not checked then
+  local given, errors = Caps.given(profile)
+  if #errors > 0 then
     error("lib.light: " .. table.concat(errors, "; "), 2)
   end
   local self = setmetatable({
     adapter = adapter,
-    profile = checked,
+    given = given,
+    capErrors = {},
     started = false,
     online = false,
     inside = false,
     waiting = {},
   }, Light)
+  Handlers.register(self)
+  Light.made[#Light.made + 1] = self
+  return self
+end
+
+--- The proxy surface, drawn from driver.xml's capabilities the first time the light needs it. False when they
+--- leave no light to run: it then takes nothing. The handlers call it before each command.
+--- @return boolean
+function Light:_load()
+  if self.profile then
+    return true
+  elseif self.broken then
+    return false
+  end
+  local checked, errors = Caps.load(self.given, capabilityReader())
+  self.capErrors = errors
+  for _, err in ipairs(errors) do
+    log:error("lib.light: %s", err)
+  end
+  if not checked then
+    self.broken = true
+    log:error("lib.light: driver.xml's capabilities leave no light to run; it takes nothing")
+    return false
+  end
+  self.profile = checked
   self.settings = Settings.new(checked)
   self.picks = Picks.new()
   self.buttons = Buttons.new(self, self.settings)
@@ -123,9 +192,10 @@ function Light.new(adapter, profile)
   self.ledger = Ledger.new(self)
   self.groups = Groups.new()
   self.proxy = LightProxy.new(checked, self.settings)
-  Handlers.register(self)
-  Light.made[#Light.made + 1] = self
-  return self
+  if checked.loadGroups then
+    Handlers.groupDriver(self)
+  end
+  return true
 end
 
 -----------------------------------------------------------------------------------------------------
@@ -135,6 +205,9 @@ end
 --- From OnDriverLateInit: read the proxy, tell offline until the device's first report, ask the device.
 --- Reports given before it are taken then, in order.
 function Light:start()
+  if not self:_load() then
+    return
+  end
   self.started = true
   self.settings:readSetup(self.proxy:readSetup())
   self.motion:seed(self.proxy:read())
@@ -145,6 +218,9 @@ end
 --- The facts of the connection: before its first report, and on any change.
 --- @param device LightDevice
 function Light:declare(device)
+  if not self:_load() then
+    return
+  end
   local checked, errors = Caps.device(device, self.profile)
   for _, err in ipairs(errors) do
     log:error("Light:declare: %s", err)
@@ -226,6 +302,8 @@ function Light:report(report)
   if why then
     log:error("Light:report: the report is dropped: %s", why)
     return
+  elseif not self:_load() then
+    return
   end
   if not self.started or self.inside then
     self.waiting[#self.waiting + 1] = report
@@ -249,6 +327,9 @@ end
 
 --- The connection is gone. The proxy shows offline and keeps the level until the first report after it.
 function Light:lost()
+  if not self.profile then
+    return
+  end
   self:_endRun()
   self.online = false
   self.proxy:lost()
@@ -257,6 +338,9 @@ end
 
 --- Reset Driver: end the run, tell offline until the next report, ask the device.
 function Light:reset()
+  if not self:_load() then
+    return
+  end
   self:_endRun()
   self.online = false
   self.proxy:offline()

@@ -9,7 +9,7 @@ local F = require("c4_fixtures")
 local persist = require("lib.persist")
 local values = require("lib.values")
 
-local Thermostat = require("lib.thermostat")
+local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
 local Types = require("lib.thermostat.types")
 
 local PROXY, PROXY_DEVICE, OUTPUT, REMOTE = 5001, 900, 5010, 7100
@@ -126,7 +126,7 @@ local function fresh(opts)
   function adapter:refresh()
     self.refreshes = self.refreshes + 1
   end
-  local t = Thermostat.new(adapter, opts.profile or PROFILE)
+  local t = Fixture.new(adapter, opts.profile or PROFILE)
   return t, adapter
 end
 

@@ -122,7 +122,6 @@ tools/test_globals.py
 tools/test_package.py
 tools/test_preprocess.py
 tools/test_support_code.py
-tools/thermostat-caps.lua
 vendor/JSON.lua
 vendor/cloud-client-byte.lua
 vendor/deferred.lua

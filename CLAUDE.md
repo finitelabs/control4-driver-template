@@ -100,16 +100,15 @@ Essentials' own `src/lib/expressions.lua` at its next update. `ui` gates
 `src/lib/ui/`, the kit for a custom Composer tab, and its three tests, so the
 repos without a tab carry neither its page files nor tests that prove nothing
 there. A page splices `style.css` and `page.js` in with `#embed` at build time.
-`light` gates `src/lib/light.lua`, `src/lib/light/`, its test kit and
-`tools/light-caps.lua`: a Light V2 driver is an adapter over the library, and the
+`light` gates `src/lib/light.lua`, `src/lib/light/` and its test kit, whose
+conformance run also holds every light driver.xml to the library's checks: a Light V2 driver is an adapter over the library, and the
 library's own tests in `tests/light/` run in the template's render leg only.
 `blind` gates `src/lib/blind.lua` and its tests (`test/test_blind_proxy.lua`, over
 `test/blind_rig.lua` and `test/blind_fake_proxy.lua`): the blind proxy library a
 shade driver feeds through its own adapter, so a repo without shades carries
 neither.
-`thermostat` gates `src/lib/thermostat.lua`, `src/lib/thermostat/`, its test kit
-and `tools/thermostat-caps.lua`, as `light` does, with the library's own tests in
-`tests/thermostat/`.
+`thermostat` gates `src/lib/thermostat.lua`, `src/lib/thermostat/` and its test
+kit, as `light` does, with the library's own tests in `tests/thermostat/`.
 There is no other module-to-module gating: every other `src/lib/*.lua` renders unconditionally, and
 `gen-squishy` bundles only what a driver actually requires, so a rendered-but-unused
 module is zero bytes in the `.c4z`. A new `src/lib` file needs no `_exclude` entry.

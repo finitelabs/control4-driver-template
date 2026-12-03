@@ -248,7 +248,7 @@ local function groupWorld()
   local Light = require("lib.light")
   local Group = require("lib.light.group")
   local group = Group.new()
-  local light = Light.new(group, {
+  local light = require("caps_fixture").new(group, {
     api = Light.API,
     dims = true,
     color = true,

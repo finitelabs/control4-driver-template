@@ -1,5 +1,6 @@
 -- lib.thermostat.caps: the profile's and the device's checks and defaults, held to what
--- lib.thermostat.types states, the static block the build writes, and the dynamic set the proxy is told.
+-- lib.thermostat.types states, the surface drawn from driver.xml and held to it, and the dynamic set the proxy
+-- is told.
 
 local T = require("testlib")
 
@@ -39,7 +40,7 @@ end
 
 local function rows(profile)
   local out = {}
-  for _, row in ipairs(Caps.static(profile)) do
+  for _, row in ipairs(Caps.expected(profile)) do
     out[row.key] = row.value
   end
   return out
@@ -433,7 +434,7 @@ do
   T.eq("the humidity deadband", h.HUMIDITY_SETPOINTS_DEADBAND, 10)
 end
 
-T.section("the static block: explicit values, the state lists, and fallbacks the dynamic set corrects")
+T.section("driver.xml's capabilities: explicit values, the state lists, and fallbacks the dynamic set corrects")
 do
   local r = rows(profileOf({
     setpoints = { "dual" },
@@ -472,79 +473,150 @@ do
   T.eq("library, none", Caps.holdModes(d, lib, false), { "Off" })
 end
 
-T.section("schedule_default: one day's block, in tenths of a degree Celsius, entries spread over the day")
-do
-  local p = profileOf({ schedule = "entries", scheduleDefault = { entries = 2, heat = 20.5, cool = 24 } })
-  local block = Caps.scheduleDefault(p, "    ")
-  T.check("one block", select(2, block:gsub("<schedule_day_info ", "")) == 1, block)
-  T.check("tenths", block:find('DefaultHeat="205" DefaultCool="240"', 1, true) ~= nil, block)
-  T.eq("two entries", select(2, block:gsub("<schedule_entry ", "")), 2)
-  T.check("the first named and timed", block:find('Name="Entry 1" Time="0"', 1, true) ~= nil, block)
-  T.check("the second at noon", block:find('Name="Entry 2" Time="720"', 1, true) ~= nil, block)
-  T.eq("none without entries", Caps.scheduleDefault(profileOf(), "  "), nil)
+--- A capability reader over a table, "" for one it lacks.
+--- @param caps table<string, string>
+--- @return fun(key: string): string
+local function reader(caps)
+  return function(key)
+    return caps[key] or ""
+  end
 end
 
-T.section("the build's writer fills the capabilities and the schedule, and stops without the line above them")
+T.section("the profile takes only what driver.xml can't hold")
 do
-  local caps = assert(package.searchpath("lib.thermostat.caps", package.path))
-  local write = dofile((caps:gsub("src/lib/thermostat/caps%.lua$", "tools/thermostat-caps.lua")))
-  local LINE =
-    "<!-- The thermostat's capabilities are the build's, written from the profile the driver gives Thermostat.new. -->"
-  local path = os.tmpname()
-  --- @param body string What driver.xml holds inside its devicedata element.
-  --- @param profile ThermostatProfile
-  --- @return boolean ok, string|nil err, string xml
-  local function build(body, profile)
-    local f = assert(io.open(path, "wb"))
-    f:write("<devicedata>\n" .. body .. "</devicedata>\n")
-    f:close()
-    local ok, err = pcall(write, { profile = profile }, path)
-    f = assert(io.open(path, "rb"))
-    local xml = f:read("*a")
-    f:close()
-    return ok, err, xml
+  local given, errors = Caps.given({ api = 2, outputs = { temperature = 5010 }, holds = "device" })
+  T.eq("no errors", errors, {})
+  T.eq("the proxy binding's default", given.proxy, 5001)
+  _, errors = Caps.given({ api = 2, hvacModes = { "Off" }, presets = true, extras = true })
+  T.check(
+    "a list driver.xml holds names its capability",
+    hasError(errors, "profile.hvacModes is driver.xml's: declare hvac_modes there"),
+    errors
+  )
+  T.check("a flag driver.xml holds names its capability", hasError(errors, "declare can_preset there"), errors)
+  T.check("extras true is driver.xml's has_extras", hasError(errors, "declare has_extras in driver.xml"), errors)
+  _, errors = Caps.given({ api = 2, color = true })
+  T.check("an unknown field is named", hasError(errors, "profile.color is not a field this version knows"), errors)
+end
+
+T.section("the surface drawn from driver.xml is the surface it was declared for")
+do
+  local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
+  local wholes = {
+    { api = 2, setpoints = { "heat" }, hvacModes = { "Off", "Heat" }, hvacStates = { "Off", "Heat" } },
+    {
+      api = 2,
+      setpoints = { "dual", "single" },
+      ranges = { heat = { min = 7, max = 30 }, cool = { min = 16, max = 32 } },
+      hvacModes = { "Off", "Heat", "Cool", "Auto" },
+      hvacStates = { "Off", "Heat", "Cool" },
+      fanModes = { "Auto", "On" },
+      fanStates = { "Off", "On" },
+      humidity = true,
+      humidityModes = { "Off", "Humidify" },
+      outdoor = true,
+      presets = true,
+      schedule = "presets",
+      holds = "library",
+      extras = { { id = "s", label = "S", objects = { { id = "a", label = "A", type = "button" } } } },
+      remoteSensor = 7100,
+    },
+    {
+      api = 2,
+      setpoints = { "cool" },
+      hvacModes = { "Off", "Cool" },
+      hvacStates = { "Off", "Cool" },
+      holdModes = { "Off", "Permanent" },
+      schedule = "entries",
+      scheduleDefault = { entries = 2, heat = 20.5, cool = 24, names = { "Wake & go", "Sleep" } },
+      extras = true,
+    },
+  }
+  for i, whole in ipairs(wholes) do
+    local want = profileOf(whole)
+    -- driver.xml declares every kind's range: the default for one the surface leaves out.
+    local ranges = {}
+    for _, kind in ipairs({ "heat", "cool", "single" }) do
+      ranges[kind] = Caps.range(want, kind)
+    end
+    want.ranges = ranges
+    local got, errors = Caps.load(Fixture.given(whole), reader(Fixture.capabilities(whole)))
+    T.eq(i .. ": no errors", errors, {})
+    T.eq(i .. ": the same surface", got, want)
   end
-  local entries = profileOf({ schedule = "entries", scheduleDefault = { entries = 1, heat = 21, cool = 35 } })
-  local ok, _, xml = build("  " .. LINE .. "\n  <capabilities/>\n", entries)
-  T.check("the capabilities are written", ok and xml:find("<scheduling>True</scheduling>", 1, true) ~= nil, xml)
+end
+
+T.section("driver.xml held to the surface it declares: each error names the capability")
+do
+  local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
+  local whole =
+    { api = 2, setpoints = { "dual" }, hvacModes = { "Off", "Heat", "Cool", "Auto" }, hvacStates = { "Off" } }
+  local given = Fixture.given(whole)
+  --- @param edit table<string, string|false>
+  --- @return ThermostatCaps|nil, string[]
+  local function load(edit)
+    local caps = Fixture.capabilities(whole)
+    for k, v in pairs(edit) do
+      caps[k] = v or nil
+    end
+    return Caps.load(given, reader(caps))
+  end
+  local p, errors = load({ can_do_auto = "False" })
   T.check(
-    "and the schedule, inside them",
-    xml:find("<schedule_default .-</schedule_default>%s*</capabilities>") ~= nil,
-    xml
+    "a capability the surface needs otherwise",
+    p and hasError(errors, "driver.xml's can_do_auto is False: it must be True"),
+    errors
   )
-  T.check("and the line stays", xml:find(LINE, 1, true) ~= nil, xml)
-  local again
-  ok, _, again = build(xml:match("<devicedata>\n(.*)</devicedata>"), entries)
-  T.eq("a second build changes nothing", again, xml)
-  local kept
-  ok, _, kept = build(
-    "  "
-      .. LINE
-      .. "\n  <capabilities>\n    <navigator_display_option>x</navigator_display_option>\n  </capabilities>\n",
-    profileOf()
-  )
+  _, errors = load({ has_extras = false })
+  T.check("a flag it lacks", hasError(errors, "driver.xml has no has_extras: it must be True or False"), errors)
+  _, errors = load({ can_heat = "Maybe" })
   T.check(
-    "a capability the driver keeps stays",
-    kept:find("<navigator_display_option>x</navigator_display_option>", 1, true) ~= nil,
-    kept
+    "a flag that is not one",
+    hasError(errors, "driver.xml's can_heat is Maybe: it must be True or False"),
+    errors
   )
-  local without, err = build("  <capabilities/>\n", profileOf())
-  T.check("without the line, the build stops and names it", not without and tostring(err):find(LINE, 1, true), err)
+  _, errors = load({ hvac_modes = "Off, Heat ,Cool,Auto", can_heat = "true" })
+  T.eq("spaces in a list and a flag's case are the same", errors, {})
+  p, errors = load({ can_heat = "False", can_cool = "False" })
+  T.eq("no setpoint leaves no thermostat", p, nil)
+  T.check("and says so", hasError(errors, "it names no setpoint"), errors)
+  _, errors = load({ hvac_modes = false })
   T.check(
-    "with an element between them, it stops",
-    not build("  " .. LINE .. "\n  <name>x</name>\n  <capabilities/>\n", profileOf())
+    "a check the surface fails names driver.xml's capability",
+    hasError(errors, "driver.xml's hvac_modes"),
+    errors
   )
-  local ranged
-  ok, _, ranged =
-    build("  " .. LINE .. "\n  <capabilities/>\n", profileOf({ ranges = { heat = { min = 4, max = 30 } } }))
-  T.check(
-    "the profile's ranges are written",
-    ok
-      and ranged:find("<setpoint_heat_min_c>4</setpoint_heat_min_c>", 1, true) ~= nil
-      and ranged:find("<setpoint_heat_max_c>30</setpoint_heat_max_c>", 1, true) ~= nil,
-    ranged
+  _, errors = Caps.load(
+    Fixture.given({
+      api = 2,
+      extras = { { id = "s", label = "S", objects = { { id = "a", label = "A", type = "button" } } } },
+    }),
+    reader(Fixture.capabilities(whole))
   )
-  os.remove(path)
+  T.check("the driver's own sections need has_extras", hasError(errors, "driver.xml's has_extras must be True"), errors)
+end
+
+T.section("schedule_default: one schedule_day_info, in tenths of a degree Celsius")
+do
+  local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
+  local whole = {
+    api = 2,
+    setpoints = { "heat" },
+    hvacModes = { "Off", "Heat" },
+    hvacStates = { "Off", "Heat" },
+    schedule = "entries",
+    scheduleDefault = { entries = 2, heat = 20.5, cool = 24 },
+  }
+  local caps = Fixture.capabilities(whole)
+  local p = Caps.load(Fixture.given(whole), reader(caps))
+  T.eq(
+    "read back",
+    p and p.scheduleDefault,
+    { entries = 2, heat = 20.5, cool = 24, names = { "Entry 1", "Entry 2" }, minutes = { 0, 720 } }
+  )
+  caps.schedule_default = caps.schedule_default .. caps.schedule_default
+  local _, errors = Caps.load(Fixture.given(whole), reader(caps))
+  T.check("two blocks are an error", hasError(errors, "schedule_default needs one schedule_day_info, not 2"), errors)
 end
 
 T.finish()

@@ -91,20 +91,12 @@ function Adapter:refresh()
   end)
 end
 
--- The heat pump is the only device this driver drives, so the profile is known.
+-- The heat pump is the only device this driver drives. driver.xml declares its capabilities.
 thermostat = Thermostat.new(
   setmetatable({
     unit = { temperature = 21, heat = 20, cool = 24, hvacMode = "Heat", fanMode = "Auto" },
   }, Adapter),
-  {
-    api = 1,
-    setpoints = { "dual" },
-    ranges = { heat = { min = 7, max = 30 }, cool = { min = 16, max = 32 } },
-    hvacModes = { "Off", "Heat", "Cool", "Auto" },
-    hvacStates = { "Off", "Heat", "Cool" },
-    fanModes = { "Auto", "On" },
-    fanStates = { "Off", "On" },
-  }
+  { api = 2 }
 )
 
 function OnDriverInit()

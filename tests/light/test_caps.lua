@@ -1,5 +1,8 @@
 -- lib.light.caps: the profile's and the device's checks and defaults, held to what lib.light.types states,
--- the static block the build writes, and the dynamic set the proxy is told.
+-- the surface drawn from driver.xml and held to it, and the dynamic set the proxy is told.
+
+local HERE = debug.getinfo(1, "S").source:match("@(.*[/\\])") or "./"
+package.path = HERE .. "?.lua;" .. package.path
 
 local T = require("testlib")
 
@@ -28,7 +31,7 @@ local FULL = profileOf({ dims = true, color = true, cct = true, fades = true })
 
 local function rows(profile)
   local out = {}
-  for _, row in ipairs(Caps.static(profile)) do
+  for _, row in ipairs(Caps.expected(profile)) do
     out[row.key] = row.value
   end
   return out
@@ -355,7 +358,7 @@ end
 T.section("static: one row per key, and each flag where the profile puts it")
 do
   local seen, unique = {}, true
-  for _, row in ipairs(Caps.static(FULL)) do
+  for _, row in ipairs(Caps.expected(FULL)) do
     unique = unique and not seen[row.key] and type(row.value) == "string"
     seen[row.key] = true
   end
@@ -488,7 +491,7 @@ T.section("a profile without fades offers no Ramp, in driver.xml and in what the
 do
   local profile = assert(Caps.profile({ api = 1, dims = true, color = true }))
   local ramp
-  for _, row in ipairs(Caps.static(profile)) do
+  for _, row in ipairs(Caps.expected(profile)) do
     if row.key == "ramp_level" then
       ramp = row.value
     end
@@ -501,42 +504,110 @@ do
   T.eq("a profile with fades: ramp_level true", Caps.dynamic(d, fading).ramp_level, true)
 end
 
-T.section("the build's writer stops at a driver.xml without the line just above its capabilities")
-do
-  local caps = assert(package.searchpath("lib.light.caps", package.path))
-  local write = dofile((caps:gsub("src/lib/light/caps%.lua$", "tools/light-caps.lua")))
-  local LINE = "<!-- The light's capabilities are the build's, written from the profile the driver gives Light.new. -->"
-  local path = os.tmpname()
-  --- @param body string What driver.xml holds inside its devicedata element.
-  --- @return boolean ok, string|nil err, string xml
-  local function build(body)
-    local f = assert(io.open(path, "wb"))
-    f:write("<devicedata>\n" .. body .. "</devicedata>\n")
-    f:close()
-    local ok, err = pcall(write, { profile = FULL }, path)
-    f = assert(io.open(path, "rb"))
-    local xml = f:read("*a")
-    f:close()
-    return ok, err, xml
+--- A capability reader over a table, "" for one it lacks.
+--- @param caps table<string, string>
+--- @return fun(key: string): string
+local function reader(caps)
+  return function(key)
+    return caps[key] or ""
   end
-  local ok, _, xml = build("  " .. LINE .. "\n  <capabilities/>\n")
-  T.check("with it, the capabilities are written", ok and xml:find("<dimmer>True</dimmer>", 1, true) ~= nil, xml)
-  T.check("and the line stays", xml:find(LINE, 1, true) ~= nil, xml)
-  local without, err = build("  <capabilities/>\n")
-  T.check("without it, the build stops and names the line", not without and tostring(err):find(LINE, 1, true), err)
+end
+
+T.section("the profile takes only what driver.xml can't hold")
+do
+  local given, errors = Caps.given({ api = 2, links = { top = 300, toggle = 301, bottom = 302 }, known = true })
+  T.eq("no errors", errors, {})
+  T.eq("the proxy binding's default", given.proxy, 5001)
+  _, errors = Caps.given({ api = 2, dims = true, maxMs = 1000 })
   T.check(
-    "in other words, it stops",
-    not build("  <!-- The build writes the light's capabilities here. -->\n  <capabilities/>\n")
+    "a flag driver.xml holds names its capability",
+    hasError(errors, "profile.dims is driver.xml's: declare dimmer there"),
+    errors
   )
+  T.check("so does maxMs", hasError(errors, "declare brightness_rate_max there"), errors)
+  _, errors = Caps.given({ api = 2, known = true, color = true })
+  T.check("a known light's color is driver.xml's", hasError(errors, "declare supports_color there"), errors)
+  _, errors = Caps.given({ api = 2, color = true, cct = true })
+  T.eq("a light that is not known gives its own", errors, {})
+  _, errors = Caps.given({ api = 2, links = { top = 300 } })
+  T.check("links are checked", hasError(errors, "profile.links.toggle must be a binding id"), errors)
+end
+
+T.section("the surface drawn from driver.xml is the surface it was declared for")
+do
+  local Fixture = require("caps_fixture")
+  local wholes = {
+    { api = 2 },
+    { api = 2, dims = true },
+    {
+      api = 2,
+      links = { top = 300, toggle = 301, bottom = 302 },
+      dims = true,
+      color = true,
+      cct = { minK = 2000, maxK = 6500 },
+      known = true,
+      fades = true,
+      defaultOn = true,
+      scenes = true,
+      onModes = true,
+      flash = true,
+      loadGroups = true,
+    },
+    { api = 2, dims = true, color = true, cct = true, fades = true, extras = true, maxMs = 999999 },
+    { api = 2, known = true, color = true, onModes = true },
+  }
+  for i, whole in ipairs(wholes) do
+    local got, errors = Caps.load(Fixture.given(whole), reader(Fixture.capabilities(whole)))
+    T.eq(i .. ": no errors", errors, {})
+    T.eq(i .. ": the same surface", got, profileOf(whole))
+  end
+end
+
+T.section("driver.xml held to the surface it declares: each error names the capability")
+do
+  local Fixture = require("caps_fixture")
+  local whole =
+    { api = 2, dims = true, color = true, known = true, fades = true, links = { top = 1, toggle = 2, bottom = 3 } }
+  --- @param edit table<string, string|false>
+  --- @param given LightProfile|nil
+  --- @return LightCaps|nil, string[]
+  local function load(edit, given)
+    local caps = Fixture.capabilities(whole)
+    for k, v in pairs(edit) do
+      caps[k] = v or nil
+    end
+    return Caps.load(given or Fixture.given(whole), reader(caps))
+  end
+  local _, errors = load({ ramp_level = "False" })
   T.check(
-    "with an element between them, it stops",
-    not build("  " .. LINE .. "\n  <name>x</name>\n  <capabilities/>\n")
+    "a capability the surface needs otherwise",
+    hasError(errors, "driver.xml's ramp_level is False: it must be True"),
+    errors
   )
+  _, errors = load({ dimmer = false })
+  T.check("a flag it lacks", hasError(errors, "driver.xml has no dimmer: it must be True or False"), errors)
+  _, errors = load({ color_rate_behavior = "2" })
+  T.check("a rate behavior that is neither", hasError(errors, 'color_rate_behavior is "2": it must be 1 or 0'), errors)
+  _, errors = load({ dimmer = "true", has_extras = "FALSE" })
+  T.eq("a flag's case is the same", errors, {})
+  _, errors = load({ brightness_rate_max = "1000000" })
   T.check(
-    "with another comment above the line, the capabilities are written",
-    build("  <!-- An older note. -->\n  " .. LINE .. "\n  <capabilities>\n  </capabilities>\n")
+    "a check the surface fails names driver.xml's capability",
+    hasError(errors, "driver.xml's brightness_rate_max must be"),
+    errors
   )
-  os.remove(path)
+  _, errors = load({ has_button_events = "False" })
+  T.check(
+    "the profile's links need has_button_events",
+    hasError(errors, "driver.xml's has_button_events is False: it must be True"),
+    errors
+  )
+  _, errors = load({ supports_color_correlated_temperature = "True", color_correlated_temperature_min = "warm" })
+  T.check(
+    "a known range that is not one",
+    hasError(errors, "driver.xml's supports_color_correlated_temperature"),
+    errors
+  )
 end
 
 T.finish()
