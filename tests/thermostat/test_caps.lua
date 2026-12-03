@@ -1,0 +1,327 @@
+-- lib.thermostat.caps: the profile's and the device's checks and defaults, held to what
+-- lib.thermostat.types states, the static block the build writes, and the dynamic set the proxy is told.
+
+local T = require("testlib")
+
+local Caps = require("lib.thermostat.caps")
+
+local function hasError(errors, fragment)
+  for _, e in ipairs(errors) do
+    if e:find(fragment, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+local BASE = { api = 1, setpoints = { "heat" }, hvacModes = { "Off", "Heat" }, hvacStates = { "Off", "Heat" } }
+
+local function profileOf(fields)
+  local p = {}
+  for k, v in pairs(BASE) do
+    p[k] = v
+  end
+  for k, v in pairs(fields or {}) do
+    p[k] = v
+  end
+  local checked, errors = Caps.profile(p)
+  assert(checked, table.concat(errors, "; "))
+  return checked
+end
+
+local function deviceOf(profile, fields)
+  local d = { setpoints = profile.setpoints[1], hvacModes = profile.hvacModes }
+  for k, v in pairs(fields or {}) do
+    d[k] = v
+  end
+  return Caps.device(d, profile)
+end
+
+local function rows(profile)
+  local out = {}
+  for _, row in ipairs(Caps.static(profile)) do
+    out[row.key] = row.value
+  end
+  return out
+end
+
+T.section("the profile's defaults are the contract's")
+do
+  local p, errors = Caps.profile(BASE)
+  T.eq("no errors", errors, {})
+  T.eq("defaults", p, {
+    api = 1,
+    proxy = 5001,
+    setpoints = { "heat" },
+    hvacModes = { "Off", "Heat" },
+    hvacStates = { "Off", "Heat" },
+    holdModes = { "Off" },
+    holds = "device",
+    humidity = false,
+    outdoor = false,
+    presets = false,
+    extras = false,
+  })
+end
+
+T.section("the profile's checks")
+do
+  for _, case in ipairs({
+    { "not a table", nil, "required" },
+    { "no setpoints", { setpoints = {} }, "profile.setpoints is required" },
+    { "an unknown model", { setpoints = { "both" } }, "not a setpoint model" },
+    { "no hvac modes", { hvacModes = {} }, "profile.hvacModes is required" },
+    { "a mode with a comma", { hvacModes = { "Off,Heat" } }, "without a comma" },
+    { "a boolean that is not one", { presets = 1 }, "profile.presets must be true or false" },
+    { "an unknown field", { vacation = true }, "profile.vacation is not a field" },
+    { "a preset schedule without presets", { schedule = "presets" }, "needs presets" },
+    { "library holds without a preset schedule", { holds = "library" }, 'needs schedule "presets"' },
+    { "entries without a default", { schedule = "entries" }, "scheduleDefault is required" },
+    { "a bad binding", { remoteSensor = 0 }, "profile.remoteSensor must be a binding id" },
+    { "a bad output", { outputs = { temperature = "5010" } }, "profile.outputs.temperature" },
+  }) do
+    local p = nil
+    if case[2] then
+      p = {}
+      for k, v in pairs(BASE) do
+        p[k] = v
+      end
+      for k, v in pairs(case[2]) do
+        p[k] = v
+      end
+    end
+    local checked, errors = Caps.profile(p)
+    T.check(case[1], checked == nil and hasError(errors, case[3]), errors)
+  end
+end
+
+T.section("hold modes: Off always first; aliases named as the library names them; library holds are its own")
+do
+  local p = profileOf({ holdModes = { "Permanent", "Next Event", "Off" } })
+  T.eq("device holds", p.holdModes, { "Off", "Permanent", "Until Next" })
+  local same = profileOf({ holdModes = { "Off", "Next Event", "Permanent" } })
+  local d, errors = deviceOf(same, { holdModes = { "off", "Next Event", "permanent", "Until Next" } })
+  T.eq("a device's holds are named the same way", d.holdModes, { "Off", "Until Next", "Permanent" })
+  T.eq("and none is dropped", errors, {})
+  local lib = profileOf({ presets = true, schedule = "presets", holds = "library" })
+  T.eq("library holds", lib.holdModes, { "Off", "Until Next", "Permanent" })
+  local _, errors = Caps.profile({
+    api = 1,
+    setpoints = { "dual" },
+    hvacModes = { "Off" },
+    hvacStates = { "Off" },
+    presets = true,
+    schedule = "presets",
+    holds = "library",
+    holdModes = { "Off" },
+  })
+  T.check("library holds take no hold modes", hasError(errors, "library's own"), errors)
+end
+
+T.section("a weekly schedule's default fills its names and times")
+do
+  local p = profileOf({ schedule = "entries", scheduleDefault = { entries = 4, heat = 21, cool = 35 } })
+  T.eq("names", p.scheduleDefault.names, { "Entry 1", "Entry 2", "Entry 3", "Entry 4" })
+  T.eq("times spread over the day", p.scheduleDefault.minutes, { 0, 360, 720, 1080 })
+end
+
+T.section("a device's defaults")
+do
+  local p = profileOf()
+  local d, errors = deviceOf(p)
+  T.eq("no errors", errors, {})
+  T.eq("defaults", d, {
+    setpoints = "heat",
+    step = 0.5,
+    temperatureStep = 0.5,
+    ranges = { heat = { min = 5, max = 35 } },
+    hvacModes = { "Off", "Heat" },
+    fanModes = {},
+    humidityModes = {},
+    holdModes = { "Off" },
+    humidityRanges = {},
+    outdoor = false,
+    presets = false,
+    schedule = false,
+    feedback = { waitMs = 5000 },
+  })
+end
+
+T.section("a device never exceeds the profile")
+do
+  local p = profileOf({ setpoints = { "single", "dual" }, hvacModes = { "Off", "Heat", "Cool", "Auto" } })
+  local d, errors = deviceOf(p, {
+    setpoints = "cool",
+    hvacModes = { "Off", "Dry" },
+    outdoor = true,
+    humidity = { current = true },
+    remote = {},
+    extras = {},
+    presets = true,
+  })
+  T.eq("an unknown model takes the profile's first", d.setpoints, "single")
+  T.eq("a mode beyond the profile is dropped", d.hvacModes, { "Off" })
+  T.eq("outdoor dropped", d.outdoor, false)
+  T.eq("humidity dropped", d.humidity, nil)
+  T.eq("remote dropped", d.remote, nil)
+  T.eq("extras dropped", d.extras, nil)
+  T.eq("presets dropped", d.presets, false)
+  for _, fragment in ipairs({
+    "not one of the profile's",
+    '"Dry", beyond the profile',
+    "outdoor is beyond",
+    "humidity is beyond",
+    "remote is beyond",
+    "extras is beyond",
+    "presets is beyond",
+  }) do
+    T.check("logged: " .. fragment, hasError(errors, fragment), errors)
+  end
+end
+
+T.section("ranges by the model's kinds; a bad range takes the default")
+do
+  local p = profileOf({ setpoints = { "dual" }, hvacModes = { "Off", "Heat", "Cool", "Auto" } })
+  local d, errors = deviceOf(p, { ranges = { heat = { min = 7, max = 30 }, cool = { min = 30, max = 10 } } })
+  T.eq("heat kept", d.ranges.heat, { min = 7, max = 30 })
+  T.eq("cool defaulted", d.ranges.cool, { min = 5, max = 35 })
+  T.check("logged", hasError(errors, "ranges.cool"), errors)
+  T.eq("no single range on a dual device", d.ranges.single, nil)
+end
+
+T.section("deadband is for dual devices only")
+do
+  local p = profileOf({ setpoints = { "heat", "dual" }, hvacModes = { "Off", "Heat", "Cool" } })
+  local d, errors = deviceOf(p, { deadband = 2 })
+  T.eq("dropped on heat", d.deadband, nil)
+  T.check("logged", hasError(errors, "deadband is for"), errors)
+  local d2 = deviceOf(p, { setpoints = "dual", deadband = 1.5 })
+  T.eq("kept on dual", d2.deadband, 1.5)
+end
+
+T.section("extras: objects checked, ids unique, a section with none left is dropped")
+do
+  local p = profileOf({ extras = true })
+  local d, errors = deviceOf(p, {
+    extras = {
+      {
+        label = "Mode",
+        objects = {
+          { type = "list", id = "mode", label = "Mode", items = { "Eco", "Boost" } },
+          { type = "list", id = "mode", label = "Again", items = { "A" } },
+          { type = "number", id = "n", label = "N" },
+          { type = "button", id = "go", label = "Go", buttontext = "Go" },
+        },
+      },
+      { label = "Empty", objects = { { type = "nope", id = "x", label = "X" } } },
+    },
+  })
+  T.eq("one section", #d.extras, 1)
+  T.eq("its objects", { d.extras[1].objects[1].id, d.extras[1].objects[2].id }, { "mode", "go" })
+  T.check("a repeated id", hasError(errors, "no other object has"), errors)
+  T.check("a number without bounds", hasError(errors, "needs min, max and res"), errors)
+  T.check("an unknown type", hasError(errors, "no known type"), errors)
+end
+
+T.section("a preset schedule needs presets on the device too")
+do
+  local p = profileOf({ presets = true, schedule = "presets" })
+  local d = deviceOf(p)
+  T.eq("presets and schedule by default", { d.presets, d.schedule }, { true, true })
+  local d2, errors = deviceOf(p, { presets = false })
+  T.eq("no presets, no schedule", { d2.presets, d2.schedule }, { false, false })
+  T.check("logged", hasError(errors, "needs presets"), errors)
+end
+
+T.section("told bounds lie inside the device's range in both scales")
+do
+  local b = Caps.bounds({ min = 4.4, max = 35.2 }, { c = 0.5, f = 1 })
+  T.eq("C", { b.minC, b.maxC }, { 4.5, 35 })
+  T.eq("F", { b.minF, b.maxF }, { 40, 95 })
+  local n = Caps.bounds({ min = 20.1, max = 20.2 }, { c = 0.5, f = 1 })
+  T.eq("a range narrower than a resolution keeps its ends rounded", { n.minC, n.maxC }, { 20, 20 })
+end
+
+T.section("the dynamic set: models, ranges, resolutions and the deadband")
+do
+  local p = profileOf({
+    setpoints = { "single", "dual", "heat" },
+    hvacModes = { "Off", "Heat", "Cool", "Auto" },
+    humidity = true,
+  })
+  local single = Caps.dynamic(deviceOf(p, { setpoints = "single", ranges = { single = { min = 10, max = 30 } } }), p)
+  T.eq(
+    "single",
+    { single.CAN_HEAT, single.CAN_COOL, single.CAN_AUTO, single.HAS_SINGLE_SETPOINT },
+    { false, false, false, true }
+  )
+  T.eq("single bounds", { single.SINGLE_SETPOINT_MIN_C, single.SINGLE_SETPOINT_MAX_F }, { 10, 86 })
+  T.eq("no heat bounds on a single device", single.HEAT_SETPOINT_MIN_C, nil)
+  local heat = Caps.dynamic(deviceOf(p, { setpoints = "heat" }), p)
+  T.eq("heat", { heat.CAN_HEAT, heat.CAN_COOL, heat.HAS_SINGLE_SETPOINT }, { true, false, false })
+  local dual = Caps.dynamic(deviceOf(p, { setpoints = "dual", step = 1, deadband = 1 }), p)
+  T.eq("dual with Auto", { dual.CAN_HEAT, dual.CAN_COOL, dual.CAN_AUTO }, { true, true, true })
+  T.eq(
+    "a 1 C step is told 0.5 C and 1 F",
+    { dual.HEAT_SETPOINT_RESOLUTION_C, dual.COOL_SETPOINT_RESOLUTION_F },
+    { 0.5, 1 }
+  )
+  T.eq(
+    "the deadband in both scales",
+    { dual.HEATCOOL_SETPOINTS_DEADBAND_C, dual.HEATCOOL_SETPOINTS_DEADBAND_F },
+    { 1, 2 }
+  )
+  local noAuto = Caps.dynamic(deviceOf(p, { setpoints = "dual", hvacModes = { "Off", "Heat", "Cool" } }), p)
+  T.eq("dual without Auto", noAuto.CAN_AUTO, false)
+  local h = Caps.dynamic(
+    deviceOf(
+      p,
+      { humidity = { current = true, setpoints = "both" }, humidityRanges = { humidify = { min = 20, max = 60 } } }
+    ),
+    p
+  )
+  T.eq("humidity", { h.HAS_HUMIDITY, h.CAN_HUMIDIFY, h.CAN_DEHUMIDIFY }, { true, true, true })
+  T.eq("humidify bounds", { h.HUMIDIFY_SETPOINT_MIN, h.HUMIDIFY_SETPOINT_MAX }, { 20, 60 })
+  T.eq("the humidity deadband", h.HUMIDITY_SETPOINTS_DEADBAND, 10)
+end
+
+T.section("the static block: explicit values, the state lists, and fallbacks the dynamic set corrects")
+do
+  local r = rows(profileOf({
+    setpoints = { "dual" },
+    hvacModes = { "Off", "Heat", "Cool", "Auto" },
+    hvacStates = { "Off", "Heating", "Cooling" },
+    fanModes = { "Auto", "On" },
+    fanStates = { "Off", "On" },
+    remoteSensor = 7100,
+    presets = true,
+    schedule = "presets",
+    holds = "library",
+  }))
+  T.eq("connection status", r.has_connection_status, "True")
+  T.eq("the library steps setpoints", r.can_inc_dec_setpoints, "True")
+  T.eq("auto", r.can_do_auto, "True")
+  T.eq("hvac states", r.hvac_states, "Off,Heating,Cooling")
+  T.eq("fan states", r.fan_states, "Off,On")
+  T.eq("hold modes", r.hold_modes, "Off,Until Next,Permanent")
+  T.eq("remote sensor", r.has_remote_sensor, "True")
+  T.eq("presets", { r.can_preset, r.can_preset_schedule, r.scheduling }, { "True", "True", "False" })
+  T.eq("humidify off unless a device has it", { r.can_humidify, r.can_dehumidify }, { "False", "False" })
+  T.eq("resolutions", { r.setpoint_heat_resolution_c, r.setpoint_heat_resolution_f }, { "0.5", "1" })
+  T.eq("an empty list", rows(profileOf()).fan_modes, "")
+  for key, value in pairs(r) do
+    T.check(key .. " has a value", type(value) == "string" and not value:find("nil") and not value:find("nan"), value)
+  end
+end
+
+T.section("the hold modes told: a device's own, or the library's by its events")
+do
+  local p = profileOf({ holdModes = { "Until Next", "Permanent" } })
+  T.eq("device", Caps.holdModes(deviceOf(p, { holdModes = { "Permanent" } }), p, false), { "Off", "Permanent" })
+  local lib = profileOf({ setpoints = { "dual" }, presets = true, schedule = "presets", holds = "library" })
+  local d = deviceOf(lib, { setpoints = "dual" })
+  T.eq("library, events", Caps.holdModes(d, lib, true), { "Off", "Until Next", "Permanent" })
+  T.eq("library, none", Caps.holdModes(d, lib, false), { "Off" })
+end
+
+T.finish()
