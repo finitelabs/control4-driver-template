@@ -245,6 +245,124 @@ do
   T.check("an unknown type", hasError(errors, "no known type"), errors)
 end
 
+T.section("the profile's own Extras sections: checked like a device's, and a device's ids may not repeat theirs")
+do
+  local own = {
+    {
+      label = "Account",
+      objects = {
+        { type = "text", id = "status", label = "Status" },
+        { type = "button", id = "link", label = "Link", buttontext = "Get Link" },
+      },
+    },
+  }
+  local p = profileOf({ extras = own })
+  T.eq("kept", p.extras, {
+    {
+      label = "Account",
+      objects = {
+        { type = "text", id = "status", label = "Status", hidden = false },
+        { type = "button", id = "link", label = "Link", buttontext = "Get Link", hidden = false },
+      },
+    },
+  })
+  T.eq("driver.xml has extras", rows(p).has_extras, "True")
+  T.eq("no extras by default", rows(profileOf()).has_extras, "False")
+  local d, errors = deviceOf(p, {
+    extras = {
+      {
+        label = "Device",
+        objects = {
+          { type = "text", id = "status", label = "Again" },
+          { type = "switch", id = "eco", label = "Eco" },
+        },
+      },
+    },
+  })
+  T.eq("a device may add its own", #d.extras[1].objects, 1)
+  T.eq("but not under an id of the profile's", d.extras[1].objects[1].id, "eco")
+  T.check("logged", hasError(errors, "no other object has"), errors)
+  T.eq("the dynamic set has extras without a device's", Caps.dynamic(deviceOf(p), p).HAS_EXTRAS, true)
+  for _, case in ipairs({
+    { "a section without objects", { { label = "X" } }, "profile.extras section 1" },
+    { "an object without a type", { { label = "X", objects = { { id = "x", label = "X" } } } }, "no known type" },
+    { "not a list", "yes", "profile.extras must be" },
+  }) do
+    local q = {}
+    for k, v in pairs(BASE) do
+      q[k] = v
+    end
+    q.extras = case[2]
+    local checked, perrors = Caps.profile(q)
+    T.check(case[1] .. " stops the profile", checked == nil and hasError(perrors, case[3]), perrors)
+  end
+end
+
+T.section("the profile's ranges: driver.xml's before a device declares, and a device's default")
+do
+  local p = profileOf({
+    setpoints = { "heat", "single" },
+    ranges = { heat = { min = 4, max = 30 }, single = { min = 30, max = 70 } },
+  })
+  local r = rows(p)
+  T.eq("heat", { r.setpoint_heat_min_c, r.setpoint_heat_max_c }, { "4", "30" })
+  T.eq("heat in F", { r.setpoint_heat_min_f, r.setpoint_heat_max_f }, { "40", "86" })
+  T.eq("single", { r.setpoint_single_min_c, r.setpoint_single_max_c }, { "30", "70" })
+  T.eq("a kind it gives no range keeps 5 to 35", { r.setpoint_cool_min_c, r.setpoint_cool_max_c }, { "5", "35" })
+  local d, errors = deviceOf(p)
+  T.eq("a device that gives none takes the profile's", d.ranges, { heat = { min = 4, max = 30 } })
+  T.eq("no errors", errors, {})
+  T.eq("one it gives is its own", deviceOf(p, { ranges = { heat = { min = 7, max = 28 } } }).ranges.heat, {
+    min = 7,
+    max = 28,
+  })
+  local base = rows(profileOf())
+  T.eq("without, 5 to 35", { base.setpoint_heat_min_c, base.setpoint_heat_max_c }, { "5", "35" })
+  for _, case in ipairs({
+    { "a reversed range", { heat = { min = 30, max = 4 } }, "profile.ranges.heat must be" },
+    { "not a kind", { dual = { min = 4, max = 30 } }, "profile.ranges.dual is not a setpoint kind" },
+    { "not a table", 5, "profile.ranges must be" },
+  }) do
+    local q = {}
+    for k, v in pairs(BASE) do
+      q[k] = v
+    end
+    q.ranges = case[2]
+    local checked, perrors = Caps.profile(q)
+    T.check(case[1] .. " stops the profile", checked == nil and hasError(perrors, case[3]), perrors)
+  end
+end
+
+T.section("a device's lists and its one model default to the profile's")
+do
+  local p = profileOf({
+    hvacModes = { "Off", "Heat" },
+    fanModes = { "Auto", "On" },
+    holdModes = { "Permanent" },
+    humidityModes = { "Off", "Humidify" },
+  })
+  local d, errors = Caps.device({}, p)
+  T.eq("no errors", errors, {})
+  T.eq("the model", d.setpoints, "heat")
+  T.eq("the lists", { d.hvacModes, d.fanModes, d.holdModes, d.humidityModes }, {
+    { "Off", "Heat" },
+    { "Auto", "On" },
+    { "Off", "Permanent" },
+    { "Off", "Humidify" },
+  })
+  local none = Caps.device({ fanModes = {}, humidityModes = {}, holdModes = {}, hvacModes = { "Heat" } }, p)
+  T.eq("a list it gives is its own", { none.hvacModes, none.fanModes, none.humidityModes, none.holdModes }, {
+    { "Heat" },
+    {},
+    {},
+    { "Off" },
+  })
+  local two = profileOf({ setpoints = { "heat", "single" } })
+  local d2, errors2 = Caps.device({}, two)
+  T.eq("with two models, the first", d2.setpoints, "heat")
+  T.check("and it is logged", hasError(errors2, "not one of the profile's"), errors2)
+end
+
 T.section("a preset schedule needs presets on the device too")
 do
   local p = profileOf({ presets = true, schedule = "presets" })
@@ -407,6 +525,16 @@ do
   T.check(
     "with an element between them, it stops",
     not build("  " .. LINE .. "\n  <name>x</name>\n  <capabilities/>\n", profileOf())
+  )
+  local ranged
+  ok, _, ranged =
+    build("  " .. LINE .. "\n  <capabilities/>\n", profileOf({ ranges = { heat = { min = 4, max = 30 } } }))
+  T.check(
+    "the profile's ranges are written",
+    ok
+      and ranged:find("<setpoint_heat_min_c>4</setpoint_heat_min_c>", 1, true) ~= nil
+      and ranged:find("<setpoint_heat_max_c>30</setpoint_heat_max_c>", 1, true) ~= nil,
+    ranged
   )
   os.remove(path)
 end

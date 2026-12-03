@@ -21,15 +21,11 @@ local updateSettings = require("lib.update-settings")
 -- A report comes this long after a command, as one over a network does.
 local REPORT_MS = 40
 
--- What the heat pump is.
+-- What the heat pump is beyond the profile, whose model, ranges and lists it takes.
 --- @type ThermostatDevice
 local DEVICE = {
-  setpoints = "dual",
-  ranges = { heat = { min = 7, max = 30 }, cool = { min = 16, max = 32 } },
   step = 0.5,
   deadband = 1,
-  hvacModes = { "Off", "Heat", "Cool", "Auto" },
-  fanModes = { "Auto", "On" },
 }
 
 --- The heat pump's state.
@@ -103,6 +99,7 @@ thermostat = Thermostat.new(
   {
     api = 1,
     setpoints = { "dual" },
+    ranges = { heat = { min = 7, max = 30 }, cool = { min = 16, max = 32 } },
     hvacModes = { "Off", "Heat", "Cool", "Auto" },
     hvacStates = { "Off", "Heat", "Cool" },
     fanModes = { "Auto", "On" },

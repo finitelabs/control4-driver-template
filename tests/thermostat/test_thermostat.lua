@@ -103,7 +103,7 @@ local function dual(extra)
 end
 
 --- A fresh thermostat: persist cleared, the proxy told nothing yet.
---- @param opts table|nil { scale = "C"|"F", var = string|nil, record = table|nil }
+--- @param opts table|nil { scale = "C"|"F", var = string|nil, record = table|nil, profile = table|nil }
 local function fresh(opts)
   opts = opts or {}
   for _, key in ipairs({ "thermostat_scale", "RemoteReading", "RemoteSensorInUse" }) do
@@ -126,7 +126,7 @@ local function fresh(opts)
   function adapter:refresh()
     self.refreshes = self.refreshes + 1
   end
-  local t = Thermostat.new(adapter, PROFILE)
+  local t = Thermostat.new(adapter, opts.profile or PROFILE)
   return t, adapter
 end
 
@@ -473,6 +473,82 @@ do
   ReceivedFromProxy(PROXY, "THERMOSTAT_EXTRA_swing", { value = "Off" })
   local cmd = adapter.sent[#adapter.sent]
   T.eq("extra", { cmd.kind, cmd.extra.id, cmd.extra.value }, { "extra", "swing", "Off" })
+end
+
+T.section("the profile's own Extras: told from start, connected or not, and an action goes out offline too")
+do
+  local profile = {}
+  for k, v in pairs(PROFILE) do
+    profile[k] = v
+  end
+  profile.extras = {
+    {
+      label = "Account",
+      objects = {
+        { type = "text", id = "status", label = "Status" },
+        { type = "button", id = "link", label = "Link", buttontext = "Get Link" },
+      },
+    },
+  }
+  local t, adapter = fresh({ record = { letter = "C", chosen = true }, profile = profile })
+  t:show({ extras = { status = "Not linked" }, message = "Link the account" })
+  T.eq("nothing told before start", #sent, 0)
+  t:start()
+  local xml = last("EXTRAS_SETUP_CHANGED").XML
+  T.check("its section, before any device", xml:find('<section label="Account">', 1, true) ~= nil, xml)
+  T.check("with the value shown before start", xml:find('value="Not linked"', 1, true) ~= nil, xml)
+  T.eq("the banner", last("MESSAGE_CHANGED"), { MESSAGE = "Link the account" })
+  T.eq("not connected", { t.online, last("CONNECTION") }, { false, { CONNECTED = "false" } })
+  ReceivedFromProxy(PROXY, "THERMOSTAT_EXTRA_link", {})
+  local cmd = adapter.sent[#adapter.sent]
+  T.eq("the action reaches the adapter offline", { cmd.kind, cmd.extra.id }, { "extra", "link" })
+  sent = {}
+  t:show({ extras = { status = "Waiting" }, hidden = { link = true } })
+  T.eq(
+    "shown offline",
+    last("EXTRAS_STATE_CHANGED").XML,
+    '<extras_state><extra><object id="status" value="Waiting"/><object id="link" hidden="True"/></extra></extras_state>'
+  )
+  T.eq("and still not connected", { t.online, #told("CONNECTION") }, { false, 0 })
+  t:show({ extras = { nope = "x" } })
+  T.check("an id of no profile section is dropped", not last("EXTRAS_STATE_CHANGED").XML:find("nope", 1, true))
+  t:declare(dual({
+    extras = { { label = "Swing", objects = { { type = "list", id = "swing", label = "Swing", items = { "Off" } } } } },
+  }))
+  t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", fanMode = "Auto" })
+  xml = last("EXTRAS_SETUP_CHANGED").XML
+  T.check(
+    "the profile's section first, then the device's",
+    (xml:find('label="Account"', 1, true) or 0) < (xml:find('label="Swing"', 1, true) or 0),
+    xml
+  )
+  t:lost()
+  local n = #adapter.sent
+  ReceivedFromProxy(PROXY, "THERMOSTAT_EXTRA_swing", { value = "Off" })
+  T.eq("offline, a device object's action is refused", #adapter.sent, n)
+  ReceivedFromProxy(PROXY, "THERMOSTAT_EXTRA_link", {})
+  T.eq("and the profile's still goes out", adapter.sent[#adapter.sent].extra.id, "link")
+  sent = {}
+  t:show({ message = "" })
+  T.eq("lost keeps the banner told", last("MESSAGE_CHANGED"), { MESSAGE = "" })
+end
+
+T.section("a show made inside send is told once the follow-up ends")
+do
+  local profile = {}
+  for k, v in pairs(PROFILE) do
+    profile[k] = v
+  end
+  profile.extras = { { label = "Account", objects = { { type = "button", id = "link", label = "Link" } } } }
+  local t, adapter = fresh({ record = { letter = "C", chosen = true }, profile = profile })
+  t:start()
+  adapter.onSend = function()
+    t:show({ message = "Open the link" })
+  end
+  sent = {}
+  ReceivedFromProxy(PROXY, "THERMOSTAT_EXTRA_link", {})
+  adapter.onSend = nil
+  T.eq("told", told("MESSAGE_CHANGED"), { { MESSAGE = "Open the link" } })
 end
 
 T.section("a report made inside send waits until the follow-up ends")

@@ -42,7 +42,7 @@ Caps.KINDS = {
 local HUMIDITY_SETPOINTS =
   { humidify = { "humidify" }, dehumidify = { "dehumidify" }, both = { "humidify", "dehumidify" } }
 
-local PROFILE_BOOLEANS = { humidity = true, outdoor = true, presets = true, extras = true, customFanModes = true }
+local PROFILE_BOOLEANS = { humidity = true, outdoor = true, presets = true, customFanModes = true }
 local PROFILE_LISTS = {
   hvacModes = true,
   hvacStates = true,
@@ -58,9 +58,11 @@ local PROFILE_FIELDS = {
   outputs = true,
   remoteSensor = true,
   setpoints = true,
+  ranges = true,
   schedule = true,
   scheduleDefault = true,
   holds = true,
+  extras = true,
 }
 
 local DEVICE_FIELDS = {
@@ -188,6 +190,63 @@ local function range(v, lo, hi)
   return { min = v.min, max = v.max }
 end
 
+--- @param errors string[]
+--- @param sections any
+--- @param where string What each error names first.
+--- @param taken table<string, boolean>|nil Ids already used.
+--- @return ThermostatExtraSection[]
+local function extras(errors, sections, where, taken)
+  if type(sections) ~= "table" then
+    errors[#errors + 1] = at .. "extras must be a list of sections; ignored"
+    return {}
+  end
+  local out, ids = {}, {}
+  for id in pairs(taken or {}) do
+    ids[id] = true
+  end
+  for i, s in ipairs(sections) do
+    if type(s) ~= "table" or type(s.label) ~= "string" or type(s.objects) ~= "table" then
+      errors[#errors + 1] = string.format("%sextras section %d must be { label, objects }; dropped", where, i)
+    else
+      local section = { label = s.label, objects = {} }
+      for j, o in ipairs(s.objects) do
+        local at = string.format("%sextras section %d object %d", where, i, j)
+        if type(o) ~= "table" or not EXTRA_TYPES[o.type] then
+          errors[#errors + 1] = at .. " has no known type; dropped"
+        elseif type(o.id) ~= "string" or o.id == "" or ids[o.id] then
+          errors[#errors + 1] = at .. " needs an id no other object has; dropped"
+        elseif type(o.label) ~= "string" then
+          errors[#errors + 1] = at .. " needs a label; dropped"
+        elseif o.type == "list" and not names(o.items) then
+          errors[#errors + 1] = at .. " is a list without items; dropped"
+        elseif
+          (o.type == "number" or o.type == "slider")
+          and not (Scale.finite(o.min) and Scale.finite(o.max) and positive(o.res) and o.min <= o.max)
+        then
+          errors[#errors + 1] = at .. " needs min, max and res; dropped"
+        else
+          ids[o.id] = true
+          section.objects[#section.objects + 1] = {
+            type = o.type,
+            id = o.id,
+            label = o.label,
+            items = o.type == "list" and names(o.items) or nil,
+            min = o.min,
+            max = o.max,
+            res = o.res,
+            buttontext = type(o.buttontext) == "string" and o.buttontext or nil,
+            hidden = o.hidden == true,
+          }
+        end
+      end
+      if #section.objects > 0 then
+        out[#out + 1] = section
+      end
+    end
+  end
+  return out
+end
+
 -----------------------------------------------------------------------------------------------------
 -- The profile
 -----------------------------------------------------------------------------------------------------
@@ -280,6 +339,31 @@ function Caps.profile(p)
       errors[#errors + 1] = "profile.remoteSensor must be a binding id"
     end
   end
+  out.extras = false
+  if type(p.extras) == "boolean" then
+    out.extras = p.extras
+  elseif type(p.extras) == "table" then
+    out.extras = extras(errors, p.extras, "profile.")
+  elseif p.extras ~= nil then
+    errors[#errors + 1] = "profile.extras must be true, false or a list of sections"
+  end
+  if p.ranges ~= nil then
+    if type(p.ranges) ~= "table" then
+      errors[#errors + 1] = "profile.ranges must be a table of { min, max } by setpoint kind"
+    else
+      out.ranges = {}
+      for _, kind in ipairs(sortedKeys(p.ranges)) do
+        local r = range(p.ranges[kind])
+        if not (kind == "heat" or kind == "cool" or kind == "single") then
+          errors[#errors + 1] = string.format("profile.ranges.%s is not a setpoint kind", kind)
+        elseif not r then
+          errors[#errors + 1] = string.format("profile.ranges.%s must be { min, max } in Celsius", kind)
+        else
+          out.ranges[kind] = r
+        end
+      end
+    end
+  end
   if type(p.setpoints) ~= "table" or #p.setpoints == 0 then
     errors[#errors + 1] =
       'profile.setpoints is required: the models a device may declare, of "single", "heat", "cool", "dual"'
@@ -354,6 +438,18 @@ function Caps.profile(p)
   return out, {}
 end
 
+--- A setpoint kind's default range: the profile's, else 5 to 35.
+--- @param profile ThermostatProfile A checked profile.
+--- @param kind ThermostatSetpointKind
+--- @return ThermostatRange
+function Caps.range(profile, kind)
+  local r = profile.ranges and profile.ranges[kind]
+  if r then
+    return { min = r.min, max = r.max }
+  end
+  return { min = Caps.RANGE_MIN, max = Caps.RANGE_MAX }
+end
+
 -----------------------------------------------------------------------------------------------------
 -- The device
 -----------------------------------------------------------------------------------------------------
@@ -425,58 +521,6 @@ local function step(errors, v, name, default)
   return default
 end
 
---- @param errors string[]
---- @param sections any
---- @return ThermostatExtraSection[]
-local function extras(errors, sections)
-  if type(sections) ~= "table" then
-    errors[#errors + 1] = "extras must be a list of sections; ignored"
-    return {}
-  end
-  local out, ids = {}, {}
-  for i, s in ipairs(sections) do
-    if type(s) ~= "table" or type(s.label) ~= "string" or type(s.objects) ~= "table" then
-      errors[#errors + 1] = string.format("extras section %d must be { label, objects }; dropped", i)
-    else
-      local section = { label = s.label, objects = {} }
-      for j, o in ipairs(s.objects) do
-        local where = string.format("extras section %d object %d", i, j)
-        if type(o) ~= "table" or not EXTRA_TYPES[o.type] then
-          errors[#errors + 1] = where .. " has no known type; dropped"
-        elseif type(o.id) ~= "string" or o.id == "" or ids[o.id] then
-          errors[#errors + 1] = where .. " needs an id no other object has; dropped"
-        elseif type(o.label) ~= "string" then
-          errors[#errors + 1] = where .. " needs a label; dropped"
-        elseif o.type == "list" and not names(o.items) then
-          errors[#errors + 1] = where .. " is a list without items; dropped"
-        elseif
-          (o.type == "number" or o.type == "slider")
-          and not (Scale.finite(o.min) and Scale.finite(o.max) and positive(o.res) and o.min <= o.max)
-        then
-          errors[#errors + 1] = where .. " needs min, max and res; dropped"
-        else
-          ids[o.id] = true
-          section.objects[#section.objects + 1] = {
-            type = o.type,
-            id = o.id,
-            label = o.label,
-            items = o.type == "list" and names(o.items) or nil,
-            min = o.min,
-            max = o.max,
-            res = o.res,
-            buttontext = type(o.buttontext) == "string" and o.buttontext or nil,
-            hidden = o.hidden == true,
-          }
-        end
-      end
-      if #section.objects > 0 then
-        out[#out + 1] = section
-      end
-    end
-  end
-  return out
-end
-
 --- Check a connection's facts against the profile and fill their defaults. Nothing here refuses the device
 --- whole: a field that fails is logged and takes its default, and a fact beyond the profile is dropped.
 --- @param d table|nil
@@ -494,7 +538,7 @@ function Caps.device(d, profile)
   out.setpoints = profile.setpoints[1]
   if has(profile.setpoints, d.setpoints) then
     out.setpoints = d.setpoints
-  else
+  elseif d.setpoints ~= nil or #profile.setpoints > 1 then
     errors[#errors + 1] =
       string.format("setpoints %q is not one of the profile's; taken as %q", tostring(d.setpoints), out.setpoints)
   end
@@ -508,9 +552,9 @@ function Caps.device(d, profile)
   for _, kind in ipairs(Caps.KINDS[out.setpoints]) do
     local r = given[kind] ~= nil and range(given[kind]) or nil
     if given[kind] ~= nil and not r then
-      errors[#errors + 1] = string.format("ranges.%s must be { min, max } in Celsius; taken as 5 to 35", kind)
+      errors[#errors + 1] = string.format("ranges.%s must be { min, max } in Celsius; taken as the default", kind)
     end
-    out.ranges[kind] = r or { min = Caps.RANGE_MIN, max = Caps.RANGE_MAX }
+    out.ranges[kind] = r or Caps.range(profile, kind)
   end
   if d.deadband ~= nil then
     if out.setpoints ~= "dual" then
@@ -521,20 +565,20 @@ function Caps.device(d, profile)
       errors[#errors + 1] = "deadband must be a Celsius gap of 0 or more; ignored"
     end
   end
-  out.hvacModes = modes(errors, d, "hvacModes", profile.hvacModes)
-  if not out.hvacModes or #out.hvacModes == 0 then
-    errors[#errors + 1] = "hvacModes is required; taken as the profile's"
+  out.hvacModes = modes(errors, d, "hvacModes", profile.hvacModes) or profile.hvacModes
+  if #out.hvacModes == 0 then
+    errors[#errors + 1] = "hvacModes is empty; taken as the profile's"
     out.hvacModes = profile.hvacModes
   end
-  out.fanModes = modes(errors, d, "fanModes", profile.fanModes, nil, profile.customFanModes) or {}
-  out.humidityModes = modes(errors, d, "humidityModes", profile.humidityModes) or {}
+  out.fanModes = modes(errors, d, "fanModes", profile.fanModes, nil, profile.customFanModes) or profile.fanModes or {}
+  out.humidityModes = modes(errors, d, "humidityModes", profile.humidityModes) or profile.humidityModes or {}
   if profile.holds == "library" then
     if d.holdModes ~= nil then
       errors[#errors + 1] = 'holdModes is the library\'s own under holds "library"; ignored'
     end
   else
     local holds = { Holds.OFF }
-    for _, mode in ipairs(modes(errors, d, "holdModes", profile.holdModes, Holds.name) or {}) do
+    for _, mode in ipairs(modes(errors, d, "holdModes", profile.holdModes, Holds.name) or profile.holdModes) do
       if mode ~= Holds.OFF and not has(holds, mode) then
         holds[#holds + 1] = mode
       end
@@ -629,7 +673,13 @@ function Caps.device(d, profile)
     if not profile.extras then
       errors[#errors + 1] = "extras is beyond the profile; dropped"
     else
-      out.extras = extras(errors, d.extras)
+      local taken = {}
+      for _, section in ipairs(type(profile.extras) == "table" and profile.extras or {}) do
+        for _, o in ipairs(section.objects) do
+          taken[o.id] = true
+        end
+      end
+      out.extras = extras(errors, d.extras, "", taken)
     end
   end
   out.feedback = { waitMs = Caps.WAIT_MS }
@@ -760,7 +810,6 @@ end
 function Caps.static(profile)
   local canHeat, canCool, canAuto, single = Caps.model(profile.setpoints[1], profile.hvacModes)
   local res = Scale.resolution(Caps.STEP)
-  local b = Caps.bounds({ min = Caps.RANGE_MIN, max = Caps.RANGE_MAX }, res)
   local t = Caps.bounds({ min = Caps.TEMPERATURE_MIN, max = Caps.TEMPERATURE_MAX }, res)
   local rows = {}
   --- @param key string
@@ -780,7 +829,7 @@ function Caps.static(profile)
   row("can_humidify", "False")
   row("can_dehumidify", "False")
   row("has_remote_sensor", bool(profile.remoteSensor ~= nil))
-  row("has_extras", bool(profile.extras))
+  row("has_extras", bool(profile.extras ~= false))
   row("can_heat", bool(canHeat))
   row("can_cool", bool(canCool))
   row("can_do_auto", bool(canAuto))
@@ -804,6 +853,7 @@ function Caps.static(profile)
   row("outdoor_temperature_resolution_c", res.c)
   row("outdoor_temperature_resolution_f", res.f)
   for _, kind in ipairs({ "heat", "cool", "single" }) do
+    local b = Caps.bounds(Caps.range(profile, kind), res)
     row("setpoint_" .. kind .. "_min_c", b.minC)
     row("setpoint_" .. kind .. "_max_c", b.maxC)
     row("setpoint_" .. kind .. "_min_f", b.minF)
@@ -879,7 +929,7 @@ function Caps.dynamic(device, profile)
     HAS_HUMIDITY = device.humidity ~= nil and device.humidity.current,
     CAN_HUMIDIFY = humidityKinds.humidify == true,
     CAN_DEHUMIDIFY = humidityKinds.dehumidify == true,
-    HAS_EXTRAS = device.extras ~= nil and #device.extras > 0,
+    HAS_EXTRAS = (device.extras ~= nil and #device.extras > 0) or type(profile.extras) == "table",
     CAN_PRESET = device.presets,
     CAN_PRESET_SCHEDULE = profile.schedule == "presets" and device.schedule,
     HAS_SCHEDULE = profile.schedule == "entries" and device.schedule,
