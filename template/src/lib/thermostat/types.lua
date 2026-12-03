@@ -187,6 +187,7 @@ Types.API = 1
 --- @field extras table<string, string>|nil Extras object values by id.
 --- @field hidden table<string, boolean>|nil Extras objects hidden by id.
 --- @field message string|nil The device's message; "" clears it.
+--- @field fields table<string, string>|nil The values of the device's presetFields by id, matched against presets.
 --- @field waits integer|nil The id of a command the device has taken but not yet applied: its windows stay open
 ---   until a report without it.
 
@@ -210,6 +211,7 @@ Types.API = 1
 --- @field kind ThermostatCommandKind
 --- @field sets table<ThermostatAspect, boolean> "state" only.
 --- @field preset string|nil "state" only: the preset that made it.
+--- @field fields table<string, string>|nil "state" only, with preset: the preset's presetFields values by id.
 --- @field extra ThermostatExtraCommand|nil "extra" only.
 --- @field entries ThermostatEntry[]|nil "entries" only: the entries that changed.
 --- @field remote ThermostatRemoteCommand|nil "remote" only.

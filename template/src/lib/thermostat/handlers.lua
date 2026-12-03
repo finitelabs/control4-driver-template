@@ -45,7 +45,7 @@ local MODE = {
 }
 
 --- Commands the thermostat takes whether or not the device is connected.
-local SETTINGS = { SET_SCALE = true, SET_REMOTE_SENSOR = true }
+local SETTINGS = { SET_SCALE = true, SET_REMOTE_SENSOR = true, SET_PRESETS = true, SET_EVENTS = true, SET_EVENT = true }
 
 --- Commands with no support in this API, taken and dropped.
 local IGNORED = {
@@ -66,7 +66,7 @@ local IGNORED = {
 --- @type string[]
 Handlers.COMMANDS = {}
 do
-  for _, set in ipairs({ SETPOINT, STEP, MODE, SETTINGS, IGNORED }) do
+  for _, set in ipairs({ SETPOINT, STEP, MODE, SETTINGS, { SET_PRESET = true }, IGNORED }) do
     for command in pairs(set) do
       Handlers.COMMANDS[#Handlers.COMMANDS + 1] = command
     end
@@ -107,6 +107,23 @@ local function onProxy(thermostat, strCommand, tParams)
     return
   elseif strCommand == "SET_REMOTE_SENSOR" then
     thermostat:remote(toboolean(tParams.IN_USE))
+    return
+  elseif strCommand == "SET_PRESETS" then
+    thermostat:presetList(tParams.XML)
+    return
+  elseif strCommand == "SET_EVENTS" then
+    thermostat:eventList(tParams.XML)
+    return
+  elseif strCommand == "SET_EVENT" then
+    thermostat:event(tParams.PRESET)
+    return
+  elseif strCommand == "SET_PRESET" then
+    if thermostat.online then
+      thermostat:preset(tParams.NAME)
+    else
+      log:debug("SET_PRESET refused: the thermostat is not connected")
+      thermostat:retell("preset")
+    end
     return
   end
   local kind, step, aspect = SETPOINT[strCommand], STEP[strCommand], MODE[strCommand]

@@ -40,10 +40,12 @@ src/lib/support-code.lua
 src/lib/thermostat.lua
 src/lib/thermostat/caps.lua
 src/lib/thermostat/display.lua
+src/lib/thermostat/events.lua
 src/lib/thermostat/extras.lua
 src/lib/thermostat/handlers.lua
 src/lib/thermostat/holds.lua
 src/lib/thermostat/ledger.lua
+src/lib/thermostat/presets.lua
 src/lib/thermostat/proxy.lua
 src/lib/thermostat/scale.lua
 src/lib/thermostat/sensors.lua
