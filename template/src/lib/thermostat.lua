@@ -224,7 +224,6 @@ function Thermostat:declare(device)
   end
 end
 
---- A report's aspects that pass their checks; each one that fails is dropped with an error.
 --- @param list string[]|nil
 --- @param name string
 --- @return boolean
@@ -237,6 +236,7 @@ local function hasName(list, name)
   return false
 end
 
+--- A report's aspects that pass their checks; each one that fails is dropped with an error.
 --- @param report ThermostatReport
 --- @param profile ThermostatProfile
 --- @return ThermostatReport
