@@ -1,6 +1,6 @@
 --- Extras: the driver's own sections and the ones a device declares, composed into the one document the proxy
---- takes, and the state of their objects. Every object's command is THERMOSTAT_EXTRA_ followed by its id, so an action names the
---- object it came from whatever its type.
+--- takes, and the state of their objects. Every object's command is THERMOSTAT_EXTRA_ followed by its id, so an
+--- action names the object it came from whatever its type.
 
 require("drivers-common-public.global.lib")
 

@@ -363,6 +363,14 @@ do
   T.check("and it is logged", hasError(errors2, "not one of the profile's"), errors2)
 end
 
+T.section("a device's extras that are not a list are ignored and logged")
+do
+  local p = profileOf({ extras = true })
+  local ok, d, errors = pcall(Caps.device, { setpoints = "heat", extras = true }, p)
+  T.check("it does not raise", ok, d)
+  T.check("it is logged", ok and hasError(errors, "extras must be a list of sections; ignored"), errors)
+end
+
 T.section("a preset schedule needs presets on the device too")
 do
   local p = profileOf({ presets = true, schedule = "presets" })

@@ -197,7 +197,7 @@ end
 --- @return ThermostatExtraSection[]
 local function extras(errors, sections, where, taken)
   if type(sections) ~= "table" then
-    errors[#errors + 1] = at .. "extras must be a list of sections; ignored"
+    errors[#errors + 1] = where .. "extras must be a list of sections; ignored"
     return {}
   end
   local out, ids = {}, {}
