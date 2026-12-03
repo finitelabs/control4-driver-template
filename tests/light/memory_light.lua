@@ -4,6 +4,7 @@
 --- one behind the fake proxy on a virtual clock, started and online.
 
 local Color = require("lib.light.color")
+local Fixture = require("caps_fixture")
 local F = require("c4_fixtures")
 local Fake = require("light_proxy_fake")
 
@@ -754,7 +755,6 @@ end
 --- @param device MemoryDevice|nil A device to keep, as across a driver restart.
 --- @return MemoryLight
 function M.memoryLight(clock, o, device)
-  local Light = require("lib.light")
   local m = setmetatable(
     { clock = clock, o = o, online = false, sent = {}, reports = {}, shown = {}, reads = 0, heard = {} },
     Memory
@@ -778,7 +778,7 @@ function M.memoryLight(clock, o, device)
   end
   m.device = device
   m.adapter = setmetatable({ m = m }, Adapter)
-  m.light = Light.new(m.adapter, o.profile or M.profile(o))
+  m.light = Fixture.new(m.adapter, o.profile or M.profile(o))
   return m
 end
 

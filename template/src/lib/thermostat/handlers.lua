@@ -247,27 +247,33 @@ local function onProxy(thermostat, strCommand, tParams)
   end
 end
 
---- Own the thermostat's proxy binding, its outputs and its remote sensor.
+--- Own the thermostat's proxy binding, its outputs and its remote sensor. A thermostat that driver.xml leaves
+--- no profile for takes nothing on them.
 --- @param thermostat Thermostat
 function Handlers.register(thermostat)
-  local profile = thermostat.profile
-  RFP[profile.proxy] = function(idBinding, strCommand, tParams, _args)
+  local given = thermostat.given
+  RFP[given.proxy] = function(idBinding, strCommand, tParams, _args)
     log:trace("RFP[%s] %s %s", idBinding, strCommand, tParams)
+    if not thermostat:_load() then
+      return
+    end
     onProxy(thermostat, strCommand, tParams or {})
   end
-  for _, id in pairs(profile.outputs or {}) do
+  for _, id in pairs(given.outputs or {}) do
     RFP[id] = function(idBinding, strCommand, _tParams, _args)
       log:trace("RFP[%s] %s", idBinding, strCommand)
-      if strCommand == "GET_SENSOR_VALUE" then
+      if strCommand == "GET_SENSOR_VALUE" and thermostat:_load() then
         thermostat:asked(idBinding)
       end
     end
   end
-  local remote = profile.remoteSensor
+  local remote = given.remoteSensor
   if remote then
     RFP[remote] = function(idBinding, strCommand, tParams, _args)
       log:trace("RFP[%s] %s %s", idBinding, strCommand, tParams)
-      if strCommand == "VALUE_UNAVAILABLE" then
+      if not thermostat:_load() then
+        return
+      elseif strCommand == "VALUE_UNAVAILABLE" then
         thermostat:remoteReading(nil)
       elseif strCommand == "VALUE_INITIALIZE" or strCommand == "VALUE_INITIALIZED" or strCommand == "VALUE_CHANGED" then
         local c = CelsiusFromParams(tParams or {}, "CELSIUS")
@@ -277,7 +283,7 @@ function Handlers.register(thermostat)
       end
     end
     OBC[remote] = function(_idBinding, _strClass, bIsBound)
-      if not bIsBound then
+      if not bIsBound and thermostat:_load() then
         thermostat:remoteReading(nil)
       end
     end

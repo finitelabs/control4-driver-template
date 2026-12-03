@@ -8,7 +8,7 @@ require("c4_shim")
 local F = require("c4_fixtures")
 local persist = require("lib.persist")
 
-local Thermostat = require("lib.thermostat")
+local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
 local Types = require("lib.thermostat.types")
 local Handlers = require("lib.thermostat.handlers")
 
@@ -68,7 +68,7 @@ local function fresh(scale)
     self.sent[#self.sent + 1] = cmd
   end
   function adapter:refresh() end
-  local t = Thermostat.new(adapter, PROFILE)
+  local t = Fixture.new(adapter, PROFILE)
   t:start()
   t:declare(DEVICE)
   t:report({ kind = "push", temperature = 21, heat = 21, hvacMode = "Heat" })
@@ -215,7 +215,7 @@ do
     self.sent[#self.sent + 1] = cmd
   end
   function adapter:refresh() end
-  local t = Thermostat.new(adapter, {
+  local t = Fixture.new(adapter, {
     api = Types.API,
     proxy = PROXY,
     setpoints = { "dual" },
@@ -259,7 +259,7 @@ do
     self.sent[#self.sent + 1] = cmd
   end
   function adapter:refresh() end
-  local t = Thermostat.new(adapter, {
+  local t = Fixture.new(adapter, {
     api = Types.API,
     proxy = PROXY,
     setpoints = { "cool" },

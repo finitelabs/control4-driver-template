@@ -35,6 +35,7 @@ src/lib/http.lua
 src/lib/logging.lua
 src/lib/lru.lua
 src/lib/persist.lua
+src/lib/proxy-capabilities.lua
 src/lib/redact.lua
 src/lib/support-code.lua
 src/lib/ui/collapse.css

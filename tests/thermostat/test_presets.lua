@@ -8,7 +8,7 @@ require("c4_shim")
 local F = require("c4_fixtures")
 local persist = require("lib.persist")
 
-local Thermostat = require("lib.thermostat")
+local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
 local Types = require("lib.thermostat.types")
 
 local PROXY = 5001
@@ -116,7 +116,7 @@ local function fresh(opts)
     self.sent[#self.sent + 1] = cmd
   end
   function adapter:refresh() end
-  local t = Thermostat.new(adapter, PROFILE)
+  local t = Fixture.new(adapter, PROFILE)
   t:start()
   t:declare(DEVICE)
   if not opts.offline then

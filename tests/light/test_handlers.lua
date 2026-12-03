@@ -17,6 +17,7 @@ local PRESET = { x = 0.2, y = 0.5, mode = "xy" }
 --- it was called through.
 local function fakeLight(profile, online)
   local light = {
+    given = profile,
     profile = profile,
     online = online ~= false,
     calls = {},
@@ -29,6 +30,9 @@ local function fakeLight(profile, online)
     light[name] = function(self, ...)
       self.calls[#self.calls + 1] = { name, ... }
     end
+  end
+  function light:_load()
+    return true
   end
   -- A group in sync takes what is handed to it.
   light.synced = false

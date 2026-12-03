@@ -62,7 +62,7 @@ local ASPECT_NOTIFY = {
 }
 
 --- @class ThermostatProxy
---- @field profile ThermostatProfile
+--- @field profile ThermostatCaps
 --- @field told table<string, string> Each notify's params as last told, serialized.
 --- @field connected boolean|nil What CONNECTION last told.
 local ThermostatProxy = {}
@@ -70,7 +70,7 @@ ThermostatProxy.__index = ThermostatProxy
 
 ThermostatProxy.ASPECT_NOTIFY = ASPECT_NOTIFY
 
---- @param profile ThermostatProfile
+--- @param profile ThermostatCaps
 --- @return ThermostatProxy
 function ThermostatProxy.new(profile)
   return setmetatable({ profile = profile, told = {} }, ThermostatProxy)

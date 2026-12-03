@@ -128,25 +128,16 @@ end
 --- @param _ LightShown
 function Adapter:show(_) end
 
--- The bulb is the only device this driver drives, so the profile is known: every device is as it says.
+-- The bulb is the only device this driver drives, so the light is known: every device is as driver.xml says.
 light = Light.new(
   setmetatable({
     bulb = { on = false, level = 1, color = copyColor(WHITE), fade = { at = 0, ms = 0, level = 0, color = WHITE } },
     asked = false,
   }, Adapter),
   {
-    api = 1,
+    api = 2,
     links = { top = 300, toggle = 301, bottom = 302 },
-    dims = true,
-    color = true,
-    cct = { minK = 2000, maxK = 6500 },
     known = true,
-    fades = true,
-    defaultOn = true,
-    scenes = true,
-    onModes = true,
-    flash = true,
-    loadGroups = true,
   }
 )
 

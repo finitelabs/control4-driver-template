@@ -1,5 +1,5 @@
---- The thermostat's facts: the checks and defaults of the profile and of each device, the static capabilities
---- the build writes into driver.xml, and the dynamic set the proxy is told. Pure.
+--- The thermostat's facts: the checks and defaults of the profile and of each device, the profile drawn from
+--- driver.xml's static capabilities and held to them, and the dynamic set the proxy is told. Pure.
 
 local Scale = require("lib.thermostat.scale")
 local Holds = require("lib.thermostat.holds")
@@ -283,10 +283,9 @@ local function scheduleDefault(errors, d)
   return out
 end
 
---- Check a driver's profile and fill its defaults. An error is the driver's own, so Thermostat.new raises with
---- it; the api itself is Thermostat.new's to check.
+--- Check the whole proxy surface and fill its defaults; the api itself is Thermostat.new's to check.
 --- @param p table|nil
---- @return ThermostatProfile|nil profile Nil with the errors.
+--- @return ThermostatCaps|nil profile Nil with the errors.
 --- @return string[] errors
 function Caps.profile(p)
   if type(p) ~= "table" then
@@ -302,7 +301,7 @@ function Caps.profile(p)
       errors[#errors + 1] = string.format("profile.%s is not a field this version knows", k)
     end
   end
-  --- @type ThermostatProfile
+  --- @type ThermostatCaps
   local out = { api = p.api, proxy = Caps.PROXY, holds = "device" }
   for k in pairs(PROFILE_BOOLEANS) do
     out[k] = p[k] == true
@@ -439,7 +438,7 @@ function Caps.profile(p)
 end
 
 --- A setpoint kind's default range: the profile's, else 5 to 35.
---- @param profile ThermostatProfile A checked profile.
+--- @param profile ThermostatCaps A checked profile.
 --- @param kind ThermostatSetpointKind
 --- @return ThermostatRange
 function Caps.range(profile, kind)
@@ -448,6 +447,304 @@ function Caps.range(profile, kind)
     return { min = r.min, max = r.max }
   end
   return { min = Caps.RANGE_MIN, max = Caps.RANGE_MAX }
+end
+
+-----------------------------------------------------------------------------------------------------
+-- driver.xml
+-----------------------------------------------------------------------------------------------------
+
+--- What a driver gives Thermostat.new: what driver.xml can't hold.
+local GIVEN_FIELDS = {
+  api = true,
+  proxy = true,
+  outputs = true,
+  remoteSensor = true,
+  setpoints = true,
+  holds = true,
+  extras = true,
+  customFanModes = true,
+}
+
+--- The profile fields driver.xml holds, each by the capability that holds it.
+local IN_DRIVER_XML = {
+  humidity = "has_humidity",
+  outdoor = "has_outdoor_temperature",
+  presets = "can_preset",
+  schedule = "can_preset_schedule or scheduling",
+  scheduleDefault = "schedule_default",
+  ranges = "setpoint_heat_min_c, setpoint_heat_max_c and the cool and single ones",
+  hvacModes = "hvac_modes",
+  hvacStates = "hvac_states",
+  fanModes = "fan_modes",
+  fanStates = "fan_states",
+  holdModes = "hold_modes",
+  humidityModes = "humidity_modes",
+  humidityStates = "humidity_states",
+}
+
+--- The capability each list is read from.
+local LIST_CAPS = {
+  hvacModes = "hvac_modes",
+  hvacStates = "hvac_states",
+  fanModes = "fan_modes",
+  fanStates = "fan_states",
+  holdModes = "hold_modes",
+  humidityModes = "humidity_modes",
+  humidityStates = "humidity_states",
+}
+
+--- Check what a driver gives Thermostat.new. An error is the driver's own, so Thermostat.new raises with it.
+--- @param p table
+--- @return ThermostatProfile given With the proxy binding's default.
+--- @return string[] errors
+function Caps.given(p)
+  local errors = {}
+  for _, k in ipairs(sortedKeys(p)) do
+    if IN_DRIVER_XML[k] then
+      errors[#errors + 1] = string.format("profile.%s is driver.xml's: declare %s there", k, IN_DRIVER_XML[k])
+    elseif not GIVEN_FIELDS[k] then
+      errors[#errors + 1] = string.format("profile.%s is not a field this version knows", k)
+    end
+  end
+  if p.proxy ~= nil and not (whole(p.proxy) and p.proxy > 0) then
+    errors[#errors + 1] = "profile.proxy must be a binding id"
+  end
+  if p.remoteSensor ~= nil and not (whole(p.remoteSensor) and p.remoteSensor > 0) then
+    errors[#errors + 1] = "profile.remoteSensor must be a binding id"
+  end
+  if p.outputs ~= nil then
+    if type(p.outputs) ~= "table" then
+      errors[#errors + 1] = "profile.outputs must be { temperature, humidity } binding ids"
+    else
+      for _, name in ipairs({ "temperature", "humidity" }) do
+        local id = p.outputs[name]
+        if id ~= nil and not (whole(id) and id > 0) then
+          errors[#errors + 1] = string.format("profile.outputs.%s must be a binding id", name)
+        end
+      end
+    end
+  end
+  if p.holds ~= nil and p.holds ~= "device" and p.holds ~= "library" then
+    errors[#errors + 1] = 'profile.holds must be "device" or "library"'
+  end
+  if p.customFanModes ~= nil and type(p.customFanModes) ~= "boolean" then
+    errors[#errors + 1] = "profile.customFanModes must be true or false"
+  end
+  if type(p.extras) == "boolean" then
+    errors[#errors + 1] = "profile.extras takes the driver's own sections; declare has_extras in driver.xml"
+  elseif p.extras ~= nil then
+    extras(errors, p.extras, "profile.")
+  end
+  if p.setpoints ~= nil then
+    if type(p.setpoints) ~= "table" then
+      errors[#errors + 1] = "profile.setpoints must be a list of setpoint models"
+    else
+      for _, model in ipairs(p.setpoints) do
+        if not SETPOINT_MODELS[model] then
+          errors[#errors + 1] = string.format("profile.setpoints has %q, not a setpoint model", tostring(model))
+        end
+      end
+    end
+  end
+  local out = {}
+  for k, v in pairs(p) do
+    out[k] = v
+  end
+  out.proxy = p.proxy or Caps.PROXY
+  return out, errors
+end
+
+--- @param s string
+--- @return string
+local function unescape(s)
+  return (s:gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&apos;", "'"):gsub("&amp;", "&"))
+end
+
+--- @param attrs string
+--- @param name string
+--- @return string|nil
+local function attr(attrs, name)
+  return attrs:match("%f[%w]" .. name .. '%s*=%s*"([^"]*)"')
+end
+
+--- schedule_default's inner XML as Caps.profile takes a scheduleDefault: one schedule_day_info block, setpoints in
+--- tenths of a degree Celsius.
+--- @param errors string[]
+--- @param inner string
+--- @return table|nil
+local function scheduleOf(errors, inner)
+  local blocks = 0
+  for _ in inner:gmatch("<schedule_day_info[%s>]") do
+    blocks = blocks + 1
+  end
+  if blocks ~= 1 then
+    errors[#errors + 1] = string.format(
+      "driver.xml's schedule_default needs one schedule_day_info, not %d: the proxy shows no entry the device"
+        .. " reports while there is more than one",
+      blocks
+    )
+    return nil
+  end
+  local attrs = inner:match("<schedule_day_info([^>]*)>") or ""
+  local heat, cool = tonumber(attr(attrs, "DefaultHeat")), tonumber(attr(attrs, "DefaultCool"))
+  local d = {
+    entries = tonumber(attr(attrs, "Entries")),
+    heat = heat and heat / 10,
+    cool = cool and cool / 10,
+    names = {},
+    minutes = {},
+  }
+  for entry in inner:gmatch("<schedule_entry([^>]*)>") do
+    d.names[#d.names + 1] = unescape(attr(entry, "Name") or "")
+    d.minutes[#d.minutes + 1] = tonumber(attr(entry, "Time"))
+  end
+  if d.entries and #d.names ~= d.entries then
+    errors[#errors + 1] =
+      string.format('driver.xml\'s schedule_day_info says Entries="%d" and has %d schedule_entry', d.entries, #d.names)
+  end
+  return d
+end
+
+--- The whole profile Caps.profile checks: the driver's, and what driver.xml's capabilities hold.
+--- @param given ThermostatProfile What Caps.given returned.
+--- @param read fun(key: string): string A capability as driver.xml declares it, "" for one it lacks.
+--- @return table profile
+--- @return string[] errors
+function Caps.fromDriverXml(given, read)
+  local errors = {}
+  --- @param key string
+  --- @return boolean
+  local function flag(key)
+    local v = read(key)
+    if v:lower() == "true" then
+      return true
+    elseif v:lower() == "false" then
+      return false
+    end
+    errors[#errors + 1] = v == "" and string.format("driver.xml has no %s: it must be True or False", key)
+      or string.format("driver.xml's %s is %s: it must be True or False", key, v)
+    return false
+  end
+  local p = {}
+  for k, v in pairs(given) do
+    p[k] = v
+  end
+  p.humidity = flag("has_humidity")
+  p.outdoor = flag("has_outdoor_temperature")
+  p.presets = flag("can_preset")
+  local presetSchedule, scheduling = flag("can_preset_schedule"), flag("scheduling")
+  if presetSchedule and scheduling then
+    errors[#errors + 1] = "driver.xml's can_preset_schedule and scheduling are both True: a thermostat has one schedule"
+  end
+  p.schedule = presetSchedule and "presets" or scheduling and "entries" or nil
+  if p.schedule == "entries" then
+    p.scheduleDefault = scheduleOf(errors, read("schedule_default"))
+  end
+  local single, heat, cool = flag("has_single_setpoint"), flag("can_heat"), flag("can_cool")
+  local model = single and "single" or heat and cool and "dual" or heat and "heat" or cool and "cool" or nil
+  if model then
+    p.setpoints = { model }
+    for _, other in ipairs(given.setpoints or {}) do
+      if not has(p.setpoints, other) then
+        p.setpoints[#p.setpoints + 1] = other
+      end
+    end
+  else
+    p.setpoints = nil
+    errors[#errors + 1] = "driver.xml's can_heat, can_cool and has_single_setpoint are all False: it names no setpoint"
+  end
+  p.ranges = {}
+  for _, kind in ipairs({ "heat", "cool", "single" }) do
+    local lo = tonumber(read("setpoint_" .. kind .. "_min_c"))
+    local hi = tonumber(read("setpoint_" .. kind .. "_max_c"))
+    if lo and hi then
+      p.ranges[kind] = { min = lo, max = hi }
+    else
+      errors[#errors + 1] =
+        string.format("driver.xml needs setpoint_%s_min_c and setpoint_%s_max_c, in Celsius", kind, kind)
+    end
+  end
+  for _, field in ipairs(sortedKeys(LIST_CAPS)) do
+    local v = read(LIST_CAPS[field])
+    if v ~= "" then
+      local list = {}
+      for name in v:gmatch("[^,]+") do
+        list[#list + 1] = name:match("^%s*(.-)%s*$")
+      end
+      p[field] = list
+    end
+  end
+  if given.holds == "library" then
+    p.holdModes = nil
+  end
+  local hasExtras = flag("has_extras")
+  if type(given.extras) == "table" and not hasExtras then
+    errors[#errors + 1] = "profile.extras gives the driver's own sections, so driver.xml's has_extras must be True"
+  end
+  p.extras = hasExtras and (given.extras or true) or false
+  return p, errors
+end
+
+--- @param a string What driver.xml declares.
+--- @param b string What the profile needs.
+--- @return boolean
+local function same(a, b)
+  if a == b then
+    return true
+  end
+  local la, lb = a:lower(), b:lower()
+  if (la == "true" or la == "false") and la == lb then
+    return true
+  end
+  local na, nb = tonumber(a), tonumber(b)
+  if na and nb then
+    return math.abs(na - nb) < 1e-9
+  end
+  return (a:gsub("%s*,%s*", ",")) == b
+end
+
+--- driver.xml's capabilities, held to every one the profile drawn from them needs.
+--- @param profile ThermostatCaps A checked profile.
+--- @param read fun(key: string): string
+--- @return string[] errors
+function Caps.compare(profile, read)
+  local errors = {}
+  for _, row in ipairs(Caps.expected(profile)) do
+    local actual = read(row.key)
+    if not same(actual, row.value) then
+      if actual == "" then
+        errors[#errors + 1] = string.format("driver.xml has no %s: it must be %s", row.key, row.value)
+      elseif row.value == "" then
+        errors[#errors + 1] = string.format("driver.xml's %s is %s: it must be empty", row.key, actual)
+      else
+        errors[#errors + 1] = string.format("driver.xml's %s is %s: it must be %s", row.key, actual, row.value)
+      end
+    end
+  end
+  return errors
+end
+
+--- The profile a driver runs on: what it gave and what driver.xml's capabilities hold, checked, with every
+--- capability held to what that profile needs.
+--- @param given ThermostatProfile What Caps.given returned.
+--- @param read fun(key: string): string
+--- @return ThermostatCaps|nil profile Nil when the errors leave no thermostat to run.
+--- @return string[] errors
+function Caps.load(given, read)
+  local drawn, errors = Caps.fromDriverXml(given, read)
+  local checked, more = Caps.profile(drawn)
+  for _, err in ipairs(more) do
+    for field, cap in pairs(IN_DRIVER_XML) do
+      err = err:gsub("profile%." .. field .. "%f[^%w]", "driver.xml's " .. cap)
+    end
+    errors[#errors + 1] = err
+  end
+  if checked then
+    for _, err in ipairs(Caps.compare(checked, read)) do
+      errors[#errors + 1] = err
+    end
+  end
+  return checked, errors
 end
 
 -----------------------------------------------------------------------------------------------------
@@ -524,7 +821,7 @@ end
 --- Check a connection's facts against the profile and fill their defaults. Nothing here refuses the device
 --- whole: a field that fails is logged and takes its default, and a fact beyond the profile is dropped.
 --- @param d table|nil
---- @param profile ThermostatProfile A checked profile.
+--- @param profile ThermostatCaps A checked profile.
 --- @return ThermostatDevice|nil device Nil only when d is not a table.
 --- @return string[] errors
 function Caps.device(d, profile)
@@ -803,11 +1100,11 @@ function Caps.model(model, hvacModes)
   return true, true, has(hvacModes, "Auto"), false
 end
 
---- The static capabilities of a driver.xml, derived from the profile, in the order the build writes them.
---- Each value the proxy is told at runtime corrects these; the lists of states are read from here only.
---- @param profile ThermostatProfile A checked profile.
+--- Every static capability driver.xml declares for the profile, in its order. Each value the proxy is told at
+--- runtime corrects these; the lists of states are read from here only.
+--- @param profile ThermostatCaps A checked profile.
 --- @return ThermostatCapRow[]
-function Caps.static(profile)
+function Caps.expected(profile)
   local canHeat, canCool, canAuto, single = Caps.model(profile.setpoints[1], profile.hvacModes)
   local res = Scale.resolution(Caps.STEP)
   local t = Caps.bounds({ min = Caps.TEMPERATURE_MIN, max = Caps.TEMPERATURE_MAX }, res)
@@ -872,45 +1169,9 @@ function Caps.static(profile)
   return rows
 end
 
---- driver.xml's schedule_default element for schedule "entries": one schedule_day_info block, setpoints in
---- tenths of a degree Celsius. The proxy shows no entry the device reports while there is more than one block.
---- @param profile ThermostatProfile A checked profile.
---- @param indent string The element's own indent.
---- @return string|nil
-function Caps.scheduleDefault(profile, indent)
-  local d = profile.scheduleDefault
-  if profile.schedule ~= "entries" or not d then
-    return nil
-  end
-  --- @param c number
-  --- @return string
-  local function tenths(c)
-    return tostring(math.floor(c * 10 + 0.5))
-  end
-  local attrs =
-    string.format('Entries="%d" DefaultHeat="%s" DefaultCool="%s"', d.entries, tenths(d.heat), tenths(d.cool))
-  local lines = {
-    "<schedule_default " .. attrs .. ">",
-    indent .. "  <schedule_day_info " .. attrs .. ">",
-  }
-  for i = 1, d.entries do
-    lines[#lines + 1] = string.format(
-      '%s    <schedule_entry Name="%s" Time="%d" Enabled="True" Heat="%s" Cool="%s" />',
-      indent,
-      d.names[i]:gsub("&", "&amp;"):gsub('"', "&quot;"):gsub("<", "&lt;"),
-      d.minutes[i],
-      tenths(d.heat),
-      tenths(d.cool)
-    )
-  end
-  lines[#lines + 1] = indent .. "  </schedule_day_info>"
-  lines[#lines + 1] = indent .. "</schedule_default>"
-  return table.concat(lines, "\n")
-end
-
 --- The full dynamic set the proxy is told for a device: every key, every time.
 --- @param device ThermostatDevice A checked device.
---- @param profile ThermostatProfile A checked profile.
+--- @param profile ThermostatCaps A checked profile.
 --- @return ThermostatDynamicCaps
 function Caps.dynamic(device, profile)
   local canHeat, canCool, canAuto, single = Caps.model(device.setpoints, device.hvacModes)
@@ -968,7 +1229,7 @@ end
 
 --- The hold modes the proxy is told for a device.
 --- @param device ThermostatDevice
---- @param profile ThermostatProfile
+--- @param profile ThermostatCaps
 --- @param hasEvents boolean
 --- @return string[]
 function Caps.holdModes(device, profile, hasEvents)

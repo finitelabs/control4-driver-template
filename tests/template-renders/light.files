@@ -54,6 +54,7 @@ src/lib/light/types.lua
 src/lib/logging.lua
 src/lib/lru.lua
 src/lib/persist.lua
+src/lib/proxy-capabilities.lua
 src/lib/redact.lua
 src/lib/support-code.lua
 src/lib/update-settings.lua
@@ -130,7 +131,6 @@ tools/github-setup
 tools/globals.lua
 tools/globals.py
 tools/icons.py
-tools/light-caps.lua
 tools/package.py
 tools/preprocess.py
 tools/support_code.py
