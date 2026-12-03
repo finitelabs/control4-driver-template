@@ -615,6 +615,18 @@ driver gives it four things:
 - `thermostat:report(report)` for every device state, and `thermostat:lost()`
   when the connection goes.
 
+A device takes the profile's setpoint model when the profile names one, and the
+profile's ranges and mode lists unless it declares its own, so each is written
+once. The profile's `ranges` are also the setpoint ranges `driver.xml` shows
+before a device declares.
+
+Controls that belong to the driver rather than a device, an account's sign-in
+for one, go in the profile's `extras` as a list of sections. They show from
+`thermostat:start()` on, connected or not, ahead of any device's sections, and
+an action on one reaches `send` as an `extra` command even while the thermostat
+is not connected. `thermostat:show({ extras, hidden, message })` sets their
+values and the banner at any time, and never makes the thermostat connected.
+
 `Thermostat.new(adapter, profile)` runs once, at the driver chunk's top level.
 `thermostat:start()` runs in `OnDriverLateInit`, and `thermostat:reset()` from
 Reset Driver. Every temperature the library takes or gives is in degrees

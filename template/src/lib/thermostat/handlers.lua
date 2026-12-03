@@ -208,9 +208,12 @@ local function onProxy(thermostat, strCommand, tParams)
     end
     return
   end
+  if strCommand:sub(1, #Extras.PREFIX) == Extras.PREFIX then
+    thermostat:extra(strCommand:sub(#Extras.PREFIX + 1), tParams)
+    return
+  end
   local kind, step, aspect = SETPOINT[strCommand], STEP[strCommand], MODE[strCommand]
-  local extra = strCommand:sub(1, #Extras.PREFIX) == Extras.PREFIX and strCommand:sub(#Extras.PREFIX + 1) or nil
-  if not (kind or step or aspect or extra) then
+  if not (kind or step or aspect) then
     log:trace("%s is not a thermostat command; dropped", strCommand)
     return
   end
@@ -235,14 +238,12 @@ local function onProxy(thermostat, strCommand, tParams)
     thermostat:setpoint(kind, value)
   elseif step then
     thermostat:step(step[1], step[2])
-  elseif aspect then
+  else
     local mode = tParams.MODE
     if aspect == "holdMode" then
       mode = Holds.name(mode)
     end
     thermostat:mode(aspect, mode)
-  else
-    thermostat:extra(extra, tParams)
   end
 end
 
