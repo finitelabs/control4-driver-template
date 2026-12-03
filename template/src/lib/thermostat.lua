@@ -28,6 +28,7 @@ local Events = require("lib.thermostat.events")
 local Entries = require("lib.thermostat.entries")
 local ThermostatProxy = require("lib.thermostat.proxy")
 local Handlers = require("lib.thermostat.handlers")
+local ProxyCapabilities = require("lib.proxy-capabilities")
 
 local ADAPTER_METHODS = { "send", "refresh" }
 local REPORT_KINDS = { push = true, final = true }
@@ -113,45 +114,6 @@ Thermostat.API = Types.API
 --- @type Thermostat[]
 Thermostat.made = {}
 
---- The capability only a thermostatV2 proxy declares, which picks the thermostat's proxy among several.
-local MARKER = "hvac_modes"
-
---- The driver's proxy device ids, whichever form C4:GetProxyDevices gives them in.
---- @return any[]
-local function proxyIds()
-  local ids = {}
-  for _, v in ipairs({ C4:GetProxyDevices() }) do
-    if type(v) == "table" then
-      for k, w in pairs(v) do
-        ids[#ids + 1] = type(k) == "number" and k or w
-      end
-    else
-      for id in tostring(v):gmatch("[^,%s]+") do
-        ids[#ids + 1] = tonumber(id) or id
-      end
-    end
-  end
-  return ids
-end
-
---- A capability of the thermostat's proxy as driver.xml declares it, "" for one it lacks.
---- @return fun(key: string): string
-local function capabilityReader()
-  local ids = proxyIds()
-  local id = ids[1] or 0
-  if #ids > 1 then
-    for _, candidate in ipairs(ids) do
-      if tostring(C4:GetCapabilityById(candidate, MARKER) or "") ~= "" then
-        id = candidate
-        break
-      end
-    end
-  end
-  return function(key)
-    return tostring(C4:GetCapabilityById(id, key) or "")
-  end
-end
-
 --- Create the thermostat and own its bindings. Call it once, at the driver chunk's top level. The capabilities
 --- driver.xml declares are read the first time the thermostat needs them, from OnDriverInit on.
 --- @param adapter ThermostatAdapter
@@ -217,7 +179,7 @@ function Thermostat:_load()
   elseif self.broken then
     return false
   end
-  local checked, errors = Caps.load(self.given, capabilityReader())
+  local checked, errors = Caps.load(self.given, ProxyCapabilities.reader("hvac_modes"))
   self.capErrors = errors
   for _, err in ipairs(errors) do
     log:error("lib.thermostat: %s", err)

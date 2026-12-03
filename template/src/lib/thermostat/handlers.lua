@@ -247,8 +247,8 @@ local function onProxy(thermostat, strCommand, tParams)
   end
 end
 
---- Own the thermostat's proxy binding, its outputs and its remote sensor. A thermostat driver.xml leaves no
---- profile for takes nothing on them.
+--- Own the thermostat's proxy binding, its outputs and its remote sensor. A thermostat that driver.xml leaves
+--- no profile for takes nothing on them.
 --- @param thermostat Thermostat
 function Handlers.register(thermostat)
   local given = thermostat.given

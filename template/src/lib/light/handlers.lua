@@ -370,8 +370,8 @@ local function onProxy(light, strCommand, tParams)
   end
 end
 
---- Own the light's proxy binding and its links. A light driver.xml leaves no proxy surface for takes nothing on
---- them.
+--- Own the light's proxy binding and its links. A light that driver.xml leaves no proxy surface for takes nothing
+--- on them.
 --- @param light Light
 function Handlers.register(light)
   local given = light.given
