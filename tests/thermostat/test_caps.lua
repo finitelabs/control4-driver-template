@@ -61,6 +61,7 @@ do
     outdoor = false,
     presets = false,
     extras = false,
+    customFanModes = false,
   })
 end
 
@@ -177,6 +178,27 @@ do
   }) do
     T.check("logged: " .. fragment, hasError(errors, fragment), errors)
   end
+end
+
+T.section("customFanModes: a device's own fan modes are kept, the profile's or not")
+do
+  local fixed = profileOf({ fanModes = { "Auto", "On" } })
+  local d, errors = deviceOf(fixed, { fanModes = { "Auto", "Turbo" } })
+  T.eq("without it, a fan mode beyond the profile is dropped", d.fanModes, { "Auto" })
+  T.check("logged", hasError(errors, '"Turbo", beyond the profile'), errors)
+  local open = profileOf({ fanModes = { "Auto", "On" }, customFanModes = true })
+  d, errors = deviceOf(open, { fanModes = { "Auto", "Turbo", "Night" } })
+  T.eq("with it, each is kept in order", d.fanModes, { "Auto", "Turbo", "Night" })
+  T.eq("nothing logged", errors, {})
+  T.eq("driver.xml lists the profile's", rows(open).fan_modes, "Auto,On")
+  local _, perrors = Caps.profile({
+    api = 1,
+    setpoints = { "heat" },
+    hvacModes = { "Off" },
+    hvacStates = { "Off" },
+    customFanModes = "yes",
+  })
+  T.check("a profile's customFanModes is true or false", hasError(perrors, "profile.customFanModes must be"), perrors)
 end
 
 T.section("ranges by the model's kinds; a bad range takes the default")
