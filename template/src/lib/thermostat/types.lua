@@ -236,8 +236,8 @@ Types.API = 1
 --- memos it persists under keys of its own. It keeps no mode, setpoint or hold the library keeps.
 --- @class ThermostatAdapter
 --- @field send fun(self: ThermostatAdapter, cmd: ThermostatCommand) Put one command on the wire. It must not raise:
----   one it cannot deliver is logged and dropped, or refused with thermostat:refused(cmd.id). Called only while
----   online.
+---   one it cannot deliver is logged and dropped, or refused with thermostat:refused(cmd.id), here or later.
+---   Called only while online.
 --- @field refresh fun(self: ThermostatAdapter) Ask for the whole state, which comes back through
 ---   thermostat:report. Called once by start and by reset.
 

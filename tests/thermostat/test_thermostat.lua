@@ -333,6 +333,22 @@ do
   T.eq("no resend once agreed", #adapter.sent, m)
 end
 
+T.section("a refusal made inside send shows the device's value at once")
+do
+  local t, adapter = online("C")
+  adapter.onSend = function(cmd)
+    t:refused(cmd.id)
+  end
+  ReceivedFromProxy(PROXY, "SET_MODE_FAN", { MODE = "On" })
+  adapter.onSend = nil
+  T.eq("sent", adapter.sent[#adapter.sent].fanMode, "On")
+  T.eq("its window closed", t.ledger:open(), false)
+  T.eq("the device's mode", last("FAN_MODE_CHANGED"), { MODE = "Auto" })
+  sent = {}
+  clock.run(5000)
+  T.eq("nothing more when the window would have ended", #told("FAN_MODE_CHANGED"), 0)
+end
+
 T.section("a mode the device does not offer is refused and told back")
 do
   local _, adapter = online("C")

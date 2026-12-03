@@ -86,6 +86,7 @@ local MODE_LISTS = {
 --- @field started boolean
 --- @field online boolean The connection has reported since start or its last loss.
 --- @field inside boolean The library is in a follow-up or a refresh: a report made now waits.
+--- @field dirty boolean Something changed while inside: the proxy is told once the library is free.
 --- @field waiting ThermostatReport[] Reports given before start or inside a follow-up, in order.
 --- @field nextId integer
 --- @field readings ThermostatReadings
@@ -140,6 +141,7 @@ function Thermostat.new(adapter, profile)
     started = false,
     online = false,
     inside = false,
+    dirty = false,
     waiting = {},
     nextId = 1,
     readings = {},
@@ -387,7 +389,7 @@ end
 --- @param id integer
 function Thermostat:refused(id)
   if self.ledger:refused(id) then
-    self:_followUp({})
+    self:_changed()
   end
 end
 
@@ -902,11 +904,12 @@ end
 function Thermostat:_followUp(cmds, force)
   self.inside = true
   if self.online then
+    -- Recorded before it is sent, so a refusal made inside send finds its windows.
     for _, cmd in ipairs(cmds) do
-      self:_send(cmd)
       if cmd.kind == "state" then
         self.ledger:sent(cmd)
       end
+      self:_send(cmd)
     end
     local d = self.device
     local due = self.sensors:due(d)
@@ -919,6 +922,7 @@ function Thermostat:_followUp(cmds, force)
       self.events:reconcile()
     end
   end
+  self.dirty = false
   self.proxy:sync(self:_view(), force)
   if self.online then
     self.sensors:outputs(self.readings.temperature, self.readings.humidity)
@@ -940,6 +944,16 @@ function Thermostat:_resend(cmd)
   self:_takeWaiting()
 end
 
+--- Something the proxy shows changed: told now, or once the library is free.
+--- @private
+function Thermostat:_changed()
+  if self.started and not self.inside then
+    self:_followUp({})
+  else
+    self.dirty = true
+  end
+end
+
 --- Ask the device for its whole state. Reports it makes meanwhile wait until it returns.
 --- @private
 function Thermostat:_refresh()
@@ -955,11 +969,14 @@ function Thermostat:_refresh()
   end
 end
 
---- Take the reports that waited, in order.
+--- Take the reports that waited, in order, then tell what changed meanwhile.
 --- @private
 function Thermostat:_takeWaiting()
   while self.started and not self.inside and #self.waiting > 0 do
     self:report(table.remove(self.waiting, 1))
+  end
+  if self.dirty and self.started and not self.inside then
+    self:_followUp({})
   end
 end
 
