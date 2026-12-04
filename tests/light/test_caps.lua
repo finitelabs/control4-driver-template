@@ -191,6 +191,9 @@ do
   T.check("and says so", hasError(errors, "fade.preOn needs dims"), errors)
   local min, minErrors = Caps.device({ dims = true, fade = { kind = "device", minMs = 500 } }, FULL)
   T.eq("a device fade keeps its minMs", { min.fade.minMs, #minErrors }, { 500, 0 })
+  local both, bothErrors = Caps.device({ dims = true, fade = { kind = "device", preOn = true, minMs = 500 } }, FULL)
+  T.eq("minMs rules out preOn", { both.fade.minMs, both.fade.preOn }, { 500, false })
+  T.check("and says so", hasError(bothErrors, "fade.preOn needs 0-time commands"), bothErrors)
   local smooth =
     Caps.device({ dims = true, fade = { curve = "smootherstep", preOn = true, retimes = true, maxMs = 999999 } }, FULL)
   T.eq("a device fade keeps its own fields", smooth.fade, {

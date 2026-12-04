@@ -507,6 +507,10 @@ local function fade(errors, f, profile, dims)
     if f.minMs ~= nil then
       if whole(f.minMs) and f.minMs > 0 and f.minMs <= out.maxMs then
         out.minMs = f.minMs
+        if out.preOn then
+          out.preOn = false
+          errors[#errors + 1] = "fade.preOn needs 0-time commands, which fade.minMs rules out; ignored"
+        end
       else
         errors[#errors + 1] = "fade.minMs must be a whole number of ms from 1 to fade.maxMs; ignored"
       end
