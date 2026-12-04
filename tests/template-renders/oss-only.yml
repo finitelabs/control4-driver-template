@@ -1,3 +1,3 @@
-# An outside org's repo: drivercentral defaults off, so it builds and releases only the OSS edition, with no
+# An outside org's repo: distributions defaults to oss alone, so it builds and releases only the OSS edition, with no
 # DriverCentral secrets, listing, artifact or Finite Labs logo.
 github_org: example-org

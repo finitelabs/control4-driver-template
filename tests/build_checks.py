@@ -132,10 +132,10 @@ OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
 
 
 def distributions(render):
-    """The distributions the render builds: oss, and drivercentral unless its drivercentral answer is false."""
+    """The distributions the render's distributions answer names."""
     answers = (render / ".copier-answers.yml").read_text(encoding="utf-8")
-    off = re.search(r"^drivercentral:\s*false\s*$", answers, re.MULTILINE)
-    return ["oss"] if off else DISTRIBUTIONS
+    match = re.search(r"^distributions:\n((?:- .*\n)+)", answers, re.MULTILINE)
+    return sorted(line[2:].strip() for line in match.group(1).splitlines()) if match else DISTRIBUTIONS
 
 
 def run(args, render, **env):

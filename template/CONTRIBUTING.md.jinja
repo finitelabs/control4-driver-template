@@ -444,8 +444,8 @@ selected by `#ifdef` directives on `OSS`, which it defines. An `oss` build is
 packaged encrypted only when it substitutes a build secret.
 
 To add a DriverCentral edition beside it, an encrypted, licensed build sold on
-DriverCentral, answer `drivercentral` yes
-(`uvx copier update --trust --data drivercentral=true`).
+DriverCentral, add `drivercentral` to the copier answer `distributions`
+(`uvx copier update --trust --data 'distributions=[drivercentral, oss]'`).
 {%- endif %}
 {%- if embedded_drivers.split() %}
 

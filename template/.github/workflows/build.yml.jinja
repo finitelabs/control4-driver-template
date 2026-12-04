@@ -94,7 +94,7 @@ jobs:
       - name: Verify the build
         run: make verify
 {%- set keep = "github.event_name == 'pull_request' && 3 || 14" if repo_visibility == 'public' else "github.ref_type == 'tag' && 14 || github.event_name == 'pull_request' && 1 || 3" %}
-{% for dist in (['drivercentral'] if drivercentral else []) + ['oss'] %}
+{% for dist in distributions | sort %}
 {% if repo_visibility == 'public' %}
       # A public repo's Actions storage is free, so a PR build keeps 3 days and the rest 14, the most the organization allows.
 {%- else %}

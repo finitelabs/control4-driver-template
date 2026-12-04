@@ -327,7 +327,7 @@ def check_oss_only(data, directory):
     """A render without DriverCentral builds oss alone and names neither Finite Labs nor DriverCentral in its setup."""
     root = Path(directory)
     makefile = (root / "Makefile").read_text(encoding="utf-8").splitlines()
-    want = "DISTRIBUTIONS := drivercentral oss" if data["drivercentral"] else "DISTRIBUTIONS := oss"
+    want = f"DISTRIBUTIONS := {' '.join(sorted(data['distributions']))}"
     problems = [] if want in makefile else [f"the Makefile does not set {want}"]
     if data["drivercentral"]:
         return problems
@@ -363,9 +363,10 @@ CHECKS = [
 
 
 def check(name, directory):
-    # The answers the render recorded, drivercentral's default among them, under the ones it was given.
+    # The answers the render recorded, the distributions default among them, under the ones it was given.
     recorded = yaml.safe_load((Path(directory) / ".copier-answers.yml").read_text(encoding="utf-8"))
     data = {**recorded, **answers(RENDERS / f"{name}.yml")}
+    data["drivercentral"] = "drivercentral" in data["distributions"]
     problems = [
         f"file list differs from tests/template-renders/{name}.files (make snapshots): {line}"
         for line in drift(name, directory)

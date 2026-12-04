@@ -2,7 +2,7 @@
 # Run `make help` for available targets.
 
 PROJECT_NAME  := {{ project_name }}
-DISTRIBUTIONS := {% if drivercentral %}drivercentral {% endif %}oss
+DISTRIBUTIONS := {{ distributions | sort | join(' ') }}
 README_DRIVER := {{ readme_driver_slug }}
 # A new repo has no driver until its first lands, and builds and verifies nothing.
 DRIVERS       := $(wildcard drivers/*/driver.xml)

@@ -91,11 +91,22 @@ repo_visibility:
     Private: private
     Public: public
 
+distributions:
+  type: str
+  help: "The editions the repo builds, each a distribution of its own. oss, the open-source edition released on GitHub, is always one, since releases are built from it. drivercentral adds an encrypted, licensed edition sold on DriverCentral. With oss alone the repo has no DriverCentral build, secrets or listing."
+  multiselect: true
+  choices:
+    "oss: open source, released on GitHub": oss
+    "drivercentral: encrypted and licensed, sold on DriverCentral": drivercentral
+  # Both for Finite Labs' own repos, so an update that leaves it out keeps their DriverCentral builds.
+  default: "{{ ['drivercentral', 'oss'] if github_org == 'finitelabs' else ['oss'] }}"
+  validator: "{% if 'oss' not in distributions %}oss is required: releases are built from it{% endif %}"
+
+# Not asked: whether distributions has drivercentral.
 drivercentral:
   type: bool
-  help: "Also build a DriverCentral edition: an encrypted, licensed build sold on DriverCentral, beside the open-source edition every repo builds and releases on GitHub. Leave it off to build and release only the open-source edition, with no DriverCentral build, secrets or listing."
-  # On for Finite Labs' own repos, so an update that leaves it out keeps their DriverCentral builds.
-  default: "{{ github_org == 'finitelabs' }}"
+  when: false
+  default: "{{ 'drivercentral' in distributions }}"
 
 dc_pid:
   type: int
@@ -134,7 +145,7 @@ cloud_diagnostics:
 
 extra_build_secrets:
   type: str
-  help: "Space-separated build secrets .env.default declares besides the template's own (with drivercentral, SUPPORT_CODE_SECRET, SUPPORT_PHONE and SUPPORT_EMAIL, and the four INFLUXDB_* with cloud_diagnostics). The Build workflow passes each to make build by name, and no other secret."
+  help: "Space-separated build secrets .env.default declares besides the template's own (with the drivercentral distribution, SUPPORT_CODE_SECRET, SUPPORT_PHONE and SUPPORT_EMAIL, and the four INFLUXDB_* with cloud_diagnostics). The Build workflow passes each to make build by name, and no other secret."
   default: ""
   validator: >-
     {% for name in extra_build_secrets.split() %}{% if not name | regex_search('^[A-Z_][A-Z0-9_]*$') %}{{ name }} is not a build secret name: use capital letters, digits and '_'. {% endif %}{% endfor %}
