@@ -34,47 +34,6 @@
 <p class="sub" id="s"></p>
 <div class="card" id="c"><img id="i" alt=""></div>
 <div class="note">Brand Name and Control4 are trademarks of their owners, which are not affiliated with, and do not endorse, this product.</div>
-<script>
-  const q = new URLSearchParams(location.search);
-  document.getElementById('t').textContent = q.get('t') || '';
-  document.getElementById('s').textContent = q.get('s') || '';
-  const img = document.getElementById('i');
-  img.src = 'sources/' + q.get('img');
-  // DriverCentral's viewer hides about the bottom 15% of a square photo until the popup scrolls.
-  const SAFE = 830;
-  function layout() {
-    const h1 = document.getElementById('t').getBoundingClientRect();
-    const sub = document.getElementById('s');
-    sub.style.top = (h1.bottom + 16) + 'px';
-    const sb = sub.getBoundingClientRect();
-    const card = document.getElementById('c');
-    const top = sb.bottom + 40, room = SAFE - top;
-    card.style.top = top + 'px';
-    if (q.get('fit')) {
-      card.style.height = 'auto';
-      const nat = img.naturalHeight / img.naturalWidth * 880;
-      if (nat > room) { const w = Math.round(room / nat * 880); card.style.width = w + 'px'; card.style.left = (60 + (880 - w) / 2) + 'px'; }
-    } else {
-      const end = +q.get('end'), tail = +(q.get('tail') || 0), crop = +(q.get('crop') || 0);
-      const k = Math.min(1, room / (end + tail)), w = 880 * k;
-      card.style.width = w + 'px';
-      card.style.left = (60 + (880 - w) / 2) + 'px';
-      card.style.height = (end + tail) * k + 'px';
-      img.style.marginTop = (-crop * k) + 'px';
-      if (tail) {
-        const bg = q.get('bg') || '#f3f4f6', fade = document.createElement('div');
-        const solid = q.get('more') ? '45%' : '100%';
-        fade.style.cssText = 'position:absolute;left:0;right:0;bottom:0;height:' + tail * k + 'px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:20px;box-sizing:border-box;background:linear-gradient(180deg,' + bg + '00 0%,' + bg + ' ' + solid + ');font:600 17px Inter,sans-serif;color:#6b7280;letter-spacing:0.01em';
-        fade.textContent = q.get('more') || '';
-        card.appendChild(fade);
-      }
-      card.dataset.scale = k.toFixed(3);
-    }
-    document.body.dataset.ready = '1';
-  }
-  document.fonts.ready.then(() => img.decode().then(layout, layout));
-</script>
-</body></html>
 {% else -%}
 <!doctype html>
 <html><head><meta charset="utf-8">
@@ -103,6 +62,7 @@
 <p class="sub" id="s"></p>
 <div class="card" id="c"><img id="i" alt=""></div>
 <div class="note">Brand Name and Control4 are trademarks of their owners, which are not affiliated with, and do not endorse, this product.</div>
+{% endif -%}
 <script>
   const q = new URLSearchParams(location.search);
   document.getElementById('t').textContent = q.get('t') || '';
@@ -133,7 +93,7 @@
       if (tail) {
         const bg = q.get('bg') || '#f3f4f6', fade = document.createElement('div');
         const solid = q.get('more') ? '45%' : '100%';
-        fade.style.cssText = 'position:absolute;left:0;right:0;bottom:0;height:' + tail * k + 'px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:20px;box-sizing:border-box;background:linear-gradient(180deg,' + bg + '00 0%,' + bg + ' ' + solid + ');font:600 17px sans-serif;color:#6b7280;letter-spacing:0.01em';
+        fade.style.cssText = 'position:absolute;left:0;right:0;bottom:0;height:' + tail * k + 'px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:20px;box-sizing:border-box;background:linear-gradient(180deg,' + bg + '00 0%,' + bg + ' ' + solid + ');font:600 17px {% if finitelabs %}Inter,{% endif %}sans-serif;color:#6b7280;letter-spacing:0.01em';
         fade.textContent = q.get('more') || '';
         card.appendChild(fade);
       }
@@ -144,4 +104,3 @@
   document.fonts.ready.then(() => img.decode().then(layout, layout));
 </script>
 </body></html>
-{% endif %}

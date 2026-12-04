@@ -357,7 +357,7 @@ def check_distributions(data, directory):
 
 def check_branding(data, directory):
     """Only a finitelabs repo carries Finite Labs' name or logo, in its text, its Sketch file or a file's name."""
-    if data["github_org"] == "finitelabs":
+    if data["finitelabs"]:
         return []
     problems = []
     for rel, text in render_texts(Path(directory)):
@@ -389,6 +389,7 @@ def check(name, directory):
     recorded = yaml.safe_load((Path(directory) / ".copier-answers.yml").read_text(encoding="utf-8"))
     data = {**recorded, **answers(RENDERS / f"{name}.yml")}
     data["drivercentral"] = "drivercentral" in data["distributions"]
+    data["finitelabs"] = data["github_org"] == "finitelabs"
     problems = [
         f"file list differs from tests/template-renders/{name}.files (make snapshots): {line}"
         for line in drift(name, directory)
