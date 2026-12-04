@@ -770,6 +770,53 @@ def encrypt_drivers(drivers_dir: Path, why: str) -> None:
         print(f"Encrypting {xml_path.parent.name}: {why}")
 
 
+AGPL_NOTICE = b"Licensed under the GNU AGPL-3.0."
+RESERVED_NOTICE = b"All rights reserved."
+AGPL_COPYRIGHT = re.compile(rb"(Copyright\b[^\r\n]*?)" + re.escape(AGPL_NOTICE))
+
+
+def license_build(build_dir: Path, conditions: set[str], license_path: Path) -> None:
+    """
+    Give the build the license its edition is under. The repo is under the GNU
+    AGPL-3.0 and its copyright notices say so, so the OSS edition ships its
+    LICENSE in every .c4z. The copyright holder licenses any other edition
+    separately: its copyright notices say "All rights reserved." in place of
+    the AGPL, and it ships no LICENSE.
+    """
+    if "OSS" in conditions:
+        add_license(build_dir / "drivers", license_path)
+    else:
+        reserve_rights(build_dir)
+
+
+def add_license(drivers_dir: Path, license_path: Path) -> None:
+    """Copy LICENSE into each driver and list it in its driver.c4zproj, at the .c4z root."""
+    if not license_path.is_file():
+        raise SystemExit(f"Error: there is no {license_path} for the OSS build to ship")
+    for project in sorted(drivers_dir.glob("*/driver.c4zproj")):
+        shutil.copyfile(license_path, project.parent / "LICENSE")
+        text = project.read_text(encoding="utf-8")
+        if re.search(r'<Item\b[^>]*\bname="LICENSE"', text):
+            continue
+        listed, count = re.subn(
+            r"<Items>", '<Items>\n    <Item type="file" name="LICENSE"/>', text, count=1
+        )
+        if count == 0:
+            raise SystemExit(f"Error: {project} has no <Items> to list LICENSE in")
+        project.write_text(listed, encoding="utf-8")
+
+
+def reserve_rights(build_dir: Path) -> None:
+    """End each copyright notice in the build "All rights reserved." where it names the AGPL."""
+    for path in sorted(build_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        content = path.read_bytes()
+        replaced = AGPL_COPYRIGHT.sub(rb"\g<1>" + RESERVED_NOTICE, content)
+        if replaced != content:
+            path.write_bytes(replaced)
+
+
 def add_shared_doc_images(build_dir: Path, shared_dir: Path) -> None:
     """
     Copy each image in shared_dir into every driver doc's images/ that links it
@@ -860,6 +907,8 @@ def main():
     add_shared_doc_images(
         build_dir, repo_root / "resources" / "documentation" / "images"
     )
+
+    license_build(build_dir, conditions, repo_root / "LICENSE")
 
     finish_build(build_dir, conditions, resolve_build_secrets(repo_root, build_dir))
 

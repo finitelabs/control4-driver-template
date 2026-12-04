@@ -24,6 +24,12 @@ Subcommands:
       any build preprocess.py encrypted (build/<build>/.encrypted); passes any
       other build unchecked.
 
+  package.py check-license <build>
+      Exit 1 unless every .c4z in dist/<build>/c4z carries the license its
+      edition is under. An oss package holds the GNU AGPL-3.0 as LICENSE at its
+      root, and its driver.xml <copyright> names the GNU AGPL-3.0. Any other
+      build's package holds no LICENSE and no file that names the AGPL.
+
   package.py tag-version <tag>
       Print DRIVER_VERSION=YYYYMMDD from a vYYYYMMDD or vYYYYMMDD-suffix tag,
       for CI's $GITHUB_ENV. Exit 1 on any other tag.
@@ -137,6 +143,76 @@ def check_encrypted(build: str, folder: str = "") -> int:
     if problems:
         return 1
     print(f"{build}: {len(packages)} packages, each encrypted")
+    return 0
+
+
+AGPL_NAME = "GNU AGPL-3.0"
+AGPL_LICENSE = (b"GNU AFFERO GENERAL PUBLIC LICENSE", b"Version 3, 19 November 2007")
+# Lowercase: what only a package under the AGPL holds, in its LICENSE and copyright notices.
+AGPL_MARKS = (b"gnu affero general public license", b"gnu agpl")
+
+
+def c4z_copyright(xml: bytes) -> str:
+    try:
+        return ElementTree.fromstring(xml).findtext("copyright") or ""
+    except ElementTree.ParseError:
+        return ""
+
+
+def agpl_problems(c4z: Path, zf: zipfile.ZipFile) -> list[str]:
+    problems = []
+    names = set(zf.namelist())
+    if "LICENSE" not in names:
+        problems.append(f"{c4z} has no LICENSE")
+    elif not all(mark in zf.read("LICENSE") for mark in AGPL_LICENSE):
+        problems.append(f"{c4z}'s LICENSE is not the {AGPL_NAME}")
+    xml = zf.read("driver.xml") if "driver.xml" in names else b""
+    notice = c4z_copyright(xml)
+    if AGPL_NAME not in notice:
+        problems.append(
+            f"{c4z}'s driver.xml <copyright> does not name the {AGPL_NAME}: {notice!r}"
+        )
+    return problems
+
+
+def reserved_problems(c4z: Path, zf: zipfile.ZipFile) -> list[str]:
+    problems = []
+    for name in zf.namelist():
+        if name == "LICENSE":
+            problems.append(f"{c4z} holds a LICENSE")
+        elif any(mark in zf.read(name).lower() for mark in AGPL_MARKS):
+            problems.append(f"{c4z}'s {name} names the AGPL")
+    return problems
+
+
+def check_license(build: str) -> int:
+    c4z_dir = Path("dist") / build / "c4z"
+    packages = sorted(c4z_dir.glob("*.c4z"))
+    if not packages:
+        print(f"Error: {c4z_dir} has no package to check", file=sys.stderr)
+        return 1
+    problems = []
+    for c4z in packages:
+        with zipfile.ZipFile(c4z) as zf:
+            if build == "oss":
+                problems += agpl_problems(c4z, zf)
+            else:
+                problems += reserved_problems(c4z, zf)
+    for problem in problems:
+        print(f"Error: {problem}", file=sys.stderr)
+    if problems:
+        print(
+            'The repo\'s copyright notices end "Licensed under the GNU AGPL-3.0.",'
+            " which only the oss build keeps (CONTRIBUTING.md, Distributions).",
+            file=sys.stderr,
+        )
+        return 1
+    if build == "oss":
+        print(
+            f"{build}: {len(packages)} packages, each under the {AGPL_NAME} with its LICENSE"
+        )
+    else:
+        print(f"{build}: {len(packages)} packages, none naming the AGPL")
     return 0
 
 
@@ -263,6 +339,8 @@ def main() -> int:
         make_zip(Path(rest[0]).resolve(), rest[1:])
     elif cmd == "check-encrypted" and len(rest) in (1, 2):
         return check_encrypted(*rest)
+    elif cmd == "check-license" and len(rest) == 1:
+        return check_license(rest[0])
     elif cmd == "tag-version" and len(rest) == 1:
         return tag_version(rest[0])
     elif cmd == "check-pdfs" and len(rest) == 1:
