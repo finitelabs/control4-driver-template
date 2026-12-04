@@ -44,7 +44,8 @@ Proxy.__index = Proxy
 --- @return ThermostatFakeProxy
 function P.install(clock, opts)
   opts = opts or {}
-  local p = setmetatable({ clock = clock, notes = {}, vars = {}, caps = {}, modes = {}, presets = opts.presets or "" }, Proxy)
+  local p =
+    setmetatable({ clock = clock, notes = {}, vars = {}, caps = {}, modes = {}, presets = opts.presets or "" }, Proxy)
   for id, value in pairs(opts.variables or {}) do
     p.vars[tostring(id)] = value
   end
