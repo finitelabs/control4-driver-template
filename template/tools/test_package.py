@@ -187,6 +187,23 @@ class CheckLicenseTest(InTempDir):
         code, err = self._check("oss")
         self.assertEqual(code, 1)
         self.assertIn("<copyright> does not name the GNU AGPL-3.0", err)
+        self.assertIn(
+            'put "Licensed under the GNU AGPL-3.0." in place of "All rights reserved."',
+            err,
+        )
+
+    def test_an_oss_package_that_words_the_agpl_its_own_way_passes(self):
+        for notice in (
+            "Licensed under the GNU AGPL v3.",
+            "Licensed under the AGPLv3.",
+            "Licensed under the GNU Affero General Public License, version 3.",
+        ):
+            with self.subTest(notice=notice):
+                self._package(
+                    "oss",
+                    {"driver.xml": copyright_xml(notice), "LICENSE": AGPL_LICENSE},
+                )
+                self.assertEqual(self._check("oss"), (0, ""))
 
     def test_an_oss_package_with_no_copyright_fails(self):
         self._package("oss", {"driver.xml": PLAIN_XML, "LICENSE": AGPL_LICENSE})
@@ -224,6 +241,30 @@ class CheckLicenseTest(InTempDir):
         code, err = self._check("drivercentral")
         self.assertEqual(code, 1)
         self.assertIn("www/documentation/index.html names the AGPL", err)
+        self.assertIn("keep any other mention of the AGPL inside #ifdef OSS", err)
+
+    def test_a_driverCentral_package_whose_docs_word_the_agpl_another_way_fails(self):
+        self._package(
+            "drivercentral",
+            {
+                "driver.xml": RESERVED_XML,
+                "www/documentation/index.md": "Under the AGPLv3.\n",
+            },
+        )
+        code, err = self._check("drivercentral")
+        self.assertEqual(code, 1)
+        self.assertIn("www/documentation/index.md names the AGPL", err)
+
+    def test_a_driverCentral_package_with_agpl_in_binary_files_passes(self):
+        self._package(
+            "drivercentral",
+            {
+                "driver.xml": RESERVED_XML,
+                "driver.lua.encrypted": b"\xff\xfeAGPL\x80",
+                "www/icons/device_sm.png": b"\x89PNG\r\n\x1a\nagpl\xff",
+            },
+        )
+        self.assertEqual(self._check("drivercentral"), (0, ""))
 
     def test_a_build_with_no_package_fails(self):
         (Path("dist") / "oss" / "c4z").mkdir(parents=True)

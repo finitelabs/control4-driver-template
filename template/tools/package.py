@@ -27,8 +27,9 @@ Subcommands:
   package.py check-license <build>
       Exit 1 unless every .c4z in dist/<build>/c4z carries the license its
       edition is under. An oss package holds the GNU AGPL-3.0 as LICENSE at its
-      root, and its driver.xml <copyright> names the GNU AGPL-3.0. Any other
-      build's package holds no LICENSE and no file that names the AGPL.
+      root, and its driver.xml <copyright> names the AGPL. Any other build's
+      package holds no LICENSE and no text file that names the AGPL. A failure
+      says which words to change.
 
   package.py tag-version <tag>
       Print DRIVER_VERSION=YYYYMMDD from a vYYYYMMDD or vYYYYMMDD-suffix tag,
@@ -148,8 +149,19 @@ def check_encrypted(build: str, folder: str = "") -> int:
 
 AGPL_NAME = "GNU AGPL-3.0"
 AGPL_LICENSE = (b"GNU AFFERO GENERAL PUBLIC LICENSE", b"Version 3, 19 November 2007")
-# Lowercase: what only a package under the AGPL holds, in its LICENSE and copyright notices.
-AGPL_MARKS = (b"gnu affero general public license", b"gnu agpl")
+# However a notice words it: GNU AGPL-3.0, AGPL v3, AGPLv3, GNU Affero General Public License.
+NAMES_AGPL = re.compile(r"\bAGPL|Affero General Public License", re.IGNORECASE)
+OSS_FIX = (
+    "The oss build is under the GNU AGPL-3.0, as the repo's LICENSE is. In each"
+    " drivers/*/driver.xml <copyright>, and in the copyright comment that starts each"
+    ' driver\'s www/documentation/index.md, put "Licensed under the GNU AGPL-3.0." in'
+    ' place of "All rights reserved." (CONTRIBUTING.md, Distributions).'
+)
+RESERVED_FIX = (
+    'A DriverCentral build turns "Licensed under the GNU AGPL-3.0." after "Copyright"'
+    ' into "All rights reserved.". Word each copyright notice that way, and keep any'
+    " other mention of the AGPL inside #ifdef OSS (CONTRIBUTING.md, Distributions)."
+)
 
 
 def c4z_copyright(xml: bytes) -> str:
@@ -168,7 +180,7 @@ def agpl_problems(c4z: Path, zf: zipfile.ZipFile) -> list[str]:
         problems.append(f"{c4z}'s LICENSE is not the {AGPL_NAME}")
     xml = zf.read("driver.xml") if "driver.xml" in names else b""
     notice = c4z_copyright(xml)
-    if AGPL_NAME not in notice:
+    if not NAMES_AGPL.search(notice):
         problems.append(
             f"{c4z}'s driver.xml <copyright> does not name the {AGPL_NAME}: {notice!r}"
         )
@@ -176,11 +188,17 @@ def agpl_problems(c4z: Path, zf: zipfile.ZipFile) -> list[str]:
 
 
 def reserved_problems(c4z: Path, zf: zipfile.ZipFile) -> list[str]:
+    """A LICENSE, or a text file that names the AGPL. Images and encrypted Lua aren't text."""
     problems = []
     for name in zf.namelist():
         if name == "LICENSE":
             problems.append(f"{c4z} holds a LICENSE")
-        elif any(mark in zf.read(name).lower() for mark in AGPL_MARKS):
+            continue
+        try:
+            text = zf.read(name).decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if NAMES_AGPL.search(text):
             problems.append(f"{c4z}'s {name} names the AGPL")
     return problems
 
@@ -201,11 +219,7 @@ def check_license(build: str) -> int:
     for problem in problems:
         print(f"Error: {problem}", file=sys.stderr)
     if problems:
-        print(
-            'The repo\'s copyright notices end "Licensed under the GNU AGPL-3.0.",'
-            " which only the oss build keeps (CONTRIBUTING.md, Distributions).",
-            file=sys.stderr,
-        )
+        print(OSS_FIX if build == "oss" else RESERVED_FIX, file=sys.stderr)
         return 1
     if build == "oss":
         print(

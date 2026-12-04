@@ -84,7 +84,7 @@ render-checks: $(RENDER_LEG) ## Run CI's render leg for NAME
 # ─── Build leg ────────────────────────────────────────────────────────────────
 # CI's build leg is `make build-checks`: the example driver, built in the render.
 
-.PHONY: build-driverless render-example build-doc-alerts build-idempotent build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-narrowed build-checks
+.PHONY: build-driverless render-example build-doc-alerts build-idempotent build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-narrowed build-old-notice build-checks
 build-driverless: ## Check the render, before it has a driver, builds and verifies nothing
 	$(PYTHON) tests/build_checks.py driverless "$(RENDER)"
 
@@ -115,6 +115,10 @@ build-embedded: ## Check a host in embedded_drivers ships each driver it names i
 build-narrowed: ## Check make build passes with DISTRIBUTIONS := oss and stops when oss is left out
 	$(PYTHON) tests/build_checks.py narrowed "$(RENDER)"
 
+build-old-notice: ## Check a driver whose copyright still reserves all rights stops make package, saying what to change
+	$(PYTHON) tests/build_checks.py old-notice "$(RENDER)"
+
 BUILD_LEG := render build-driverless render-example in-render-init build-doc-alerts in-render-check in-render-test \
-  build-idempotent build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-narrowed
+  build-idempotent build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-narrowed \
+  build-old-notice
 build-checks: $(BUILD_LEG) ## Run CI's build leg for NAME

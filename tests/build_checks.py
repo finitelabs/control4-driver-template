@@ -12,6 +12,7 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py ui-page DIR           a page that embeds lib/ui ships it inline, in every distribution
     tests/build_checks.py embedded DIR          a host in embedded_drivers ships each driver it names in its package
     tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS := oss and stops when oss is left out
+    tests/build_checks.py old-notice DIR        a driver still reserving all rights stops make package, saying what to change
 
 encrypted, cloud-monitoring and ui-page each wire a probe into the example driver, run `make build-nodocs` with fake
 secrets, and put the files they edit back afterwards. Neither depends on how those files are formatted.
@@ -371,6 +372,37 @@ def narrowed(render):
     )
 
 
+AGPL_NOTICE = "Licensed under the GNU AGPL-3.0."
+OLD_NOTICE = "All rights reserved."
+NOTICE_FIX = f'put "{AGPL_NOTICE}" in place of "{OLD_NOTICE}"'
+
+
+def old_notice(render):
+    """A repo made from an older template, its copyright notices still ending "All rights reserved.", takes the update.
+    Its oss build must stop at make package, naming the package and saying which words to change.
+    """
+    notices = [EXAMPLE / "driver.xml", EXAMPLE / "www" / "documentation" / "index.md"]
+    problems = []
+    with restored(render, *notices):
+        for path in notices:
+            text = (render / path).read_text(encoding="utf-8")
+            if AGPL_NOTICE not in text:
+                sys.exit(f"::error::the probe needs {AGPL_NOTICE!r} in {path}")
+            (render / path).write_text(text.replace(AGPL_NOTICE, OLD_NOTICE), encoding="utf-8")
+        for build in DISTRIBUTIONS:
+            shutil.rmtree(render / "dist" / build, ignore_errors=True)
+        result = subprocess.run(["make", "build-nodocs"], cwd=render, capture_output=True, text=True)
+        output = result.stdout + result.stderr
+        if result.returncode == 0:
+            problems.append(f"make build-nodocs passes with {OLD_NOTICE!r} in {notices[0]}")
+        else:
+            if "example.c4z's driver.xml <copyright> does not name the GNU AGPL-3.0" not in output:
+                problems.append("make build-nodocs fails without naming the package whose <copyright> is wrong")
+            if NOTICE_FIX not in output:
+                problems.append(f"make build-nodocs fails without saying to {NOTICE_FIX}")
+    return report(problems, f"A driver still saying {OLD_NOTICE!r} stops make package, which says what to change")
+
+
 def encrypted(render):
     problems = []
     with restored(render, Path(".env.default"), EXAMPLE / "driver.lua"):
@@ -522,6 +554,7 @@ CHECKS = {
     "ui-page": ui_page,
     "embedded": embedded,
     "narrowed": narrowed,
+    "old-notice": old_notice,
 }
 
 
