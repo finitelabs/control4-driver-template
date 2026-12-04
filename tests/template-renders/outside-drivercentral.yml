@@ -1,0 +1,5 @@
+# An outside org's repo that sells on DriverCentral: both distributions and Cloud Monitoring, and no Finite Labs name or
+# logo anywhere, its listing pages and Sketch file included.
+github_org: example-org
+distributions: [drivercentral, oss]
+cloud_diagnostics: true

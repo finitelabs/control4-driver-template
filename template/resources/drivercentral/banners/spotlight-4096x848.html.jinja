@@ -1,3 +1,4 @@
+{% if finitelabs -%}
 <!doctype html>
 <html><head><meta charset="utf-8">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -36,3 +37,26 @@
 <div class="note">Brand Name and Control4 are trademarks of their owners, which are not affiliated with, and do not endorse, this product.</div>
 <script src="../assets/scene.js"></script>
 </body></html>
+{% else -%}
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  :root { --accent: {{ primary_color }}; }
+  html, body { margin: 0; padding: 0; }
+  body { width: 2048px; height: 424px; overflow: hidden; position: relative; background: #fff; color: #111;
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; border-left: 16px solid var(--accent); box-sizing: border-box; }
+  .logo { position: absolute; left: 88px; top: 44px; height: 40px; }
+  h1 { position: absolute; left: 88px; top: 118px; margin: 0; font-size: 64px; line-height: 1; font-weight: 700; white-space: nowrap; }
+  .sub { position: absolute; left: 88px; top: 214px; color: #444; font-size: 34px; white-space: nowrap; }
+  .mark { position: absolute; right: 120px; top: 92px; width: 240px; height: 240px; object-fit: contain; }
+  .note { position: absolute; left: 88px; bottom: 16px; color: #888; font-size: 15px; white-space: nowrap; }
+</style></head>
+<body>
+<img class="logo" src="../assets/vendor-logo.png" alt="" onerror="this.remove()">
+<h1>Driver Name for Control4</h1>
+<div class="sub">What it controls, in one line.</div>
+<img class="mark" src="../assets/brand-mark.png" alt="" onerror="this.remove()">
+<div class="note">Brand Name and Control4 are trademarks of their owners, which are not affiliated with, and do not endorse, this product.</div>
+<script>document.fonts.ready.then(() => { document.body.dataset.ready = '1'; });</script>
+</body></html>
+{% endif %}

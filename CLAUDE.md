@@ -123,8 +123,20 @@ render has no DriverCentral
 secrets in `.env.default` or build.yml, no drivercentral upload, no
 `resources/drivercentral/` or `resources/documentation/images/` (the Finite Labs
 logo), no `support-code` or `dc-release` targets, and a CONTRIBUTING.md that
-names neither DriverCentral's workflow nor Finite Labs; `check_oss_only` holds
-it to that. The DriverCentral libraries (`lib.drivercentral`,
+names no DriverCentral workflow; `check_distributions` holds it to that.
+Branding is separate from distributions: copier.yml derives a hidden
+`finitelabs` bool (`github_org == 'finitelabs'`), and only a finitelabs repo
+gets the Finite Labs logo (in `resources/documentation/images/` and the listing's
+`assets/`), the house design of the DriverCentral listing (each page under
+`resources/drivercentral/`, `scene.js` and the listing README's playbook), and
+CONTRIBUTING.md's Finite Labs wording and links. Each listing page is
+`{% if finitelabs %}` the house page `{% else %}` a plain boilerplate page:
+white, an accent bar in `primary_color`, system fonts, the repo's own
+`assets/vendor-logo.png` and the brand's `brand-mark.png`, each left out when
+missing, and the same `render.sh` sizes and `data-ready` contract. `resources/Driver Icons.sketch`
+is the same neutral file for every repo. `check_branding` fails any render
+outside finitelabs that names Finite Labs in a file, inside its Sketch file or in
+a file name; the `oss-only` and `outside-drivercentral` renders run it. The DriverCentral libraries (`lib.drivercentral`,
 `lib.support-code`, the cloud client) still render, since shared code and tests
 load them, and an `oss` build compiles them out. `dc_pid` and
 `cloud_diagnostics` are asked only with the `drivercentral` distribution. A repo can still narrow

@@ -66,11 +66,11 @@ packager's crypto/XML libs), and re-installs whenever that list changes.
 - **run_test.sh**: test runner script with LuaJIT
 
 ### Driver Icons and Shared Doc Images (`resources/`)
-- **Driver Icons.sketch**: Control4's OS 3 device and service icon template, plus the Finite Labs
-  frames: the documentation header, the DriverCentral card and the light and dark website cards.
+- **Driver Icons.sketch**: Control4's OS 3 device and service icon template, plus the
+  documentation header, the DriverCentral card and the light and dark website cards.
   Copied once when a project is created; `copier update` never touches it after that.
-- **documentation/images/**: images every driver's docs share: `finite-labs-logo.png` and
-  `check-drivers.png` (the DriverCentral Cloud driver's Check Drivers action). `preprocess.py` copies
+- **documentation/images/**: images every driver's docs share: `finite-labs-logo.png` (finitelabs
+  repos only) and `check-drivers.png` (the DriverCentral Cloud driver's Check Drivers action). `preprocess.py` copies
   one into a built driver doc's `images/` when the doc links it and has no copy of its own.
 - **drivercentral/**: the DriverCentral marketing set: the spotlight banner, the launch-post image, the description's facts strip and
   the listing photo frame, as HTML pages that `render.sh` renders to PNG with Chrome. Copied once,
