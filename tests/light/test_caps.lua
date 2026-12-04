@@ -173,6 +173,11 @@ do
     { { kind = "walk", retimes = true }, "fade.retimes", "retimes", nil },
     { { kind = "own", own = ZERO, retimes = false }, "fade.retimes", "retimes", nil },
     { { kind = "device", retimes = "yes" }, "fade.retimes must be true or false", "retimes", false },
+    { { kind = "device", minMs = 0 }, "fade.minMs must be", "minMs", nil },
+    { { kind = "device", minMs = 1.5 }, "fade.minMs must be", "minMs", nil },
+    { { kind = "device", maxMs = 1000, minMs = 2000 }, "fade.minMs must be", "minMs", nil },
+    { { kind = "walk", minMs = 500 }, "fade.minMs", "minMs", nil },
+    { { kind = "own", own = ZERO, minMs = 500 }, "fade.minMs", "minMs", nil },
   }) do
     local d, errors = Caps.device({ dims = true, fade = case[1] }, FULL)
     local label = case[2] .. " on " .. tostring(case[1].kind)
@@ -184,6 +189,8 @@ do
   local noDims, errors = Caps.device({ fade = { kind = "device", preOn = true } }, FULL)
   T.eq("preOn needs dims", noDims.fade.preOn, false)
   T.check("and says so", hasError(errors, "fade.preOn needs dims"), errors)
+  local min, minErrors = Caps.device({ dims = true, fade = { kind = "device", minMs = 500 } }, FULL)
+  T.eq("a device fade keeps its minMs", { min.fade.minMs, #minErrors }, { 500, 0 })
   local smooth =
     Caps.device({ dims = true, fade = { curve = "smootherstep", preOn = true, retimes = true, maxMs = 999999 } }, FULL)
   T.eq("a device fade keeps its own fields", smooth.fade, {

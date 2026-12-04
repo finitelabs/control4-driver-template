@@ -296,6 +296,30 @@ case(function()
   w.restore()
 end)
 
+T.section("a device fade with minMs: every command asks at least minMs, 0 included")
+case(function()
+  local base = K.copy(K.ES)
+  base.fade.preOn = false
+  base.fade.minMs = 500
+  local w = K.world(base, {}, 20)
+  local before = #w.m.sent
+  K.target(w, 80, 0)
+  T.eq("a 0-time change asks minMs", (w.m.sent[before + 1] or {}).transitionMs, 500)
+  w.run(3000)
+  T.eq("and the device ends there", K.devicePercent(w), 80)
+  before = #w.m.sent
+  K.target(w, 30, 2000)
+  T.eq("a longer one asks its own time", (w.m.sent[before + 1] or {}).transitionMs, 2000)
+  w.run(1000)
+  before = #w.m.sent
+  w.proxy:send("SET_BRIGHTNESS_STOP")
+  for i = before + 1, #w.m.sent do
+    T.check("a stop asks at least minMs", w.m.sent[i].transitionMs >= 500, w.m.sent[i].transitionMs)
+  end
+  w.run(3000)
+  w.restore()
+end)
+
 T.section("C4:GetTime moving on while a command is sent: a fade is told from where it starts, over its whole rate")
 case(function()
   local base = K.copy(K.ES)
