@@ -86,6 +86,7 @@ test/test_expression_limits.lua
 test/test_expressions.lua
 test/test_github_updater_alias.lua
 test/test_github_updater_one_at_a_time.lua
+test/test_github_updater_release_order.lua
 test/test_github_updater_self_last.lua
 test/test_github_updater_write.lua
 test/test_http_limits.lua

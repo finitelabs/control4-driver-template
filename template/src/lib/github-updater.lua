@@ -44,18 +44,25 @@ function GitHubUpdater:getLatestRelease(repo, includePrereleases)
     return reject("repo name is required")
   end
   return http:get("https://api.github.com/repos/" .. repo .. "/releases", DEFAULT_HEADERS):next(function(response)
+    -- The API lists releases by creation date, so a stable cut after a later-versioned beta comes first.
+    local latest
     for _, release in pairs(response.body or {}) do
       local releaseVersion, err = version(release.tag_name)
       if IsEmpty(err) then
         if not release.draft and (toboolean(includePrereleases) or not release.prerelease) then
-          release.version = releaseVersion
-          return release
+          if latest == nil or releaseVersion > latest.version then
+            release.version = releaseVersion
+            latest = release
+          end
         end
       else
         log:warn("repo %s release '%s' has an invalid tag version '%s'", repo, release.name, release.tag_name)
       end
     end
-    return reject(string.format("repo %s does not have any valid releases", repo))
+    if latest == nil then
+      return reject(string.format("repo %s does not have any valid releases", repo))
+    end
+    return latest
   end, function(response)
     return reject(response.error)
   end)
@@ -65,7 +72,7 @@ end
 --- @param repo string The GitHub repository, in the format "owner/repo".
 --- @param driverFilenames string[] List of driver filenames to check.
 --- @param includePrereleases? boolean If true, includes pre-releases (optional).
---- @param forceUpdate? boolean If true, all assets will be treated as outdated regardless of version (optional).
+--- @param forceUpdate? boolean If true, assets at the installed version are treated as outdated too; an older release is never installed (optional).
 --- @return Deferred<table[], string> outdatedAssets Deferred resolving to a list of assets to be updated, or rejected with an error message.
 function GitHubUpdater:getOutdatedDriverAssets(repo, driverFilenames, includePrereleases, forceUpdate)
   log:trace(
@@ -90,7 +97,8 @@ function GitHubUpdater:getOutdatedDriverAssets(repo, driverFilenames, includePre
   end
 
   return self:getLatestRelease(repo, includePrereleases):next(function(latestRelease)
-    if not forceUpdate and latestRelease.version <= minDriverVersion then
+    -- A forced update reinstalls the same version but never downgrades.
+    if latestRelease.version < minDriverVersion or (not forceUpdate and latestRelease.version == minDriverVersion) then
       return {}
     end
     --- @type table[]
@@ -120,7 +128,7 @@ end
 --- @param repo string The GitHub repository, in the format "owner/repo".
 --- @param driverFilenames string[] List of driver filenames to update.
 --- @param includePrereleases? boolean If true, includes pre-releases (optional).
---- @param forceUpdate? boolean Optional. If true, downloads all drivers regardless of version (optional).
+--- @param forceUpdate? boolean If true, downloads drivers at the installed version too; an older release is never installed (optional).
 --- @return Deferred<DriverPackage[], string|table<number, string>> packages Deferred resolving to each downloaded driver, or rejected with an error message or a table of them indexed by number.
 function GitHubUpdater:downloadOutdatedDrivers(repo, driverFilenames, includePrereleases, forceUpdate)
   log:trace(
