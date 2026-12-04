@@ -4,15 +4,25 @@
 
 This project uses [Copier](https://copier.readthedocs.io/) to manage shared
 infrastructure across multiple Control4 driver repositories. Shared code lives
-in a [template repo](https://github.com/{{ github_org }}/control4-driver-template) and
+{%- if drivercentral %}
+in a [template repo](https://github.com/finitelabs/control4-driver-template) and
 is synced into each driver project.
+{%- else %}
+in a template repo, the one `_src_path` in `.copier-answers.yml` names, and is
+synced into each driver project.
+{%- endif %}
 
 ### What's Managed by the Template
 
 These files are owned by the template and **should not be edited directly** in
+{%- if drivercentral %}
 this repo. Change them in the
-[template repo](https://github.com/{{ github_org }}/control4-driver-template) instead,
+[template repo](https://github.com/finitelabs/control4-driver-template) instead,
 then pull the change in with `copier update`.
+{%- else %}
+this repo. Change them in the template repo instead, then pull the change in
+with `copier update`.
+{%- endif %}
 
 **Build tooling:**
 
@@ -50,8 +60,13 @@ then pull the change in with `copier update`.
   memory use and errors (see [Cloud Monitoring](#cloud-monitoring))
 {%- endif %}
 - `driver-filenames.lua`: every `.c4z` the repo builds, written in by the build
+{%- if drivercentral %}
 - `drivercentral.lua`: the DriverCentral product, its cloud client and the
   license gate (see [The License Gate](#the-license-gate))
+{%- else %}
+- `drivercentral.lua`: the DriverCentral edition's license gate, which this
+  repo's OSS-only build leaves out
+{%- endif %}
 - `events.lua`: event firing and management
 - `http.lua`: HTTP client wrapper
 - `logging.lua`: structured logging with configurable levels, the Log Level
@@ -61,11 +76,19 @@ then pull the change in with `copier update`.
 - `persist.lua`: persistent storage abstraction
 - `redact.lua`: masks credentials in log lines below Ultra and in diagnostics
   reports
+{%- if drivercentral %}
 - `support-code.lua`: the Support Code that opens a DriverCentral build's Lua
   window (see [The Support Code](#the-support-code))
 - `update-settings.lua`: keeps Automatic Updates and Update Channel the same on
   every item of the drivers the repo builds, in DriverCentral and OSS builds. A
   driver's Reset Driver leaves both as they are
+{%- else %}
+- `support-code.lua`: the DriverCentral edition's Support Code, which this
+  repo's OSS-only build leaves out
+- `update-settings.lua`: keeps Automatic Updates and Update Channel the same on
+  every item of the drivers the repo builds. A driver's Reset Driver leaves both
+  as they are
+{%- endif %}
 - `utils.lua`: general utilities (XML, device queries, table helpers, type
   coercion)
 - `values.lua`: value parsing, coercion, and formatting
@@ -94,7 +117,12 @@ then pull the change in with `copier update`.
 - `deferred.lua`: promises/deferred implementation
 - `drivers-common-public/`: Control4's official shared libraries
 - `xml/`: XML parser (xml2lua)
+{%- if drivercentral %}
 - `cloud-client-byte.lua`: DriverCentral cloud licensing
+{%- else %}
+- `cloud-client-byte.lua`: DriverCentral cloud licensing, which this repo's
+  OSS-only build leaves out
+{%- endif %}
 - `version.lua`: semver comparison (used by github-updater)
 {%- if 'bitn' in vendor_modules.split() %}
 - `bitn.lua`: bit manipulation library
@@ -125,9 +153,15 @@ then pull the change in with `copier update`.
 - `docs.py`: documentation generation (Markdown -> HTML -> PDF, plus README) and
   the Markdown formatting `make fmt` runs
 - `globals.py`: the `make check` step that fails when a build reads a global an
+{%- if drivercentral %}
   `#ifdef`/`#ifndef` branch took away, such as a `local function` inside
   `--#ifndef DRIVERCENTRAL` that shared code calls. The tests load the source
   with every branch in, so they can't see it.
+{%- else %}
+  `#ifdef`/`#ifndef` branch took away, such as a `local function` inside an
+  `#ifdef` that shared code calls. The tests load the source with every branch
+  in, so they can't see it.
+{%- endif %}
 - `package.py`: packaging helpers (driver.xml stamping, zip bundling)
 - `deps.py`: build preflight, checks the `.venv` against `requirements.txt`
 - `gen-squishy.lua`: auto-generates squishy files from driver.c4zproj
@@ -161,11 +195,13 @@ then pull the change in with `copier update`.
 - `drivers/*/www/`: documentation and icons
 - `CHANGELOG.md`, seeded by the template on first render and left alone after
   that
+{%- if drivercentral %}
 - `resources/drivercentral/`: the DriverCentral listing, seeded once. Besides
   the banners and photos it holds `description.md`, the listing's description.
   It starts from the docs' Overview and Features, written to sell the driver
   rather than document it. Its first image is the facts strip, uploaded through
   DriverCentral's description editor, which gives the URL for its `src`
+{%- endif %}
 - Any additional `src/` modules specific to this driver
 - Any additional `vendor/` libraries specific to this driver
 - `test/` suites written for this driver, and the local support files they
@@ -180,6 +216,7 @@ Driver docs can use GitHub's alerts: a quote whose first line is `[!NOTE]`,
 and the PDF all show them as GitHub does. The marker goes alone on its line, and
 the quote must not sit inside a list or another quote; otherwise it stays a
 plain quote that shows the marker.
+{%- if drivercentral %}
 
 Images that every driver's docs share, the Finite Labs logo
 (`finite-labs-logo.png`) and `check-drivers.png` (the DriverCentral Cloud
@@ -187,6 +224,7 @@ driver's Check Drivers action), ship with the template in
 `resources/documentation/images/`. A doc that links `./images/<name>` and has no
 copy of its own gets the template's at build time, so a driver's `images/` holds
 only its own.
+{%- endif %}
 
 ## Updating Shared Code
 
@@ -292,8 +330,10 @@ make build         # Full build, from clean through zip (see Build Pipeline)
 make build-nodocs  # Build without generating docs
 make verify        # After a build, check what CI checks after one
 make test          # Run the Lua test suite (test/test_*.lua) and tools/test_*.py
+{%- if drivercentral %}
 make support-code  # Print today's Support Code (see The Support Code)
 make dc-release    # Download the newest release's DriverCentral upload (TAG=v... for another)
+{%- endif %}
 make fmt           # Format all code (Lua, Python, Markdown)
 make check         # Assert formatting, docs list spacing, per-build globals, build secrets and conditional sort_order, as CI does
 make clean         # Remove build artifacts and dist/ (including driverpackager)
@@ -318,8 +358,12 @@ on a clean tree until something has populated `build/`.
    keeps its own spacing; `make check` fails on a built list spaced unevenly
 1. **Generate squishy**: create squish manifests from .c4zproj files
 1. **Update driver.xml**: stamp version date and modified timestamp
+{%- if drivercentral %}
 1. **Generate docs**: Markdown -> HTML -> PDF, plus README and DriverCentral's
    Revisions
+{%- else %}
+1. **Generate docs**: Markdown -> HTML -> PDF, plus README
+{%- endif %}
 1. **Package**: run driverpackager to create .c4z files
 1. **Zip**: bundle the c4z and docs folders per distribution
 
@@ -335,6 +379,7 @@ Each distribution's outputs are grouped by type under `dist/<distribution>/`:
 per-driver Lua). `<repo>.zip` sits alongside them and contains `c4z/` and
 `docs/` only: `source/` is the driver's unencrypted Lua, which an encrypted
 driver must not ship.
+{%- if drivercentral %}
 
 `dist/drivercentral/listing/` holds what a DriverCentral upload needs beyond the
 zip and the PDFs. `description.html` is the listing's description, made from
@@ -352,6 +397,7 @@ While `description.md` still has `FACTS-STRIP-URL` for the facts strip,
 `description.html` leaves the strip out and the build prints a warning. Upload
 `banners/facts-strip-1200x68.png` through DriverCentral's description editor and
 put the URL it gives in its place.
+{%- endif %}
 
 Step 1 rewrites tracked files in place. Formatting covers `tools/*.py`, all Lua
 under `drivers/`, `src/`, `test/`, `tools/` and `vendor/`, and every Markdown
@@ -367,6 +413,7 @@ when one is given (`verify-version`; CI gives the tag's date on a tag build),
 and the tree is clean (`verify-clean`).
 
 ### Distributions
+{%- if drivercentral %}
 
 A repo builds two distributions by default, each its own set of `.c4z` files
 with code paths selected by `#ifdef` directives: `drivercentral`, which defines
@@ -389,6 +436,17 @@ driver's `<script>`, and `make package` deletes its plain-text
 ships or uploads readable. Only `driver.lua` is encrypted, so any other file a
 driver loads from its `.c4z` stays readable. An `oss` build is encrypted only
 when it substitutes a build secret.
+{%- else %}
+
+The repo builds one distribution, `oss`, the open-source edition the Build
+workflow builds and `release.yml` releases on GitHub. Its code paths are
+selected by `#ifdef` directives on `OSS`, which it defines. An `oss` build is
+packaged encrypted only when it substitutes a build secret.
+
+To add a DriverCentral edition beside it, an encrypted, licensed build sold on
+DriverCentral, answer `drivercentral` yes
+(`uvx copier update --trust --data drivercentral=true`).
+{%- endif %}
 {%- if embedded_drivers.split() %}
 
 ### Embedded Drivers
@@ -479,9 +537,14 @@ runs `fn` with `print` collected and returns `ok, err, output`, and
 - `F.captureTcpClient()` swaps in a `C4:CreateTCPClient` that records every
   write and completes the connect synchronously. Read `.writes`, then
   `.restore()`.
+{%- if drivercentral %}
 - `F.dofileBuild(path, build)` runs a Lua file as the `"drivercentral"` or
   `"oss"` build compiles it, with its `#ifdef` blocks applied. A driver loaded
   raw runs every arm.
+{%- else %}
+- `F.dofileBuild(path, build)` runs a Lua file as the `"oss"` build compiles it,
+  with its `#ifdef` blocks applied. A driver loaded raw runs every arm.
+{%- endif %}
 - `F.virtualClock(opts)` runs `C4:SetTimer` and `C4:GetTime` on a virtual clock,
   so a test plays minutes of timers at once and in a fixed order. Drive it with
   `run(ms)` and `at(ms, fn)`, read `now()` and `errors` (what a timer or promise
@@ -509,8 +572,12 @@ suite that needs a write read back at once calls `ShimPersistLater(false)`.
 
 `ShimFireTimers()` fires every pending timer at once, whatever its delay. Given
 `SetTimer` names, as in `ShimFireTimers("UpdateCheck")`, it fires only those, so
+{%- if drivercentral %}
 an hour-long timer such as the Support Code's stays armed and the checks after
 it still see trace output.
+{%- else %}
+any other timer stays armed and the checks after it still see trace output.
+{%- endif %}
 
 `C4:url()` starts a transfer that never answers, as to a host that is not there,
 and the driver's model and version read as `Example Driver` and `1`, so a
@@ -665,6 +732,7 @@ The `tools/preprocess.py` script supports C-style conditional compilation. It
 walks every file in the build tree and matches four comment styles: Lua (`--#`),
 XML and Markdown (`<!-- # -->`), C and JavaScript (`// #`), and bare `#`
 directives with no comment prefix.
+{%- if drivercentral %}
 
 ```lua
 --#ifdef DRIVERCENTRAL
@@ -681,6 +749,20 @@ DRIVER_GITHUB_REPO = "{{ github_org }}/{{ project_name }}"
 <Driver type="c4z" name="driver" squishLua="true">
 <!-- #endif -->
 ```
+{%- else %}
+
+```lua
+--#ifdef OSS
+DRIVER_GITHUB_REPO = "{{ github_org }}/{{ project_name }}"
+--#endif
+```
+
+```xml
+<!-- #ifdef OSS -->
+<description>Updates from GitHub Releases.</description>
+<!-- #endif -->
+```
+{%- endif %}
 
 It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
 the generated documentation, and `<!-- #embed <path> -->`, which splices the
@@ -739,24 +821,29 @@ security add-generic-password -s control4-driver-build -a NAME -w
 In CI, the Build workflow passes `make build` each build secret by name from the
 repository's GitHub Actions secrets (add each name under Settings > Secrets and
 variables > Actions), so `make build` and the tools it runs never see any other
-secret. The template passes its own: `SUPPORT_CODE_SECRET`, `SUPPORT_PHONE` and
+secret.
+{%- if drivercentral %} The template passes its own: `SUPPORT_CODE_SECRET`, `SUPPORT_PHONE` and
 `SUPPORT_EMAIL` with a DriverCentral build, and the four `INFLUXDB_*` with Cloud
 Monitoring. A driver's own go in the copier answer `extra_build_secrets`
+{%- else %} They are the names in the copier answer `extra_build_secrets`
+{%- endif %}
 (`uvx copier update --trust --data extra_build_secrets="NAME OTHER"`), and
 `make check` fails when `.env.default` and the workflow disagree. Each value is
 a single line.
 
 A name with no value builds as an empty string with a warning, so a pull request
 from a fork, which gets no secrets, still builds. A tag build sets
-`REQUIRE_SECRETS`, and a missing value fails it, so a release never ships
-without them. The build log says only whether each name was set.
+`REQUIRE_SECRETS`, and a missing value fails it when the distribution it builds
+holds that name's placeholder, so a release never ships without the secrets its
+code reads. The build log says only whether each name was set.
 
 When a build substitutes any placeholder, every driver in it is packaged
 encrypted (`encryption="2"` on its `<script>`, set in the build copy of
 `driver.xml`), and `make package` deletes the plain-text squished Lua in
 `dist/<build>/source`, so neither the `.c4z` nor a CI artifact carries the value
 in the clear. Only `build/` keeps it, and that is gitignored and never uploaded.
-Keep placeholders out of documentation, since a PDF is not encrypted. The two
+Keep placeholders out of documentation, since a PDF is not encrypted.
+{%- if drivercentral %} The two
 exceptions are the support contacts a DriverCentral build's docs give, which are
 meant to be read: the secret only keeps them out of the repository. Write the
 phone number as `[%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__)` and the email
@@ -771,6 +858,8 @@ A DriverCentral build is packaged encrypted with or without a secret.
 `make package` then opens every package of an encrypted build and fails unless
 each holds `driver.lua.encrypted`, no `driver.lua`, and a `driver.xml` that asks
 for encryption.
+{%- endif %}
+{%- if drivercentral %}
 
 ### The License Gate
 
@@ -882,14 +971,22 @@ While the window is open, Log Level also offers Trace and Ultra (see
 itself, once the driver calls `lib.ui.tab-properties`' `serve()`. A driver that
 shows more elsewhere while the window is open passes
 `supportCode:onChange(function(open) ... end)`.
+{%- endif %}
 
 ### Log Level
+{%- if drivercentral %}
 
 Every driver has the same Log Level property. An OSS build offers `0 - Fatal` to
 `6 - Ultra`; a DriverCentral build stops at `4 - Debug`, and offers `5 - Trace`
 and `6 - Ultra` only while the Support Code has the Lua window open, since they
 show nothing the open window doesn't. The property is a `DYNAMIC_LIST` with no
 items, the same in both builds, and the logger fills its list:
+{%- else %}
+
+Every driver has the same Log Level property, offering `0 - Fatal` to
+`6 - Ultra`. The property is a `DYNAMIC_LIST` with no items, and the logger
+fills its list:
+{%- endif %}
 
 ```xml
 <property>
@@ -909,23 +1006,37 @@ function OPC.Log_Level(propertyValue)
   log:setLogLevel(propertyValue)
 end
 ```
+{%- if drivercentral %}
 
 `log:setLogLevel` never goes above what the build allows, puts the property back
 to `4 - Debug` when it shows more, and sends the property its list. At Ultra
 with Print on it also turns on drivers-common-public's own dumps (`DEBUGPRINT`,
+{%- else %}
+
+`log:setLogLevel` sets the level and sends the property its list. At Ultra with
+Print on it also turns on drivers-common-public's own dumps (`DEBUGPRINT`,
+{%- endif %}
 `DEBUG_TIMER`, `DEBUG_RFN`, `DEBUG_URL`, `DEBUG_WEBSOCKET`), which print whole
 HTTP requests and websocket frames, logins included, and turns them off
-otherwise. Nothing else sets them. The Support Code calls
+otherwise. Nothing else sets them.
+{%- if drivercentral %} The Support Code calls
 `log:allowTraceAndUltra(allowed)` as the window opens and closes, which widens
-and narrows the list. A page that sets Log Level offers
+and narrows the list.
+{%- endif %} A page that sets Log Level offers
 `log:getLogLevelNames()`.
 
 Below Ultra, a log line of ours masks credentials through `redact.forLog`, as
 `lib.http`'s request line does. At Ultra it prints them as they are, as the
+{%- if drivercentral %}
 dumps do. Anything that leaves the controller, a Cloud Monitoring report among
 them, masks through `redact.value` at every level. The Support Code and what
 `SendSecretToDevice` and `SendSecretToProxy` send stay out of the log at every
 level.
+{%- else %}
+dumps do. Anything that leaves the controller masks through `redact.value` at
+every level. What `SendSecretToDevice` and `SendSecretToProxy` send stays out of
+the log at every level.
+{%- endif %}
 {%- if cloud_diagnostics %}
 
 ### Cloud Monitoring

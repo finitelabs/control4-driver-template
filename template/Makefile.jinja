@@ -2,7 +2,7 @@
 # Run `make help` for available targets.
 
 PROJECT_NAME  := {{ project_name }}
-DISTRIBUTIONS := drivercentral oss
+DISTRIBUTIONS := {% if drivercentral %}drivercentral {% endif %}oss
 README_DRIVER := {{ readme_driver_slug }}
 # A new repo has no driver until its first lands, and builds and verifies nothing.
 DRIVERS       := $(wildcard drivers/*/driver.xml)
@@ -104,13 +104,17 @@ fmt-py: $(VENV_STAMP)
 
 # docs.py fmt is mdformat, keeping a GitHub alert's marker on its own line.
 fmt-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md resources/drivercentral/description.md; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if drivercentral %} resources/drivercentral/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --wrap 80 $$files
 
 # Lossy but not visibly: run it after adding or exporting PNGs. resources/ is the
+{%- if drivercentral %}
 # template's images and the DriverCentral listing art, which ships in no .c4z.
+{%- else %}
+# icon template and its art, which ships in no .c4z.
+{%- endif %}
 # A second run changes nothing: pngquant skips a palette PNG (IHDR color type 3),
 # which is what it writes, oxipng keeps the color type (--nc), and oxipng runs
 # first so pngquant's size comparison can't come out differently next time.
@@ -144,7 +148,7 @@ check-py: $(VENV_STAMP)
 	$(VENV_BLACK) --check tools/*.py
 
 check-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md resources/drivercentral/description.md; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if drivercentral %} resources/drivercentral/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --check --wrap 80 $$files
@@ -231,10 +235,15 @@ update-xml-modified: $(VENV_STAMP)
 
 # ─── Docs ─────────────────────────────────────────────────────────────────────
 
-.PHONY: docs docs-html docs-pdf docs-readme docs-drivercentral
-docs: docs-readme docs-html docs-pdf docs-drivercentral ## Generate all documentation
+.PHONY: docs docs-html docs-pdf docs-readme{% if drivercentral %} docs-drivercentral{% endif %}
+docs: docs-readme docs-html docs-pdf{% if drivercentral %} docs-drivercentral{% endif %} ## Generate all documentation
+{%- if drivercentral %}
 
 # The README is committed, so it comes from the OSS docs, which never carry the support contacts.
+{%- else %}
+
+# The README is committed, from the OSS docs.
+{%- endif %}
 {% if readme_driver_slug == "root" %}
 docs-readme: preprocess $(VENV_STAMP)
 	rm -rf ./images
@@ -248,6 +257,7 @@ docs-readme: preprocess $(VENV_STAMP)
 	$(VENV_PY) tools/docs.py readme \
 		build/oss/drivers/$(README_DRIVER)/www/documentation/index.md README.md
 {% endif %}
+{%- if drivercentral %}
 
 # What a DriverCentral upload needs beyond the zip and the PDFs: the listing's
 # description, Revisions tab and images. It sits beside the zip integrators
@@ -277,6 +287,7 @@ define DOCS_DRIVERCENTRAL
 		cp "$$f" "$(CURDIR)/dist/drivercentral/listing/$$f"; \
 	done
 endef
+{%- endif %}
 
 docs-html: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \
@@ -310,7 +321,11 @@ docs-pdf: $(VENV_STAMP)
 # The packager writes the .c4z into the output dir passed here (c4z/); the
 # squished .lua goes to source/ via the squishy Output path (see gen-squishy.lua),
 # so both subfolders are created up front. preprocess.py writes
+{%- if drivercentral %}
 # build/<build>/.encrypted for a DriverCentral build or one it substituted a secret into.
+{%- else %}
+# build/<build>/.encrypted for a build it substituted a secret into.
+{%- endif %}
 {%- if embedded_drivers.split() %}
 # A host in embedded_drivers is packaged after the rest, with the .c4z of each driver it names in its c4z/ folder.
 {%- endif %}
@@ -378,8 +393,13 @@ verify-pdfs: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \
 		$(VENV_PY) tools/package.py check-pdfs "$$build" || exit 1; \
 	done
+{%- if drivercentral %}
 
 # Only the OSS build: DriverCentral packages never go through the GitHub updater.
+{%- else %}
+
+# Only the OSS build: it is the one the GitHub updater installs.
+{%- endif %}
 verify-size: $(VENV_STAMP)
 	@$(VENV_PY) tools/package.py check-size oss
 
@@ -420,6 +440,7 @@ test: ## Run the Lua test suite (test/test_*.lua) and the tools' tests (tools/te
 		echo "==> $$f"; \
 		python3 "$$f" || exit 1; \
 	done
+{%- if drivercentral %}
 
 .PHONY: support-code
 support-code: ## Print today's Support Code, which opens a DriverCentral build's Lua window
@@ -438,6 +459,7 @@ dc-release: ## Download a release's DriverCentral upload into dist/release/<tag>
 	python3 tools/package.py check-encrypted drivercentral "$$out/c4z" || { echo "Error: don't upload $$out" >&2; exit 1; }; \
 	echo "$$tag, Build run $$run: the DriverCentral upload is in $$out"; \
 	ls "$$out"
+{%- endif %}
 
 # ─── Icons ────────────────────────────────────────────────────────────────────
 

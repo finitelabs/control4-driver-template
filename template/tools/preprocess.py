@@ -675,7 +675,8 @@ def check_build_secrets(repo_root: Path) -> int:
         problems.append(
             f".env.default declares {', '.join(sorted(declared - passed))}, which"
             " build.yml does not pass: add it to extra_build_secrets and run"
-            " copier update (CONTRIBUTING.md, Build Secrets)"
+            " copier update, or delete its line if no build reads it"
+            " (CONTRIBUTING.md, Build Secrets)"
         )
     if passed - declared:
         problems.append(

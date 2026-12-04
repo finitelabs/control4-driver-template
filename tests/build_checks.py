@@ -131,6 +131,13 @@ OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
 """
 
 
+def distributions(render):
+    """The distributions the render builds: oss, and drivercentral unless its drivercentral answer is false."""
+    answers = (render / ".copier-answers.yml").read_text(encoding="utf-8")
+    off = re.search(r"^drivercentral:\s*false\s*$", answers, re.MULTILINE)
+    return ["oss"] if off else DISTRIBUTIONS
+
+
 def run(args, render, **env):
     """Run a command in the render, exiting with its status if it fails."""
     result = subprocess.run(args, cwd=render, env={**os.environ, **env})
@@ -311,8 +318,8 @@ def narrowed(render):
     """
     problems = []
 
-    def build_with(distributions, env=None):
-        (render / "Makefile.local").write_text(f"DISTRIBUTIONS := {distributions}\n")
+    def build_with(names, env=None):
+        (render / "Makefile.local").write_text(f"DISTRIBUTIONS := {names}\n")
         for build in DISTRIBUTIONS:
             shutil.rmtree(render / "dist" / build, ignore_errors=True)
         return subprocess.run(
@@ -346,9 +353,10 @@ def narrowed(render):
             lines = (result.stdout + result.stderr).splitlines()
             why = next((line for line in reversed(lines) if "Error" in line), lines[-1] if lines else "")
             problems.append(f"a tag build with DISTRIBUTIONS := oss needs a DriverCentral-only secret: {why.strip()[:200]}")
-        result = build_with("oss drivercentral", {**others, "REQUIRE_SECRETS": "1", NARROWED_DC_SECRET: ""})
-        if result.returncode == 0 or NARROWED_DC_SECRET not in result.stdout + result.stderr:
-            problems.append("a tag build of both distributions passes without the DriverCentral secret its code reads")
+        if "drivercentral" in distributions(render):
+            result = build_with("oss drivercentral", {**others, "REQUIRE_SECRETS": "1", NARROWED_DC_SECRET: ""})
+            if result.returncode == 0 or NARROWED_DC_SECRET not in result.stdout + result.stderr:
+                problems.append("a tag build of both distributions passes without the DriverCentral secret its code reads")
 
     with restored(render, Path("Makefile.local")):
         result = build_with("drivercentral")
@@ -370,7 +378,7 @@ def encrypted(render):
         with open(render / EXAMPLE / "driver.lua", "a") as lua:
             lua.write(f'\nEXAMPLE_BUILD_SECRET = "__{EXAMPLE_SECRET}__"\n')
         run(["make", "build-nodocs"], render, **{EXAMPLE_SECRET: EXAMPLE_SECRET_VALUE})
-        for build in DISTRIBUTIONS:
+        for build in distributions(render):
             if not packages(render, build):
                 problems.append(f"the {build} build made no package")
             for c4z in packages(render, build):
@@ -407,7 +415,7 @@ def cloud_monitoring(render):
             with open(lua_path, "a") as lua:
                 lua.write(CLOUD_MONITORING_LUA)
         run(["make", "build-nodocs"], render, **secrets)
-        for build in DISTRIBUTIONS:
+        for build in distributions(render):
             if not packages(render, build):
                 problems.append(f"the {build} build made no package")
             for c4z in packages(render, build):
@@ -456,7 +464,7 @@ def ui_page(render):
         # The render's own page test finds the probe and resolves its embeds.
         run(["test/run_test.sh", "test_ui_pages.lua"], render)
         run(["make", "build-nodocs"], render)
-        for build in DISTRIBUTIONS:
+        for build in distributions(render):
             if not packages(render, build):
                 problems.append(f"the {build} build made no package")
             for c4z in packages(render, build):
@@ -484,7 +492,7 @@ def embedded(render):
         return 0
     run(["make", "build-nodocs"], render)
     problems = []
-    for build in DISTRIBUTIONS:
+    for build in distributions(render):
         out = Path("dist") / build / "c4z"
         for pair in pairs:
             host, names = pair.split(":")

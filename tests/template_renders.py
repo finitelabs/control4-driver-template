@@ -202,9 +202,12 @@ def check_upload_retention(data, directory):
     skipped = text.count("if: always() && hashFiles('drivers/*/driver.xml') != ''")
     if skipped != uploads:
         return [f"every upload step in build.yml must skip a repo with no driver yet ({skipped} of {uploads} do)"]
-    unbuilt = [d for d in ("drivercentral", "oss") if f"hashFiles('dist/{d}/**') != ''" not in text]
+    built = (["drivercentral"] if data["drivercentral"] else []) + ["oss"]
+    unbuilt = [d for d in built if f"hashFiles('dist/{d}/**') != ''" not in text]
     if unbuilt:
         return [f"the {', '.join(unbuilt)} upload in build.yml must skip a distribution the build didn't make"]
+    if uploads != len(built):
+        return [f"build.yml has {uploads} uploads, want one for each of {', '.join(built)}"]
     return []
 
 
@@ -279,9 +282,10 @@ def check_build_secrets(data, directory):
 
 def check_named_secrets(data, directory):
     """build.yml passes each build secret by name, exactly the ones .env.default declares, and never toJSON(secrets)."""
-    want = ["SUPPORT_CODE_SECRET", "SUPPORT_PHONE", "SUPPORT_EMAIL"] + (
+    dc = data["drivercentral"]
+    want = (["SUPPORT_CODE_SECRET", "SUPPORT_PHONE", "SUPPORT_EMAIL"] if dc else []) + (
         ["INFLUXDB_URL", "INFLUXDB_TOKEN", "INFLUXDB_METRICS_DB", "INFLUXDB_LOGS_DB"]
-        if data.get("cloud_diagnostics")
+        if dc and data.get("cloud_diagnostics")
         else []
     )
     want += [name for name in str(data.get("extra_build_secrets", "")).split() if name not in want]
@@ -319,6 +323,32 @@ def check_product_id(data, directory):
     return []
 
 
+def check_oss_only(data, directory):
+    """A render without DriverCentral builds oss alone and names neither Finite Labs nor DriverCentral in its setup."""
+    root = Path(directory)
+    makefile = (root / "Makefile").read_text(encoding="utf-8").splitlines()
+    want = "DISTRIBUTIONS := drivercentral oss" if data["drivercentral"] else "DISTRIBUTIONS := oss"
+    problems = [] if want in makefile else [f"the Makefile does not set {want}"]
+    if data["drivercentral"]:
+        return problems
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or ".git" in path.parts:
+            continue
+        rel = path.relative_to(root).as_posix()
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        # The build's packager is cloned from its one home, and _src_path names the template it came from.
+        text = text.replace("https://github.com/finitelabs/drivers-driverpackager.git", "")
+        if rel != ".copier-answers.yml" and re.search(r"finite ?labs", text, re.I):
+            problems.append(f"{rel} names Finite Labs in a render without DriverCentral")
+        setup = rel in ("Makefile", ".env.default") or rel.startswith(".github/")
+        if setup and re.search(r"drivercentral|driver central", text, re.I):
+            problems.append(f"{rel} names DriverCentral in a render without DriverCentral")
+    return problems
+
+
 CHECKS = [
     check_stale_workflow,
     check_github_setup,
@@ -328,11 +358,14 @@ CHECKS = [
     check_named_secrets,
     check_icon_style,
     check_product_id,
+    check_oss_only,
 ]
 
 
 def check(name, directory):
-    data = answers(RENDERS / f"{name}.yml")
+    # The answers the render recorded, drivercentral's default among them, under the ones it was given.
+    recorded = yaml.safe_load((Path(directory) / ".copier-answers.yml").read_text(encoding="utf-8"))
+    data = {**recorded, **answers(RENDERS / f"{name}.yml")}
     problems = [
         f"file list differs from tests/template-renders/{name}.files (make snapshots): {line}"
         for line in drift(name, directory)
