@@ -10,6 +10,8 @@ local RETIMES = { kind = "device", curve = "linear", preOn = false, retimes = tr
 --- @type LightFade
 local SMOOTH = { kind = "device", curve = "smootherstep", preOn = true, maxMs = 65535 }
 --- @type LightFade
+local MIN = { kind = "device", curve = "linear", preOn = false, retimes = false, maxMs = 65535, minMs = 500 }
+--- @type LightFade
 local OWN = { kind = "own", maxMs = 65535, own = { onMs = 300, offMs = 400, changeMs = 200 } }
 --- @type LightFade
 local WALK = { kind = "walk", maxMs = 60000, stepMs = 100 }
@@ -21,6 +23,9 @@ for _, case in ipairs({
   { "device rounds down a fraction", DEVICE, true, true, 12.7, 12 },
   { "device takes no negative time", DEVICE, true, false, -5, 0 },
   { "device off to off moves nothing", DEVICE, false, false, 1500, 0 },
+  { "device takes at least minMs", MIN, true, true, 0, 500 },
+  { "device past minMs takes the time asked", MIN, true, true, 1500, 1500 },
+  { "device off to off with minMs moves nothing", MIN, false, false, 0, 0 },
   { "own off to on runs onMs", OWN, false, true, 5000, 300 },
   { "own on to off runs offMs", OWN, true, false, 5000, 400 },
   { "own on to another level runs changeMs", OWN, true, true, 5000, 200 },

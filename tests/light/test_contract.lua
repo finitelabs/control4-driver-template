@@ -1,7 +1,7 @@
 local T = require("testlib")
 local Types = require("lib.light.types")
 
-local CONTRACT = { api = 2, hash = 1879333237 }
+local CONTRACT = { api = 2, hash = 1463961969 }
 
 --- @return string
 local function source()
