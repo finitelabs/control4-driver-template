@@ -393,6 +393,10 @@ function C4:Bind(idDeviceProvider, idBindingProvider, idDeviceConsumer, idBindin
       return
     end
   end
+  -- A consumer binding has one provider: Director moves it off any other, as on 4.3.0.
+  dropConnections(function(c)
+    return c.consumer == consumer and c.consumerBinding == idBindingConsumer
+  end)
   connections[#connections + 1] = {
     provider = provider,
     providerBinding = idBindingProvider,

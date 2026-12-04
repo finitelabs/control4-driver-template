@@ -88,14 +88,7 @@ end
 local function stillWireable(provider, class, conns)
   local kept = {}
   for _, c in ipairs(conns) do
-    local peer = Select(GetDeviceBindings(c.device), c.binding)
-    local fits = type(peer) == "table" and (peer.provider == true) ~= provider
-    if fits then
-      fits = false
-      for _, bindingClass in pairs(peer.bindingclasses or {}) do
-        fits = fits or Select(bindingClass, "class") == class
-      end
-    end
+    local fits = Select(GetDeviceBindings(c.device, nil, not provider, nil, class), c.binding) ~= nil
     if fits and provider then
       fits = (tointeger(C4:GetBoundProviderDevice(c.device, c.binding)) or 0) == 0
     end

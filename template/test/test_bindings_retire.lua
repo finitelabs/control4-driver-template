@@ -176,12 +176,14 @@ do
   fresh()
   local held = contact("in1", "Input 1")
   bindings:retireBinding("input", "in1")
-  local last
-  for i = 1, 989 do
-    last = contact("fill" .. i, "Fill " .. i)
+  local fill = {}
+  for id = held + 1, 998 do
+    fill["fill" .. id] =
+      { key = "fill" .. id, bindingId = id, type = "CONTROL", provider = true, displayName = "Fill", class = "RELAY" }
   end
-  T.check("every other id was used first", last ~= held and last ~= nil, last)
-  T.eq("the next one takes the held id", contact("fill990", "Fill 990"), held)
+  persist:set("ConnectionBindings", { fill = fill })
+  T.eq("every other id is used first", contact("last", "Last"), 999)
+  T.eq("the next one takes the held id", contact("over", "Over"), held)
   T.eq("and drops its record", persist:get("RetiredBindings"), nil)
   local back = bindings:getOrAddDynamicBinding("input", "in1", "CONTROL", true, "Input 1", "CONTACT_SENSOR")
   T.eq("so the retired binding can't be added", back, nil)
