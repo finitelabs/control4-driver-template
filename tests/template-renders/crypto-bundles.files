@@ -49,6 +49,7 @@ test/dc_cloud.lua
 test/driver_restores_probe.lua
 test/run_test.sh
 test/test_bindings_rename.lua
+test/test_bindings_retire.lua
 test/test_bindings_static_connections.lua
 test/test_bindings_unnamed.lua
 test/test_c4_shim.lua
