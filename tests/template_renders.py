@@ -238,8 +238,13 @@ def check_build_secrets(data, directory):
         shutil.copytree(directory, render_copy, symlinks=True)
         probe = render_copy / "drivers" / "probe"
         probe.mkdir(parents=True, exist_ok=True)
-        (probe / "driver.lua").write_text('A="__CI_SECRET_A__" B="__CI_SECRET_B__" D="__CI_SECRET_D__"\n')
-        (render_copy / ".env.default").write_text("# CI probe\nCI_SECRET_A=\nCI_SECRET_B=\nCI_SECRET_D=\n")
+        (probe / "driver.lua").write_text(
+            'A="__CI_SECRET_A__" B="__CI_SECRET_B__" D="__CI_SECRET_D__"\n'
+            '--#ifdef DRIVERCENTRAL\nE="__CI_SECRET_E__"\n--#endif\n'
+        )
+        (render_copy / ".env.default").write_text(
+            "# CI probe\nCI_SECRET_A=\nCI_SECRET_B=\nCI_SECRET_D=\nCI_SECRET_E=\n"
+        )
         (render_copy / ".env").write_text("CI_SECRET_A=from-dotenv\nCI_SECRET_B=from-dotenv\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("CI_SECRET_") and k != "REQUIRE_SECRETS"}
         preprocess = [sys.executable, "tools/preprocess.py"]
@@ -260,6 +265,13 @@ def check_build_secrets(data, directory):
             problems.append("preprocess.py did not warn that CI_SECRET_D is not set")
         if run(["--oss"], REQUIRE_SECRETS="1").returncode == 0:
             problems.append("REQUIRE_SECRETS passed with CI_SECRET_D missing")
+        # CI_SECRET_E is read only by DriverCentral code: an OSS build doesn't need it, a DriverCentral one does.
+        oss_only = run(["--oss"], REQUIRE_SECRETS="1", CI_SECRET_D="set")
+        if oss_only.returncode != 0:
+            problems.append(f"REQUIRE_SECRETS failed an OSS build on a DriverCentral-only secret: {oss_only.stderr.strip()}")
+        dc = run(["--drivercentral"], REQUIRE_SECRETS="1", CI_SECRET_D="set")
+        if dc.returncode == 0 or "CI_SECRET_E" not in dc.stderr + dc.stdout:
+            problems.append("REQUIRE_SECRETS passed a DriverCentral build with CI_SECRET_E missing")
         if "/.env" not in (render_copy / ".gitignore").read_text().splitlines():
             problems.append(".gitignore does not ignore /.env")
         return problems
