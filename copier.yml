@@ -66,6 +66,9 @@ _exclude:
   - "{% if 'thermostat' not in vendor_modules.split() %}test/test_thermostat_conformance.lua{% endif %}"
   - "{% if not drivercentral %}resources/drivercentral{% endif %}"
   - "{% if not drivercentral %}resources/documentation/images{% endif %}"
+  - "{% if not finitelabs %}resources/documentation/images/finite-labs-logo.png{% endif %}"
+  - "{% if not finitelabs %}resources/drivercentral/assets/finite-labs-logo.png{% endif %}"
+  - "{% if not finitelabs %}resources/drivercentral/assets/scene.js{% endif %}"
   - "{% if not cloud_diagnostics %}src/lib/diagnostics.lua{% endif %}"
   - "{% if not cloud_diagnostics %}test/test_diagnostics_reporting.lua{% endif %}"
   - "{% if not cloud_diagnostics %}test/test_diagnostics_scrub.lua{% endif %}"
@@ -101,6 +104,12 @@ distributions:
   # Both for Finite Labs' own repos, so an update that leaves it out keeps their DriverCentral builds.
   default: "{{ ['drivercentral', 'oss'] if github_org == 'finitelabs' else ['oss'] }}"
   validator: "{% if 'oss' not in distributions %}oss is required: releases are built from it{% endif %}"
+
+# Not asked: whether the repo is Finite Labs' own, which alone carries its name and logo.
+finitelabs:
+  type: bool
+  when: false
+  default: "{{ github_org == 'finitelabs' }}"
 
 # Not asked: whether distributions has drivercentral.
 drivercentral:

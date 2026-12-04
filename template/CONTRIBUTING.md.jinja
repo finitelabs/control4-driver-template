@@ -4,7 +4,7 @@
 
 This project uses [Copier](https://copier.readthedocs.io/) to manage shared
 infrastructure across multiple Control4 driver repositories. Shared code lives
-{%- if drivercentral %}
+{%- if finitelabs %}
 in a [template repo](https://github.com/finitelabs/control4-driver-template) and
 is synced into each driver project.
 {%- else %}
@@ -15,7 +15,7 @@ synced into each driver project.
 ### What's Managed by the Template
 
 These files are owned by the template and **should not be edited directly** in
-{%- if drivercentral %}
+{%- if finitelabs %}
 this repo. Change them in the
 [template repo](https://github.com/finitelabs/control4-driver-template) instead,
 then pull the change in with `copier update`.
@@ -216,11 +216,18 @@ Driver docs can use GitHub's alerts: a quote whose first line is `[!NOTE]`,
 and the PDF all show them as GitHub does. The marker goes alone on its line, and
 the quote must not sit inside a list or another quote; otherwise it stays a
 plain quote that shows the marker.
-{%- if drivercentral %}
+{%- if drivercentral and finitelabs %}
 
 Images that every driver's docs share, the Finite Labs logo
 (`finite-labs-logo.png`) and `check-drivers.png` (the DriverCentral Cloud
 driver's Check Drivers action), ship with the template in
+`resources/documentation/images/`. A doc that links `./images/<name>` and has no
+copy of its own gets the template's at build time, so a driver's `images/` holds
+only its own.
+{%- elif drivercentral %}
+
+An image every driver's docs share, `check-drivers.png` (the DriverCentral Cloud
+driver's Check Drivers action), ships with the template in
 `resources/documentation/images/`. A doc that links `./images/<name>` and has no
 copy of its own gets the template's at build time, so a driver's `images/` holds
 only its own.
@@ -939,7 +946,7 @@ end of its Driver Settings:
   <name>Support Code</name>
   <type>STRING</type>
   <default/>
-  <description>Enter only a code from Finite Labs support. It opens the Lua window for an hour.</description>
+  <description>Enter only a code from {% if finitelabs %}Finite Labs {% endif %}support. It opens the Lua window for an hour.</description>
   <password>true</password>
 </property>
 <!-- #endif -->
@@ -1040,11 +1047,19 @@ the log at every level.
 {%- if cloud_diagnostics %}
 
 ### Cloud Monitoring
+{%- if finitelabs %}
 
 `lib/diagnostics.lua` sends Finite Labs an hourly report of each driver
 instance's memory use and largest tables, and a report of each error it hits, to
 InfluxDB. Its header and LuaDoc say what a report holds and what is scrubbed
 from an error before it is sent.
+{%- else %}
+
+`lib/diagnostics.lua` sends an hourly report of each driver instance's memory
+use and largest tables, and a report of each error it hits, to InfluxDB. Its
+header and LuaDoc say what a report holds and what is scrubbed from an error
+before it is sent.
+{%- endif %}
 
 A driver's action can send a report a person asks for with `sendReport`, as a
 `device_report` in the logs database. It goes whether Cloud Monitoring is
@@ -1078,7 +1093,7 @@ property after the Support Code property, the require after
     <item>Disabled</item>
     <item>Enabled</item>
   </items>
-  <description>Sends memory and error reports to Finite Labs.</description>
+  <description>Sends memory and error reports to {% if finitelabs %}Finite Labs{% else %}the driver's developer{% endif %}.</description>
 </property>
 ```
 
@@ -1153,11 +1168,18 @@ end)
 
 Say in the driver's documentation what its points hold, and never send a name,
 an address or a credential.
+{%- if finitelabs %}
 
 Each driver's documentation gets a Cloud Monitoring entry right after the
 Support Code entry, inside its `#ifdef`. Copy it from a driver that has one,
 such as `drivers/tplink_light/www/documentation/index.md` in
 [control4-tplink](https://github.com/finitelabs/control4-tplink).
+{%- else %}
+
+Each driver's documentation gets a Cloud Monitoring entry right after the
+Support Code entry, inside its `#ifdef`, saying what the reports hold and where
+they go.
+{%- endif %}
 {%- endif %}
 {%- if 'ui' in vendor_modules.split() %}
 

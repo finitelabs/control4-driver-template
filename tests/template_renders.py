@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -323,29 +324,49 @@ def check_product_id(data, directory):
     return []
 
 
-def check_oss_only(data, directory):
-    """A render without DriverCentral builds oss alone and names neither Finite Labs nor DriverCentral in its setup."""
+def render_texts(root):
+    """Each file's text by its path, a Sketch file's JSON included; a file that is neither is left out."""
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or ".git" in path.parts:
+            continue
+        rel = path.relative_to(root).as_posix()
+        if path.suffix == ".sketch":
+            with zipfile.ZipFile(path) as zf:
+                yield rel, "\n".join(zf.read(n).decode("utf-8") for n in zf.namelist() if n.endswith(".json"))
+            continue
+        try:
+            yield rel, path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            yield rel, ""
+
+
+def check_distributions(data, directory):
+    """The Makefile builds the distributions answer, and a render without DriverCentral names it nowhere in its setup."""
     root = Path(directory)
     makefile = (root / "Makefile").read_text(encoding="utf-8").splitlines()
     want = f"DISTRIBUTIONS := {' '.join(sorted(data['distributions']))}"
     problems = [] if want in makefile else [f"the Makefile does not set {want}"]
     if data["drivercentral"]:
         return problems
-    for path in sorted(root.rglob("*")):
-        if not path.is_file() or ".git" in path.parts:
-            continue
-        rel = path.relative_to(root).as_posix()
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        # The build's packager is cloned from its one home, and _src_path names the template it came from.
-        text = text.replace("https://github.com/finitelabs/drivers-driverpackager.git", "")
-        if rel != ".copier-answers.yml" and re.search(r"finite ?labs", text, re.I):
-            problems.append(f"{rel} names Finite Labs in a render without DriverCentral")
+    for rel, text in render_texts(root):
         setup = rel in ("Makefile", ".env.default") or rel.startswith(".github/")
         if setup and re.search(r"drivercentral|driver central", text, re.I):
             problems.append(f"{rel} names DriverCentral in a render without DriverCentral")
+    return problems
+
+
+def check_branding(data, directory):
+    """Only a finitelabs repo carries Finite Labs' name or logo, in its text, its Sketch file or a file's name."""
+    if data["github_org"] == "finitelabs":
+        return []
+    problems = []
+    for rel, text in render_texts(Path(directory)):
+        # The build's packager is cloned from its one home, and _src_path names the template it came from.
+        text = text.replace("https://github.com/finitelabs/drivers-driverpackager.git", "")
+        if rel != ".copier-answers.yml" and re.search(r"finite ?labs", text, re.I):
+            problems.append(f"{rel} names Finite Labs in a repo outside finitelabs")
+        if re.search(r"finite-?labs", Path(rel).name, re.I):
+            problems.append(f"{rel} is Finite Labs' own file, in a repo outside finitelabs")
     return problems
 
 
@@ -358,7 +379,8 @@ CHECKS = [
     check_named_secrets,
     check_icon_style,
     check_product_id,
-    check_oss_only,
+    check_distributions,
+    check_branding,
 ]
 
 

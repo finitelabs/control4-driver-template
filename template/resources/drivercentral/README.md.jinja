@@ -1,3 +1,4 @@
+{% if finitelabs -%}
 # DriverCentral images
 
 Marketing images for the driver's DriverCentral listing. Each banner and photo is an HTML page rendered to PNG, and the rendered PNGs sit next to their sources. The product card comes from `make icons`.
@@ -99,3 +100,43 @@ Every photo is `photos/frame.html` around one screenshot from `photos/sources/`.
 The DriverCentral viewer hides about the bottom 15% of a square photo until the popup is scrolled, so the frame keeps everything above that line (`SAFE` in `frame.html`).
 
 Take the screenshots from the DriverCentral build, never from the source pages, with demo data that is plainly fictional (a made-up vendor and model, a locally administered address). Retake a screenshot when the view it shows changes, then rerender.
+{% else -%}
+# DriverCentral images
+
+Marketing images for the driver's DriverCentral listing. Each banner and photo is an HTML page rendered to PNG, and the rendered PNGs sit next to their sources. The product card comes from `make icons`. The pages are a plain starting design: make them your own.
+
+| Path | Size | Used for |
+| --- | --- | --- |
+| `banners/spotlight-4096x848` | 4096x848 | DriverCentral homepage spotlight banner (emailed to DriverCentral, not uploaded) |
+| `banners/launch-post-2400x1200` | 2400x1200 | Launch posts |
+| `banners/facts-strip-1200x68` | 1200x68 | The first image in the listing's description: four facts in a row, on a transparent background |
+| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch` |
+| `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |
+
+`assets/` holds what the pages share: your own logo as `vendor-logo.png` and the brand's logo as `brand-mark.png`. A page leaves out a logo it can't find. Every page takes its accent, `--accent`, from the repo's `primary_color`.
+
+`description.md` is the listing's description. `make build` turns it into `dist/drivercentral/listing/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `listing/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload. The facts strip goes in through DriverCentral's description editor, which gives the URL to put in place of `FACTS-STRIP-URL`.
+
+## Rendering
+
+```bash
+resources/drivercentral/render.sh
+```
+
+This needs Google Chrome and python3. It renders the banners and photos at 2x, and the facts strip at 1x, the size DriverCentral shows it, and overwrites the PNGs. Pass a directory to render somewhere else instead.
+
+`render.sh` saves each page once the page sets `document.body.dataset.ready`, which every page does when its layout is done. A new page has to set it too, or it times out. After 60 seconds on one page, `render.sh` stops Chrome and fails, naming the page; `RENDER_TIMEOUT` sets the limit in seconds.
+
+## Listing photos
+
+Every photo is `photos/frame.html` around one screenshot from `photos/sources/`. Each line of `photos/photos.txt` is `<output name>|<query>`, and the query sets the fields below; lines starting with `#` are skipped. `crop`, `end` and `tail` are pixels of the screenshot scaled to the card's 880 px width.
+
+- `t`, `s`: the title and subtitle.
+- `img`: the screenshot in `photos/sources/`.
+- `crop`: pixels cut from the top of the screenshot.
+- `end`: the height kept fully visible below `crop`.
+- `tail`: extra rows under `end` that fade out, for a list that continues; `bg` is the fade color and `more` the text over it.
+- `fit=1`: scale the whole screenshot to fit instead.
+
+The DriverCentral viewer hides about the bottom 15% of a square photo until the popup is scrolled, so the frame keeps everything above that line (`SAFE` in `frame.html`).
+{% endif %}

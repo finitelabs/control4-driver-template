@@ -1,3 +1,4 @@
+{% if finitelabs -%}
 <!doctype html>
 <html><head><meta charset="utf-8">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,3 +40,25 @@
   });
 </script>
 </body></html>
+{% else -%}
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  :root { --accent: {{ primary_color }}; }
+  html, body { margin: 0; padding: 0; }
+  body { width: 1200px; height: 68px; overflow: hidden; background: transparent; display: flex; align-items: center; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .strip { width: 900px; display: flex; gap: 12px; }
+  .fact { flex: 1 1 0; height: 60px; box-sizing: border-box; background: #fff; border: 1px solid #ccc; border-left: 6px solid var(--accent);
+    border-radius: 6px; padding: 8px 14px; }
+  .label { color: #666; font-size: 12px; }
+  .value { color: #111; font-size: 20px; font-weight: 700; white-space: nowrap; }
+</style></head>
+<body><div class="strip">
+<div class="fact"><div class="label">Works with</div><div class="value">Control4 OS 3.3+</div></div>
+<div class="fact"><div class="label">Connects over</div><div class="value">Local network</div></div>
+<div class="fact"><div class="label">Supports</div><div class="value">What it controls</div></div>
+<div class="fact"><div class="label">Fact</div><div class="value">Another fact</div></div>
+</div>
+<script>document.fonts.ready.then(() => { document.body.dataset.ready = '1'; });</script>
+</body></html>
+{% endif %}
