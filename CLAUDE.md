@@ -113,13 +113,27 @@ There is no other module-to-module gating: every other `src/lib/*.lua` renders u
 `gen-squishy` bundles only what a driver actually requires, so a rendered-but-unused
 module is zero bytes in the `.c4z`. A new `src/lib` file needs no `_exclude` entry.
 
-Every repo builds both distributions, `drivercentral` and `oss`, by default, and
-no answer gates a file on a distribution. A repo that doesn't ship to
-DriverCentral can set `DISTRIBUTIONS := oss` in `Makefile.local`; every
-finitelabs repo builds both.
+The `distributions` answer (a multi-select; `oss` is required) sets the
+Makefile's `DISTRIBUTIONS` and build.yml's uploads, and copier.yml derives the
+hidden `drivercentral` bool from it for the template's conditionals; a new
+marketplace becomes another choice. The default is `drivercentral oss` for
+`github_org` `finitelabs`, so an update that leaves it out keeps every
+finitelabs repo as it is, and `oss` for anyone else. With `oss` alone the
+render has no DriverCentral
+secrets in `.env.default` or build.yml, no drivercentral upload, no
+`resources/drivercentral/` or `resources/documentation/images/` (the Finite Labs
+logo), no `support-code` or `dc-release` targets, and a CONTRIBUTING.md that
+names neither DriverCentral's workflow nor Finite Labs; `check_oss_only` holds
+it to that. The DriverCentral libraries (`lib.drivercentral`,
+`lib.support-code`, the cloud client) still render, since shared code and tests
+load them, and an `oss` build compiles them out. `dc_pid` and
+`cloud_diagnostics` are asked only with the `drivercentral` distribution. A repo can still narrow
+with `DISTRIBUTIONS := oss` in `Makefile.local`.
 `check-distributions` stops any build that leaves out `oss`, since releases are
-built from it, and the `narrowed` build check covers both cases. `dc_pid` names
-the DriverCentral product and renders into `src/lib/drivercentral.lua`.
+built from it, and the `narrowed` build check covers both cases. A tag build
+(`REQUIRE_SECRETS`) needs only the secrets whose placeholder its own built files
+hold. `dc_pid` names the DriverCentral product and renders into
+`src/lib/drivercentral.lua`.
 
 `_skip_if_exists` holds `CHANGELOG.md`, `src/constants.lua`, `.env.default`,
 `resources/Driver Icons.sketch` and `resources/drivercentral/**` except
