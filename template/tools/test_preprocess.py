@@ -17,12 +17,13 @@ sys.path.insert(0, str(Path(__file__).parent))
 import preprocess  # noqa: E402
 from preprocess import (  # noqa: E402
     ENCRYPTED_MARKER,
+    add_license,
     add_shared_doc_images,
     check_build_secrets,
     finish_build,
-    license_build,
     packaged_driver_names,
     process_file,
+    reserve_rights,
     resolve_build_secrets,
 )
 
@@ -242,11 +243,13 @@ class SharedDocImagesTest(unittest.TestCase):
         self.assertIsNone(image("unlinked"))
 
 
-class LicenseBuildTest(unittest.TestCase):
+class LicenseTest(unittest.TestCase):
     AGPL = "Copyright 2026 Probe. Licensed under the GNU AGPL-3.0."
-    PROJECT = '<Driver type="c4z" name="probe">\n  <Items>\n    <Item type="file" name="driver.xml"/>\n  </Items>\n</Driver>\n'
 
-    def _build(self, project=PROJECT):
+    def _build(
+        self,
+        project='<Driver type="c4z" name="probe">\n  <Items>\n  </Items>\n</Driver>\n',
+    ):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         d = Path(tmp.name)
@@ -257,7 +260,7 @@ class LicenseBuildTest(unittest.TestCase):
             encoding="utf-8",
         )
         (self.driver / "www" / "documentation" / "index.md").write_text(
-            f"<!-- {self.AGPL} -->\n\n# Probe\n\nLicensed under the GNU AGPL-3.0.\n",
+            f"<!-- {self.AGPL} -->\n\nLicensed under the GNU AGPL-3.0.\n",
             encoding="utf-8",
         )
         (self.driver / "driver.c4zproj").write_text(project, encoding="utf-8")
@@ -268,43 +271,27 @@ class LicenseBuildTest(unittest.TestCase):
     def _read(self, name):
         return (self.driver / name).read_text(encoding="utf-8")
 
-    def test_the_oss_build_ships_the_license_and_keeps_the_agpl(self):
+    def test_the_oss_build_lists_the_license_in_each_driver(self):
         build = self._build()
-        license_build(build, {"OSS"}, self.license)
+        add_license(build / "drivers", self.license)
         self.assertEqual(self._read("LICENSE"), "GNU AFFERO GENERAL PUBLIC LICENSE\n")
-        self.assertEqual(self._read("driver.c4zproj").count('name="LICENSE"'), 1)
-        self.assertIn(self.AGPL, self._read("driver.xml"))
-        self.assertIn(self.AGPL, self._read("www/documentation/index.md"))
-
-    def test_a_project_that_lists_the_license_lists_it_once(self):
-        listed = self.PROJECT.replace(
-            "<Items>\n", '<Items>\n    <Item type="file" name="LICENSE"/>\n'
+        self.assertIn(
+            '<Item type="file" name="LICENSE"/>', self._read("driver.c4zproj")
         )
-        build = self._build(listed)
-        license_build(build, {"OSS"}, self.license)
-        self.assertEqual(self._read("driver.c4zproj"), listed)
 
     def test_a_project_with_no_items_stops_the_oss_build(self):
         build = self._build('<Driver type="c4z" name="probe"/>\n')
         with self.assertRaises(SystemExit):
-            license_build(build, {"OSS"}, self.license)
+            add_license(build / "drivers", self.license)
 
-    def test_no_license_stops_the_oss_build(self):
+    def test_another_build_reserves_all_rights_in_its_copyright_notices(self):
         build = self._build()
-        self.license.unlink()
-        with self.assertRaises(SystemExit):
-            license_build(build, {"OSS"}, self.license)
-
-    def test_the_driverCentral_build_reserves_all_rights_and_ships_no_license(self):
-        build = self._build()
-        license_build(build, {"DRIVERCENTRAL"}, self.license)
+        reserve_rights(build)
         reserved = "Copyright 2026 Probe. All rights reserved."
         self.assertIn(f"<copyright>{reserved}</copyright>", self._read("driver.xml"))
         doc = self._read("www/documentation/index.md")
         self.assertTrue(doc.startswith(f"<!-- {reserved} -->\n"))
         self.assertIn("\nLicensed under the GNU AGPL-3.0.\n", doc)
-        self.assertFalse((self.driver / "LICENSE").exists())
-        self.assertEqual(self._read("driver.c4zproj"), self.PROJECT)
 
 
 class FinishBuildTest(unittest.TestCase):

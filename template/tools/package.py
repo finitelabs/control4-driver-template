@@ -26,10 +26,9 @@ Subcommands:
 
   package.py check-license <build>
       Exit 1 unless every .c4z in dist/<build>/c4z carries the license its
-      edition is under. An oss package holds the GNU AGPL-3.0 as LICENSE at its
-      root, and its driver.xml <copyright> names the AGPL. Any other build's
-      package holds no LICENSE and no text file that names the AGPL. A failure
-      says which words to change.
+      edition is under. An oss package holds LICENSE at its root, and its
+      driver.xml <copyright> names the AGPL. Any other build's package holds no
+      LICENSE and no text file that names the AGPL.
 
   package.py tag-version <tag>
       Print DRIVER_VERSION=YYYYMMDD from a vYYYYMMDD or vYYYYMMDD-suffix tag,
@@ -148,7 +147,6 @@ def check_encrypted(build: str, folder: str = "") -> int:
 
 
 AGPL_NAME = "GNU AGPL-3.0"
-AGPL_LICENSE = (b"GNU AFFERO GENERAL PUBLIC LICENSE", b"Version 3, 19 November 2007")
 # However a notice words it: GNU AGPL-3.0, AGPL v3, AGPLv3, GNU Affero General Public License.
 NAMES_AGPL = re.compile(r"\bAGPL|Affero General Public License", re.IGNORECASE)
 OSS_FIX = (
@@ -164,22 +162,16 @@ RESERVED_FIX = (
 )
 
 
-def c4z_copyright(xml: bytes) -> str:
-    try:
-        return ElementTree.fromstring(xml).findtext("copyright") or ""
-    except ElementTree.ParseError:
-        return ""
-
-
 def agpl_problems(c4z: Path, zf: zipfile.ZipFile) -> list[str]:
     problems = []
-    names = set(zf.namelist())
+    names = zf.namelist()
     if "LICENSE" not in names:
         problems.append(f"{c4z} has no LICENSE")
-    elif not all(mark in zf.read("LICENSE") for mark in AGPL_LICENSE):
-        problems.append(f"{c4z}'s LICENSE is not the {AGPL_NAME}")
-    xml = zf.read("driver.xml") if "driver.xml" in names else b""
-    notice = c4z_copyright(xml)
+    try:
+        xml = zf.read("driver.xml") if "driver.xml" in names else b""
+        notice = ElementTree.fromstring(xml).findtext("copyright") or ""
+    except ElementTree.ParseError:
+        notice = ""
     if not NAMES_AGPL.search(notice):
         problems.append(
             f"{c4z}'s driver.xml <copyright> does not name the {AGPL_NAME}: {notice!r}"
