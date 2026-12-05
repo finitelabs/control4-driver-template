@@ -3,18 +3,8 @@
 The Copier template every Control4 driver repo is cut from. Editing `template/`
 is editing every driver at once.
 
-## This is not a driver repo
-
-Driver conventions — repo structure, Lua style, LuaDoc, polling, auto-update,
-distribution, proxy conformance, state reconciliation, auth — are owned by the
-**`review-driver` skill**, across sixteen dimensions
-and its `references/*.md`. Those are ground truth. Do not re-derive them here and
-do not restate them in this file.
-
-The skill does not apply *to this repo*: its preflight requires
-`.copier-answers.yml` and a `*.c4zproj`, and this repo has neither. So it will
-stop rather than review, and nothing it knows covers the template mechanics
-below. That is what this file is for.
+This file covers the template's mechanics only. Driver conventions are kept
+outside this repo; do not restate them here.
 
 ## CI renders the template rather than running it
 
