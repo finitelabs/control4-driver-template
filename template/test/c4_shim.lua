@@ -27,7 +27,8 @@ if _VERSION == "Lua 5.1" then
 end
 
 -- Minimal lpack-compatible string.pack/string.unpack for the format codes the ZCL
--- codec uses (all little-endian); the '<' endian marker is accepted and ignored.
+-- codec uses (little-endian by default). '<' and '=' select little-endian and '>' big-endian
+-- for the fields after it, ints and floats alike; a marker can change mid-format ("<H>H").
 -- Signature AND code semantics match Control4's lpack, verified on a controller
 -- (Lua 5.1): b unsigned8, c signed8 (NOT the 5.3 convention where b is signed),
 -- h/H signed/unsigned16, i/I signed/unsigned32, l/L signed/unsigned long (4 bytes on
@@ -124,17 +125,24 @@ if not string.pack then
     L = { 4, false },
   }
   function string.pack(fmt, ...)
-    local args, i, out = { ... }, 0, {}
+    local args, i, out, big = { ... }, 0, {}, false
     for c in fmt:gmatch(".") do
-      if c == "<" or c == ">" or c == "=" then -- endian marker: ignore (LE)
+      local bytes
+      if c == "<" or c == "=" then
+        big = false
+      elseif c == ">" then
+        big = true
       elseif c == "f" then
         i = i + 1
-        out[#out + 1] = packFloat(args[i])
+        bytes = packFloat(args[i])
       elseif CODE[c] then
         i = i + 1
-        out[#out + 1] = packInt(args[i], CODE[c][1])
+        bytes = packInt(args[i], CODE[c][1])
       else
         error("shim string.pack: unsupported code '" .. c .. "'")
+      end
+      if bytes then
+        out[#out + 1] = big and bytes:reverse() or bytes
       end
     end
     return table.concat(out)
@@ -142,20 +150,29 @@ if not string.pack then
   -- Like lpack, it stops at the first value the data is too short for and returns those before it.
   function string.unpack(data, fmt, pos)
     pos = pos or 1
-    local out = {}
+    local out, big = {}, false
     for c in fmt:gmatch(".") do
       local size = c == "f" and 4 or CODE[c] and CODE[c][1]
       if size and pos + size - 1 > #data then
         break
       end
-      if c == "<" or c == ">" or c == "=" then
-      elseif c == "f" then
-        local v
-        pos, v = unpackFloat(data, pos)
-        out[#out + 1] = v
-      elseif CODE[c] then
-        local v
-        pos, v = unpackInt(data, pos, CODE[c][1], CODE[c][2])
+      if c == "<" or c == "=" then
+        big = false
+      elseif c == ">" then
+        big = true
+      elseif c == "f" or CODE[c] then
+        -- Big-endian fields are reversed, then decoded as little-endian.
+        local field = data:sub(pos, pos + size - 1)
+        if big then
+          field = field:reverse()
+        end
+        local _, v
+        if c == "f" then
+          _, v = unpackFloat(field, 1)
+        else
+          _, v = unpackInt(field, 1, size, CODE[c][2])
+        end
+        pos = pos + size
         out[#out + 1] = v
       else
         error("shim string.unpack: unsupported code '" .. c .. "'")
@@ -778,6 +795,35 @@ function C4:Base64Decode(...)
     error("strDecode should be a string", 0)
   end
   return base64_decode_impl(data)
+end
+
+---------------------------------------------------------------------------
+-- Encode / Decode
+-- As a dev controller answers them: BASE64 is the same text C4:Base64Encode gives, and any
+-- other encoding, nil and an unknown name alike, is HEX. HEX is lowercase ("01abff") and Decode
+-- reads either case. Malformed hex returns nil and a message instead of raising.
+---------------------------------------------------------------------------
+
+function C4:Encode(data, encoding)
+  if encoding == "BASE64" then
+    return base64_encode_impl(tostring(data))
+  end
+  return (tostring(data):gsub(".", function(c)
+    return string.format("%02x", c:byte())
+  end))
+end
+
+function C4:Decode(data, encoding)
+  data = tostring(data)
+  if encoding == "BASE64" then
+    return base64_decode_impl(data)
+  end
+  if #data % 2 ~= 0 or data:find("%X") then
+    return nil, 'Failed to decode the data: "Failed to decode"'
+  end
+  return (data:gsub("%x%x", function(h)
+    return string.char(tonumber(h, 16))
+  end))
 end
 
 ---------------------------------------------------------------------------
@@ -1606,6 +1652,11 @@ function C4:GetProjectProperty(name)
     return temperature_scale
   end
   return ""
+end
+
+-- The project's country as a code and a name, measured on a dev controller.
+function C4:GetGeoSettings()
+  return "US", "United States"
 end
 
 ---------------------------------------------------------------------------
