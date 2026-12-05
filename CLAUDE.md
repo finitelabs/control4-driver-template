@@ -7,7 +7,7 @@ is editing every driver at once.
 
 Driver conventions — repo structure, Lua style, LuaDoc, polling, auto-update,
 distribution, proxy conformance, state reconciliation, auth — are owned by the
-**`review-driver` skill** (`finitelabs/claude-skills`), across sixteen dimensions
+**`review-driver` skill**, across sixteen dimensions
 and its `references/*.md`. Those are ground truth. Do not re-derive them here and
 do not restate them in this file.
 
