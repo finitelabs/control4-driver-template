@@ -1169,20 +1169,22 @@ T.eq("and its default", C4:GetProjectProperty("TemperatureScale"), "CELSIUS")
 T.section("C4:Encode / C4:Decode / C4:GetGeoSettings")
 --------------------------------------------------------------------------------
 
--- Measured on a dev controller: HEX is the default and comes back lowercase, Decode reads
--- either case, and GetGeoSettings answers a country code and a name.
+-- Measured on a dev controller: BASE64 is the only other encoding, anything else is HEX and
+-- comes back lowercase, Decode reads either case, malformed hex returns nil and a message, and
+-- GetGeoSettings answers a country code and a name.
 T.eq("Encode defaults to lowercase hex", C4:Encode("\1\171\255"), "01abff")
 T.eq("Encode HEX is lowercase hex", C4:Encode("\1\171\255", "HEX"), "01abff")
+T.eq("Encode treats an unknown encoding as HEX", C4:Encode("a", "ROT13"), "61")
+T.eq("Encode treats lowercase hex as an unknown encoding, so HEX", C4:Encode("a", "hex"), "61")
 T.eq("Encode BASE64 matches Base64Encode", C4:Encode("abc", "BASE64"), C4:Base64Encode("abc"))
 T.eq("Decode HEX reads uppercase", C4:Decode("01ABFF", "HEX"), "\1\171\255")
 T.eq("Decode HEX reads lowercase", C4:Decode("01abff", "HEX"), "\1\171\255")
+T.eq("Decode defaults to HEX", C4:Decode("61"), "a")
+T.eq("Decode treats an unknown encoding as HEX", C4:Decode("61", "ROT13"), "a")
 T.eq("Decode BASE64 reverses Encode", C4:Decode(C4:Encode("abc", "BASE64"), "BASE64"), "abc")
-T.raises("an unmeasured encoding raises", function()
-  C4:Encode("a", "ROT13")
-end)
-T.raises("malformed hex raises", function()
-  C4:Decode("0g", "HEX")
-end)
+local failed = 'Failed to decode the data: "Failed to decode"'
+T.eq("Decode HEX of a non-hex digit returns nil and a message", { C4:Decode("0g", "HEX") }, { nil, failed })
+T.eq("Decode HEX of an odd length returns nil and a message", { C4:Decode("012", "HEX") }, { nil, failed })
 T.eq("GetGeoSettings answers a country code and name", { C4:GetGeoSettings() }, { "US", "United States" })
 
 --------------------------------------------------------------------------------

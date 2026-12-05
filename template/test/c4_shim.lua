@@ -166,7 +166,7 @@ if not string.pack then
         if big then
           field = field:reverse()
         end
-        local v
+        local _, v
         if c == "f" then
           _, v = unpackFloat(field, 1)
         else
@@ -799,35 +799,31 @@ end
 
 ---------------------------------------------------------------------------
 -- Encode / Decode
--- As a dev controller answers them: HEX, the default, is lowercase ("01abff") and Decode reads
--- either case; BASE64 is the same text C4:Base64Encode gives. Other encodings and malformed hex
--- are unmeasured, so they raise rather than guess.
+-- As a dev controller answers them: BASE64 is the same text C4:Base64Encode gives, and any
+-- other encoding, nil and an unknown name alike, is HEX. HEX is lowercase ("01abff") and Decode
+-- reads either case. Malformed hex returns nil and a message instead of raising.
 ---------------------------------------------------------------------------
 
 function C4:Encode(data, encoding)
-  if encoding == nil or encoding == "HEX" then
-    return (tostring(data):gsub(".", function(c)
-      return string.format("%02x", c:byte())
-    end))
-  elseif encoding == "BASE64" then
+  if encoding == "BASE64" then
     return base64_encode_impl(tostring(data))
   end
-  error("An unknown error occurred", 2)
+  return (tostring(data):gsub(".", function(c)
+    return string.format("%02x", c:byte())
+  end))
 end
 
 function C4:Decode(data, encoding)
   data = tostring(data)
-  if encoding == nil or encoding == "HEX" then
-    if #data % 2 ~= 0 or data:find("%X") then
-      error("An unknown error occurred", 2)
-    end
-    return (data:gsub("%x%x", function(h)
-      return string.char(tonumber(h, 16))
-    end))
-  elseif encoding == "BASE64" then
+  if encoding == "BASE64" then
     return base64_decode_impl(data)
   end
-  error("An unknown error occurred", 2)
+  if #data % 2 ~= 0 or data:find("%X") then
+    return nil, 'Failed to decode the data: "Failed to decode"'
+  end
+  return (data:gsub("%x%x", function(h)
+    return string.char(tonumber(h, 16))
+  end))
 end
 
 ---------------------------------------------------------------------------
