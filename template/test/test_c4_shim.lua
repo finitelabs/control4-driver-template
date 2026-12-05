@@ -642,6 +642,32 @@ do
   T.check("f negated NaN round-trips to a NaN", rtNegNan ~= rtNegNan, rtNegNan)
   T.check("f +inf round-trips", roundTrip(math.huge) == math.huge, roundTrip(math.huge))
   T.check("f -inf round-trips", roundTrip(-math.huge) == -math.huge, roundTrip(-math.huge))
+
+  -- Endian markers, as pack and unpack answered them on a dev controller: "<" and "=" read
+  -- little-endian, ">" big-endian, for ints and floats; a marker holds until the next one.
+  local function hex(bytes)
+    return (bytes:gsub(".", function(c)
+      return string.format("%02X", c:byte())
+    end))
+  end
+  T.eq("pack >H is big-endian", hex(string.pack(">H", 0x1234)), "1234")
+  T.eq("pack <H is little-endian", hex(string.pack("<H", 0x1234)), "3412")
+  T.eq("pack =H is little-endian", hex(string.pack("=H", 0x1234)), "3412")
+  T.eq("pack with no marker is little-endian", hex(string.pack("H", 0x1234)), "3412")
+  T.eq("pack >I is big-endian", hex(string.pack(">I", 0x01020304)), "01020304")
+  T.eq("pack >II swaps each field", hex(string.pack(">II", 1, 2)), "0000000100000002")
+  T.eq("pack >h writes a negative as two's complement", hex(string.pack(">h", -2)), "FFFE")
+  T.eq("a marker holds for the fields after it", hex(string.pack(">HH", 0x1234, 0x5678)), "12345678")
+  T.eq("a marker can change mid-format", hex(string.pack("<H>H", 0x1234, 0x1234)), "34121234")
+  T.eq("pack >f is big-endian", hex(string.pack(">f", 1.5)), "3FC00000")
+  T.eq("pack <f is little-endian", hex(string.pack("<f", 1.5)), "0000C03F")
+  T.eq("unpack >H reads big-endian", { string.unpack("\18\52", ">H") }, { 3, 4660 })
+  T.eq("unpack <H reads little-endian", { string.unpack("\18\52", "<H") }, { 3, 13330 })
+  T.eq("unpack >H reads from a position", { string.unpack("\0\18\52", ">H", 2) }, { 4, 4660 })
+  T.eq("unpack >h reads a negative", { string.unpack("\255\254", ">h") }, { 3, -2 })
+  T.eq("unpack >f reads big-endian", { string.unpack("\63\192\0\0", ">f") }, { 5, 1.5 })
+  T.eq("pack >I and unpack >I round-trip", { string.unpack(string.pack(">I", 305419896), ">I") }, { 5, 305419896 })
+  T.eq("unpack >I stops on short data", { string.unpack("\1\2", ">I") }, { 1 })
 end
 
 --------------------------------------------------------------------------------
@@ -1138,6 +1164,26 @@ ShimSetTemperatureScale("FAHRENHEIT")
 T.eq("TemperatureScale reads the shim's scale", C4:GetProjectProperty("TemperatureScale"), "FAHRENHEIT")
 ShimResetTemperatureScale()
 T.eq("and its default", C4:GetProjectProperty("TemperatureScale"), "CELSIUS")
+
+--------------------------------------------------------------------------------
+T.section("C4:Encode / C4:Decode / C4:GetGeoSettings")
+--------------------------------------------------------------------------------
+
+-- Measured on a dev controller: HEX is the default and comes back lowercase, Decode reads
+-- either case, and GetGeoSettings answers a country code and a name.
+T.eq("Encode defaults to lowercase hex", C4:Encode("\1\171\255"), "01abff")
+T.eq("Encode HEX is lowercase hex", C4:Encode("\1\171\255", "HEX"), "01abff")
+T.eq("Encode BASE64 matches Base64Encode", C4:Encode("abc", "BASE64"), C4:Base64Encode("abc"))
+T.eq("Decode HEX reads uppercase", C4:Decode("01ABFF", "HEX"), "\1\171\255")
+T.eq("Decode HEX reads lowercase", C4:Decode("01abff", "HEX"), "\1\171\255")
+T.eq("Decode BASE64 reverses Encode", C4:Decode(C4:Encode("abc", "BASE64"), "BASE64"), "abc")
+T.raises("an unmeasured encoding raises", function()
+  C4:Encode("a", "ROT13")
+end)
+T.raises("malformed hex raises", function()
+  C4:Decode("0g", "HEX")
+end)
+T.eq("GetGeoSettings answers a country code and name", { C4:GetGeoSettings() }, { "US", "United States" })
 
 --------------------------------------------------------------------------------
 T.section("C4:AddEvent / C4:DeleteEvent / C4:FireEventByID")
