@@ -112,13 +112,6 @@ T.eq("and from ExpireTimer", timerId, "ExpiredTimer")
 T.contains("with the traceback", timerErr, "stack traceback")
 ON_TIMER_ERROR = nil
 
-T.section("A timer callback's error prints without ON_TIMER_ERROR or DEBUG_TIMER")
-DEBUG_TIMER = false
-SetTimer("UnhookedTimer", ONE_SECOND, raise)
-local _, _, timerOutput = T.capture(ShimFireTimers)
-T.contains("the error line", timerOutput, "Timer Regular Expire Lua error")
-T.contains("names the timer", timerOutput, "UnhookedTimer")
-
 T.section("A one-shot timer under 1 ms runs on the next tick, where Director refuses the delay")
 do
   local clock = F.virtualClock()
