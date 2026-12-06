@@ -404,11 +404,13 @@ function SendUIRequest(id, request, tParams)
   return C4Call("SendUIRequest", id, request, tParams)
 end
 
+local ROOM_C4I_NAME = "roomdevice.c4i"
+
 --- Shows a proxy in the Navigators of one room and hides it in every other.
 --- @param proxyId integer The proxy to show.
 --- @param roomId integer The room to show it in.
 function ShowOnlyInRoom(proxyId, roomId)
-  for key in pairs(C4:GetDevicesByC4iName("roomdevice.c4i") or {}) do
+  for key in pairs(C4:GetDevicesByC4iName(ROOM_C4I_NAME) or {}) do
     local id = tointeger(key)
     if id then
       SendToDevice(
@@ -446,8 +448,6 @@ end
 --- @field deviceId DeviceId
 --- @field displayName string
 --- @field ignoreRoomName? boolean Whether to ignore the room name prefix for this device.
-
-local ROOM_C4I_NAME = "roomdevice.c4i"
 
 --- Normalizes a C4i name filter so the same set of names is one string, whatever its order or form.
 --- @param c4iNames? string[]|string
