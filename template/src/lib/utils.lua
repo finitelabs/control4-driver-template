@@ -404,6 +404,22 @@ function SendUIRequest(id, request, tParams)
   return C4Call("SendUIRequest", id, request, tParams)
 end
 
+--- Shows a proxy in the Navigators of one room and hides it in every other.
+--- @param proxyId integer The proxy to show.
+--- @param roomId integer The room to show it in.
+function ShowOnlyInRoom(proxyId, roomId)
+  for key in pairs(C4:GetDevicesByC4iName("roomdevice.c4i") or {}) do
+    local id = tointeger(key)
+    if id then
+      SendToDevice(
+        id,
+        "SET_DEVICE_HIDDEN_STATE",
+        { PROXY_GROUP = "ALL", DEVICE_ID = proxyId, IS_HIDDEN = id ~= roomId }
+      )
+    end
+  end
+end
+
 --- @type LRUCache<string,table<string,ExtendedDeviceDefinition>>
 local devicesCache = LRUCache:new(1000, 180)
 
