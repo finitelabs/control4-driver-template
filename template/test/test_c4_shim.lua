@@ -1879,4 +1879,95 @@ do
   T.eq("with no name, the rest fire", fired, { "Wanted", "Window" })
 end
 
+T.section("tohex turns hex text into the bytes it spells")
+-- Answers measured on a controller.
+T.eq("two pairs", tohex("0A0B"), "\n\v")
+T.eq("every byte value", tohex("00FF7f"), string.char(0, 255, 127))
+T.eq("lower and upper case alike", tohex("ab"), tohex("AB"))
+T.eq("empty text is empty bytes", tohex(""), "")
+T.eq("spaces are dropped", tohex("0A 0B"), "\n\v")
+T.eq("an odd trailing digit is dropped", tohex("0A0"), "\n")
+T.eq("the zero-padded length websocket writes", tohex(string.format("%016X", 70000)), "\0\0\0\0\0\1\17\112")
+T.raises("a nil raises", function()
+  tohex(nil)
+end)
+T.raises("a number raises", function()
+  tohex(10)
+end)
+
+T.section("C4:GetControllerNetworkAddress answers a fixed address")
+T.eq("a string", type(C4:GetControllerNetworkAddress()), "string")
+T.eq("the same one each time", C4:GetControllerNetworkAddress(), C4:GetControllerNetworkAddress())
+T.eq("any argument is ignored", C4:GetControllerNetworkAddress("x"), C4:GetControllerNetworkAddress())
+
+T.section("C4:SendWOL is recorded, not sent")
+-- Argument checks measured on a controller.
+do
+  local function refusal(fn)
+    local ok, err = pcall(fn)
+    return not ok and err or nil
+  end
+
+  ShimResetSentWOL()
+  T.eq("nothing before a send", ShimSentWOL(), {})
+  C4:SendWOL("AA:BB:CC:DD:EE:01")
+  C4:SendWOL("aa:bb:cc:dd:ee:02")
+  C4:SendWOL("AABBCCDDEE03")
+  C4:SendWOL("AA:BB:CC:DD:EE:04", 9)
+  T.eq("each MAC, in order", ShimSentWOL(), {
+    "AA:BB:CC:DD:EE:01",
+    "aa:bb:cc:dd:ee:02",
+    "AABBCCDDEE03",
+    "AA:BB:CC:DD:EE:04",
+  })
+  local wol = ShimSentWOL()
+  ShimResetSentWOL()
+  T.eq("a reset clears it", ShimSentWOL(), {})
+  T.eq("in place, so a table a test holds stays live", wol, ShimSentWOL())
+
+  T.eq(
+    "dashes are refused",
+    refusal(function()
+      C4:SendWOL("AA-BB-CC-DD-EE-FF")
+    end),
+    "macAddress is invalid"
+  )
+  T.eq(
+    "nil is refused",
+    refusal(function()
+      C4:SendWOL(nil)
+    end),
+    "macAddress should be a string"
+  )
+  T.eq(
+    "empty is refused",
+    refusal(function()
+      C4:SendWOL("")
+    end),
+    "macAddress cannot be empty"
+  )
+  T.eq(
+    "a number is refused as invalid",
+    refusal(function()
+      C4:SendWOL(1)
+    end),
+    "macAddress is invalid"
+  )
+  T.eq(
+    "no arguments is refused",
+    refusal(function()
+      C4:SendWOL()
+    end),
+    "Not enough arguments passed (expected 1: macAddress)"
+  )
+  T.eq(
+    "a non-number port is refused",
+    refusal(function()
+      C4:SendWOL("AA:BB:CC:DD:EE:FF", "extra")
+    end),
+    "port should be a number"
+  )
+  T.eq("a refused call is not recorded", ShimSentWOL(), {})
+end
+
 T.finish()
