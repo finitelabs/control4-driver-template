@@ -100,6 +100,7 @@ test/test_thermostat_conformance.lua
 test/test_update_property.lua
 test/test_update_settings.lua
 test/test_url_json.lua
+test/test_url_query.lua
 test/test_values_ids.lua
 test/test_values_labels.lua
 test/test_values_property.lua
