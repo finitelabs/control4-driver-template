@@ -11,8 +11,10 @@
 --   3. A one-shot SetTimer (and ChangeTimer through it) with a delay under 1 ms, which Director refuses,
 --      arms at 1 ms, so the callback runs on the next tick. A repeating one is still refused: it would
 --      fire every millisecond.
+--   4. A timer callback's error always prints, as in upstream Timer 15, not only under
+--      DEBUG_TIMER.
 --
--- test/test_dispatch.lua covers 1 and 3.
+-- test/test_dispatch.lua covers 1, 3 and 4.
 
 COMMON_TIMER_VER = 14
 
@@ -116,9 +118,7 @@ function SetTimer(timerId, delay, timerFunction, repeating)
           print("Timer completed: ", timerId, ret)
         end
       elseif success == false then
-        if DEBUG_TIMER then
-          print("Timer Regular Expire Lua error: ", timerId, ret)
-        end
+        print("Timer Regular Expire Lua error: ", timerId, ret)
         if ON_TIMER_ERROR then
           ON_TIMER_ERROR(timerId, ret)
         end
