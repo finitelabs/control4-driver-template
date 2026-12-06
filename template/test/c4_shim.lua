@@ -187,9 +187,28 @@ C4 = {}
 Properties = {}
 Variables = {}
 
+-- The controller's Lua global that turns hex text into the bytes it spells: tohex("0A0B") is "\n\v".
+-- Measured on a controller: spaces are dropped and an odd trailing digit is dropped. A non-string
+-- raises when the controller indexes its str local. Input that is not hex digits is not modeled.
+-- drivers-common-public's websocket uses it to write extended frame lengths.
+function tohex(s)
+  -- Index s as a string so nil/number raise like the controller (local str).
+  s = s:gsub(" ", "")
+  if #s % 2 == 1 then
+    s = s:sub(1, -2)
+  end
+  return (s:gsub("%x%x", function(pair)
+    return string.char(tonumber(pair, 16))
+  end))
+end
+
 -- Stub C4 functions that are called but not needed for testing
 function C4:GetDeviceID()
   return 12345
+end
+-- A fixed address. The controller answers its own, which a test cannot know. Any argument is ignored.
+function C4:GetControllerNetworkAddress()
+  return "10.0.0.1"
 end
 function C4:GetDeviceData(deviceId, key)
   if key == "name" then
@@ -323,6 +342,56 @@ end
 --- Clear the recorded frames.
 function ShimResetSentFrames()
   clear(sent_frames)
+end
+
+---------------------------------------------------------------------------
+-- Wake-on-LAN
+-- Recorded rather than sent, as sends to the network are, so a suite can assert
+-- which MACs were woken. Argument checks and the empty return are as measured on
+-- a controller: SendWOL(macAddress [, port]).
+---------------------------------------------------------------------------
+
+local sent_wol = {}
+
+local function wol_mac_ok(mac)
+  return mac:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") ~= nil or mac:match("^%x%x%x%x%x%x%x%x%x%x%x%x$") ~= nil
+end
+
+function C4:SendWOL(...)
+  local n = select("#", ...)
+  if n < 1 then
+    error("Not enough arguments passed (expected 1: macAddress)", 0)
+  end
+  local mac, port = ...
+  if mac == nil then
+    error("macAddress should be a string", 0)
+  end
+  -- A number is read as its digits (then fails the format check); other non-strings are refused.
+  if type(mac) == "number" then
+    mac = tostring(mac)
+  elseif type(mac) ~= "string" then
+    error("macAddress should be a string", 0)
+  end
+  if mac == "" then
+    error("macAddress cannot be empty", 0)
+  end
+  if not wol_mac_ok(mac) then
+    error("macAddress is invalid", 0)
+  end
+  if n >= 2 and type(port) ~= "number" then
+    error("port should be a number", 0)
+  end
+  sent_wol[#sent_wol + 1] = mac
+end
+
+--- @return table macs Every MAC passed to C4:SendWOL, in order.
+function ShimSentWOL()
+  return sent_wol
+end
+
+--- Clear the recorded WOL sends.
+function ShimResetSentWOL()
+  clear(sent_wol)
 end
 
 ---------------------------------------------------------------------------
