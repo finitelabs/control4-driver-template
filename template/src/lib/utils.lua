@@ -62,9 +62,10 @@ function GetCommandParamList(commandName, paramName)
   if success == true then
     return ret
   elseif success == false then
-    print("GetCommandParamList error: ", ret, commandName, paramName)
     if ON_HANDLER_ERROR then
       ON_HANDLER_ERROR("GCPL." .. commandName, ret)
+    else
+      print("GetCommandParamList error: ", ret, commandName, paramName)
     end
   end
 end

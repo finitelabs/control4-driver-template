@@ -1,8 +1,9 @@
 -- How handlers.lua and timer.lua hand a call to a driver's handler, where our copy
 -- differs from Snap One's: OnPropertyChanged's name sanitizer, and the
 -- ON_HANDLER_ERROR and ON_TIMER_ERROR hooks with the traceback, and a one-shot timer under 1 ms, which
--- Director refuses, running on the next tick. lib.diagnostics
--- installs both hooks, so losing one would turn them off silently. A driver's late
+-- Director refuses, running on the next tick. lib.logging
+-- sets both hooks, so losing one would turn them off silently. A router prints an
+-- error itself only when no hook is set. A driver's late
 -- init calls OnPropertyChanged for each property without a pcall, which relies on
 -- the router keeping a handler's error to itself.
 --
@@ -62,7 +63,7 @@ for _, case in ipairs(dispatchers) do
   ON_HANDLER_ERROR = function(hookSource, hookErr)
     source, err = hookSource, hookErr
   end
-  T.capture(function()
+  local _, _, out = T.capture(function()
     case[2](unpack(case, 3))
   end)
   T.check(
@@ -70,6 +71,7 @@ for _, case in ipairs(dispatchers) do
     source == case[1] and tostring(err):find("stack traceback", 1, true) ~= nil,
     tostring(source) .. ": " .. tostring(err)
   )
+  T.excludes("and prints nothing of its own", out, "handler failed")
 end
 ON_HANDLER_ERROR = nil
 
@@ -105,11 +107,12 @@ T.eq("from SetTimer", timerId, "RaisingTimer")
 T.contains("with the traceback", timerErr, "stack traceback")
 timerId, timerErr = nil, nil
 SetTimer("ExpiredTimer", ONE_SECOND, raise)
-T.capture(function()
+local _, _, expiredOut = T.capture(function()
   ExpireTimer("ExpiredTimer")
 end)
 T.eq("and from ExpireTimer", timerId, "ExpiredTimer")
 T.contains("with the traceback", timerErr, "stack traceback")
+T.excludes("which prints nothing of its own", expiredOut, "handler failed")
 ON_TIMER_ERROR = nil
 
 T.section("A one-shot timer under 1 ms runs on the next tick, where Director refuses the delay")
