@@ -31,7 +31,6 @@ src/lib/utils.lua
 src/lib/values.lua
 test/c4_fixtures.lua
 test/c4_shim.lua
-test/dc_cloud.lua
 test/driver_restores_probe.lua
 test/run_test.sh
 test/test_bindings_rename.lua
@@ -46,7 +45,6 @@ test/test_deferred.lua
 test/test_device_id_list.lua
 test/test_dispatch.lua
 test/test_driver_restores.lua
-test/test_drivercentral.lua
 test/test_events_text.lua
 test/test_github_updater_alias.lua
 test/test_github_updater_one_at_a_time.lua
@@ -97,7 +95,6 @@ tools/test_package.py
 tools/test_preprocess.py
 tools/test_support_code.py
 vendor/JSON.lua
-vendor/cloud-client-byte.lua
 vendor/deferred.lua
 vendor/drivers-common-public/global/handlers.lua
 vendor/drivers-common-public/global/lib.lua
