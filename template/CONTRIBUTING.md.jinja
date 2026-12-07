@@ -28,20 +28,22 @@ with `copier update`.
 
 - `Makefile`: build, format, docs, package, and clean targets
 - `.github/workflows/build.yml`: CI build and packaging
-- `.github/workflows/release.yml`: tagged GitHub releases. The updater offers a
-  release only when its tag's date is later than the installed driver's version,
-  so give each release a later date than the last. A suffixed tag such as
-  `v20260918-rc1` publishes as a pre-release, which only drivers on the
-  Prerelease update channel pick up. Title the pull request that dates the
-  changelog `release: vYYYYMMDD` (case and the colon don't matter):
-  `.github/workflows/label-release-pr.yml` then labels it `skip-release-notes`,
-  which `.github/release.yml` leaves out of the generated release notes. It
-  labels a template update the same way: a title like
-  `chore: copier update to template vX.Y.Z`, or any pull request opened with a
-  change to `_commit` in `.copier-answers.yml`. So keep a template update in a
-  pull request of its own, or the changes riding along with it drop out of the
-  notes too; if one does ride along, remove the label and it stays off. Adding
-  that label by hand leaves any other pull request out of the notes too
+- `.github/workflows/release.yml`: tagged GitHub releases. The updater compares
+  a tag's numeric version to the installed driver's version. Repositories can
+  use `vYYYYMMDD` by default. To use `vYYYYMMDDRR` for multiple releases on one
+  date, set `VERSION_DIGITS := 10` in `Makefile.local`. Ordinary builds then
+  stamp `YYYYMMDD99`, and release tags must use the same width. Keep increasing
+  the numeric version. A suffixed tag such as `v20260918-rc1` publishes as a
+  pre-release, which only drivers on the Prerelease update channel pick up.
+  Title the pull request that dates the changelog `release: vYYYYMMDD` or
+  `release: vYYYYMMDDRR`: `.github/workflows/label-release-pr.yml` then labels
+  it `skip-release-notes`, which `.github/release.yml` leaves out of the
+  generated release notes. It labels a template update the same way: a title
+  like `chore: copier update to template vX.Y.Z`, or any pull request opened
+  with a change to `_commit` in `.copier-answers.yml`. So keep a template update
+  in a pull request of its own, or the changes riding along with it drop out of
+  the notes too; if one does ride along, remove the label and it stays off.
+  Adding that label by hand leaves any other pull request out of the notes too
 {%- if stale_issues %}
 - `.github/workflows/stale.yml`: pings inactive issues, then closes them (see
   [Stale Issues](#stale-issues))
@@ -119,9 +121,6 @@ with `copier update`.
 - `xml/`: XML parser (xml2lua)
 {%- if drivercentral %}
 - `cloud-client-byte.lua`: DriverCentral cloud licensing
-{%- else %}
-- `cloud-client-byte.lua`: DriverCentral cloud licensing, which this repo's
-  OSS-only build leaves out
 {%- endif %}
 - `version.lua`: semver comparison (used by github-updater)
 {%- if 'bitn' in vendor_modules.split() %}
@@ -375,8 +374,9 @@ on a clean tree until something has populated `build/`.
 1. **Zip**: bundle the c4z and docs folders per distribution
 
 The driver.xml step stamps today's date as the version unless `DRIVER_VERSION`
-is set. On a tag build CI sets it to the tag's date, so the tag must be
-`vYYYYMMDD` or `vYYYYMMDD-suffix` or the build fails.
+is set. With `VERSION_DIGITS := 10` it appends `99` to the date. On a tag build
+CI uses the tag's numeric version after checking its width. Both tag formats
+allow a suffix.
 
 A repo with no driver yet (no `drivers/*/driver.xml`) builds and verifies
 nothing, and CI uploads nothing, so a new repo's first pull request goes green.
@@ -416,7 +416,7 @@ formatter changes.
 
 After the build CI runs `make verify`, which runs the same locally: every
 distribution made a PDF (`verify-pdfs`), every `.c4z` is at `DRIVER_VERSION`
-when one is given (`verify-version`; CI gives the tag's date on a tag build),
+when one is given (`verify-version`; CI gives the tag's version on a tag build),
 and the tree is clean (`verify-clean`).
 
 ### Distributions
@@ -1164,12 +1164,12 @@ UpdateProperty("Cloud Monitoring", "Enabled", true)
 --#endif
 ```
 
-While enabled, the library owns `ON_HANDLER_ERROR`, `ON_TIMER_ERROR` and
-`ON_UNHANDLED_REJECTION`, so a driver sets none of them. A callback no
-dispatcher runs, such as `OnZigbeePacketIn`, a TCP client's callbacks or a raw
-`C4:SetTimer` callback, goes through `diagnostics:wrap(fn, source)`. A `pcall`
-that catches an error itself reports it with
-`diagnostics:captureError(tostring(err), nil, source)`.
+While enabled, the library wraps the `ON_HANDLER_ERROR`, `ON_TIMER_ERROR` and
+`ON_UNHANDLED_REJECTION` that lib.logging sets, and puts them back when
+disabled, so a driver sets none of them. A callback no dispatcher runs, such as
+`OnZigbeePacketIn`, a TCP client's callbacks or a raw `C4:SetTimer` callback,
+goes through `diagnostics:wrap(fn, source)`. A `pcall` that catches an error
+itself reports it with `diagnostics:captureError(tostring(err), nil, source)`.
 
 A driver adds its own points to each report with `diagnostics:onReport`:
 
@@ -1272,8 +1272,8 @@ function UIR._SET_MODE(tParams)
 end
 ```
 
-A page restyles nothing the kit styles: `test/test_ui_pages.lua` fails one that
-does, so a better look goes into the kit for every tab.
+A page restyles nothing the kit styles: `test/test_ui.lua` fails one that does,
+so a better look goes into the kit for every tab.
 
 The build splices the files in, so each `.c4z` ships one self-contained page;
 open the built page in `build/<distribution>/drivers/<name>/www/html/` to see
