@@ -301,29 +301,23 @@ def idempotent(render):
 
 
 def release_versions(render):
-    """The render's numbered_releases answer sets the tag width CI takes and the date an ordinary build stamps."""
+    """The render's numbered_releases answer sets the tags CI takes and the date an ordinary build stamps."""
     python = str(render / ".venv" / "bin" / "python3")
     answers = (render / ".copier-answers.yml").read_text(encoding="utf-8")
     numbered = re.search(r"^numbered_releases: true$", answers, re.MULTILINE) is not None
     problems = []
-    workflow = (render / ".github/workflows/build.yml").read_text(encoding="utf-8")
-    match = re.search(r'tools/package\.py tag-version "\$GITHUB_REF_NAME"( \d+)?', workflow)
-    if not match:
-        problems.append("build.yml doesn't take the driver version from the tag with tools/package.py tag-version")
-    width = (match.group(1) or "").strip() if match else ""
     cases = (
-        (("v2026120702-rc1", "2026120702"), ("v20261208", None))
+        (("v2026120702", "2026120702"), ("v2026120702-rc1", "2026120702"), ("v20261208", None))
         if numbered
         else (("v20261208", "20261208"), ("v20261208-rc1", "20261208"), ("v2026120702", None))
     )
     for tag, expected in cases:
         result = subprocess.run(
-            [python, "tools/package.py", "tag-version", tag, *([width] if width else [])],
-            cwd=render, capture_output=True, text=True,
+            [python, "tools/package.py", "tag-version", tag], cwd=render, capture_output=True, text=True
         )
         if expected is None:
             if result.returncode == 0:
-                problems.append(f"CI's tag-version accepted {tag}, a tag of the other width")
+                problems.append(f"CI's tag-version accepted {tag}, a tag of the other format")
         elif result.returncode != 0 or result.stdout.strip() != f"DRIVER_VERSION={expected}":
             problems.append(f"CI's tag-version did not stamp {expected} from {tag}")
 
@@ -331,12 +325,25 @@ def release_versions(render):
     driver_xmls = sorted((render / "build/oss/drivers").glob("*/driver.xml"))
     if not driver_xmls:
         problems.append("The build produced no OSS driver.xml files")
+
+    def check_stamps(expected):
+        for driver_xml in driver_xmls:
+            version = ElementTree.parse(driver_xml).findtext("version")
+            if version != expected:
+                problems.append(f"{driver_xml.relative_to(render)} has version {version}, want {expected}")
+
     run(["sh", "-c", "unset DRIVER_VERSION; make update-xml-version"], render)
-    stamp = date.today().strftime("%Y%m%d") + ("99" if numbered else "")
-    for driver_xml in driver_xmls:
-        version = ElementTree.parse(driver_xml).findtext("version")
-        if version != stamp:
-            problems.append(f"{driver_xml.relative_to(render)} has version {version}, want {stamp}")
+    check_stamps(date.today().strftime("%Y%m%d") + ("99" if numbered else ""))
+
+    # build.yml passes the tag's version on make's command line, which beats one Makefile.local pins.
+    local = Path("Makefile.local")
+    with restored(render, local):
+        (render / local).write_text("DRIVER_VERSION := 2026120701\n", encoding="utf-8")
+        run(
+            ["sh", "-c", 'make update-xml-version ${DRIVER_VERSION:+DRIVER_VERSION="$DRIVER_VERSION"}'],
+            render, DRIVER_VERSION="2026120702",
+        )
+        check_stamps("2026120702")
 
     with tempfile.TemporaryDirectory() as tmp:
         md = Path(tmp) / "CHANGELOG.md"
@@ -351,7 +358,7 @@ def release_versions(render):
         revisions = html.read_text(encoding="utf-8")
         if "Numbered entry" not in revisions or "Date-only entry" not in revisions or "Unreleased entry" in revisions:
             problems.append("Revisions must include both release formats and omit unreleased entries")
-    return report(problems, "The tag width and build stamp follow numbered_releases, and both formats appear in Revisions")
+    return report(problems, "Tags and the build stamp follow numbered_releases, and both formats appear in Revisions")
 
 
 def readme_images(render):
