@@ -157,6 +157,7 @@ Types.API = 2
 --- What the proxy shows that a device page may mirror.
 --- @class LightShown
 --- @field kelvin integer|nil The Kelvin the proxy shows; nil in full color or without CCT.
+--- @field color LightColor|nil The color shown by the proxy, or its target during a fade. A copy.
 --- @field minOn integer Min On Level, 1-100.
 --- @field maxOn integer Max On Level, 1-100.
 
