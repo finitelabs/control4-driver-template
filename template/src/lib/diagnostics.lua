@@ -682,7 +682,7 @@ local JSON_QUOTING_ERRORS = {
 --- Removes from an error message, or a traceback, what could be a credential, an address or an ID.
 --- @param text string
 --- @param max number
---- @param keepWords boolean|nil Keeps long runs of letters and digits, which a report's model names are.
+--- @param keepWords boolean|nil Keeps long runs of letters and digits that are not hex.
 --- @return string
 local function scrub(text, max, keepWords)
   -- JSON.lua's decode errors end with the whole text that failed to decode.
@@ -691,7 +691,9 @@ local function scrub(text, max, keepWords)
     text = text:gsub("(" .. message .. "): .*$", "%1")
   end
   text = redact.value(text)
-  text = text:gsub("([Bb]earer%s+)[%w._~+/=-]+", "%1<redacted>")
+  text = text:gsub("([Bb][Ee][Aa][Rr][Ee][Rr]%s+)([%w._~+/=-]+)", function(scheme, token)
+    return #token >= 16 and scheme .. "<redacted>" or nil
+  end)
   text = text:gsub("%a[%w+.-]*://[^%s'\"<>]+", "<url>")
   text = text:gsub("[%w._%%+-]+@[%w-]+%.[%w.-]+", "<email>")
   text = text:gsub("%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[%x:-]*", "<id>")

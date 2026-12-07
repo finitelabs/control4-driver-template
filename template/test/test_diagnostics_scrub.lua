@@ -75,6 +75,8 @@ T.eq("an error loses the name", scrub(model, 200), "Model: <redacted> from <ip>,
 T.eq("a report keeps it", scrub(model, 200, true), "Model: _TZE2841000000_r3szw0xr from <ip>, device <id>")
 T.excludes("and its credentials", scrub("password=hunter2 Bearer " .. TOKEN, 200, true), "hunter2")
 T.excludes("and its bearer tokens", scrub("Bearer " .. TOKEN, 200, true), TOKEN)
+T.excludes("in any case", scrub("Authorization: BEARER " .. TOKEN, 200, true), TOKEN)
+T.eq("but not the word after Bearer in a message", scrub("missing Bearer token", 200), "missing Bearer token")
 
 T.section("Each part is capped")
 local long = string.rep("x", 500)
