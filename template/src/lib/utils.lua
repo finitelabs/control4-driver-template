@@ -267,8 +267,8 @@ end
 --- then Director is asked (on port 5020) to update the project's devices that use each file. A package with no body is
 --- the copy this driver carries in its own package. It is installed only when the store doesn't have it, or when the
 --- project's devices run an older version than this driver. A file being replaced is first copied to `<name>.bak` in
---- the store. If the new file doesn't read back, the old one is put back from that copy and nothing is sent to
---- Director; the copy is kept, and the error names it, only when the old file doesn't read back either. Director is
+--- the store. If the new file doesn't read back, the old contents are put back and nothing is sent to Director; the
+--- copy is kept, and the error names it, only when the old contents don't read back either. Director is
 --- asked about one file at a time, because it drops requests still queued on a closed socket. An update that fails
 --- stops the rest, and a later run asks about them again: GetDriverVersion keeps reporting the old version until
 --- Director updates the project. This driver's own file goes last, because updating it reloads this driver. Leaves the
