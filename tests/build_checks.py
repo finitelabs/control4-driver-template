@@ -311,7 +311,7 @@ def release_versions(render):
             (10, "v20261208", None),
             (8, "v2026120702", None),
         ):
-            (render / local).write_text(f"VERSION_DIGITS := {width}\n", encoding="utf-8")
+            (render / local).write_text(f"VERSION_DIGITS := {width} # release tag width\n", encoding="utf-8")
             result = subprocess.run(
                 ["make", "--no-print-directory", "tag-version"],
                 cwd=render, env={**os.environ, "RELEASE_TAG": tag}, capture_output=True, text=True,

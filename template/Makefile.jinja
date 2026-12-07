@@ -221,7 +221,7 @@ DRIVER_VERSION ?= $(shell date +'%Y%m%d$(if $(filter 10,$(VERSION_DIGITS)),99)')
 
 .PHONY: tag-version
 tag-version: ## Print the release tag's driver version using the configured version format
-	@python3 tools/package.py tag-version "$$RELEASE_TAG" "$(VERSION_DIGITS)"
+	@python3 tools/package.py tag-version "$$RELEASE_TAG" "$(strip $(VERSION_DIGITS))"
 
 update-xml-version: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \
