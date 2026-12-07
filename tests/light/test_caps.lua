@@ -118,6 +118,7 @@ do
     color = false,
     colorWhileOff = "send",
     levelSteps = 255,
+    extras = false,
     fade = { kind = "device", curve = "linear", preOn = false, retimes = false, maxMs = 65535 },
     feedback = { shows = "target", waitMs = 1000, refresh = false },
   })
@@ -497,6 +498,22 @@ do
   T.eq("a color light that does not dim still has a color stop", colorOnly.supports_color_stop, true)
 end
 
+T.section("a device can hide the Extras its profile offers")
+do
+  local offers = profileOf({ dims = true, extras = true })
+  T.eq("the profile's Extras by default", Caps.dynamic(Caps.device({ dims = true }, offers), offers).has_extras, true)
+  local none, errors = Caps.device({ dims = true, extras = false }, offers)
+  T.eq("a device without Extras hides them", { Caps.dynamic(none, offers).has_extras, #errors }, { false, 0 })
+  local without = profileOf({ dims = true })
+  local beyond
+  beyond, errors = Caps.device({ dims = true, extras = true }, without)
+  T.eq(
+    "Extras beyond the profile are dropped",
+    { Caps.dynamic(beyond, without).has_extras, errors[1] },
+    { false, "extras is beyond the profile; dropped" }
+  )
+end
+
 T.section("a profile without fades offers no Ramp, in driver.xml and in what the proxy is told")
 do
   local profile = assert(Caps.profile({ api = 1, dims = true, color = true }))
@@ -571,6 +588,20 @@ do
     T.eq(i .. ": no errors", errors, {})
     T.eq(i .. ": the same surface", got, profileOf(whole))
   end
+end
+
+T.section("a Director without GetCapabilityById draws the same surface from GetCapability")
+do
+  local Fixture = require("caps_fixture")
+  local ProxyCapabilities = require("lib.proxy-capabilities")
+  local whole = { api = 2, dims = true, color = true, cct = true, fades = true, extras = true }
+  ShimSetCapabilities(Fixture.capabilities(whole))
+  local byId = C4.GetCapabilityById
+  C4.GetCapabilityById = nil
+  local got, errors = Caps.load(Fixture.given(whole), ProxyCapabilities.reader("dimmer"))
+  C4.GetCapabilityById = byId
+  T.eq("no errors", errors, {})
+  T.eq("the same surface", got, profileOf(whole))
 end
 
 T.section("driver.xml held to the surface it declares: each error names the capability")

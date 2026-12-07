@@ -380,6 +380,10 @@ do
   T.eq("so an on reads Dim-To-Warm", s:forOn().colorOnMode, "fade")
 
   s = fresh()
+  s:readSetup((setupFile("setup-607.xml"):gsub("<light_color_rate_default>750<", "<light_color_rate_default>0<")))
+  T.eq("a different color rate takes the brightness rate", { s:defaultRate(), s:defaultColorRate() }, { 750, 750 })
+
+  s = fresh()
   s:readSetup(setupFile("setup-626.xml"))
   mode = persist:get(Settings.P_COLOR_ON_MODE)
   T.eq("a preset is found by its id and origin together", mode and { mode.onPreset.id, mode.onPreset.origin }, { 8, 2 })

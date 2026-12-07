@@ -30,9 +30,10 @@ Subcommands:
       driver.xml <copyright> names the AGPL. Any other build's package holds no
       LICENSE and no text file that names the AGPL.
 
-  package.py tag-version <tag>
-      Print DRIVER_VERSION=YYYYMMDD from a vYYYYMMDD or vYYYYMMDD-suffix tag,
-      for CI's $GITHUB_ENV. Exit 1 on any other tag.
+  package.py tag-version <tag> [<version-digits>]
+      Print DRIVER_VERSION for CI's $GITHUB_ENV from a vYYYYMMDD tag.
+      With 10 version digits, require vYYYYMMDDRR instead.
+      Both formats allow a suffix.
 
   package.py check-pdfs <build>
       Exit 1 unless dist/<build>/docs holds at least one PDF.
@@ -223,20 +224,26 @@ def check_license(build: str) -> int:
 
 
 TAG_VERSION = re.compile(
-    r"v([0-9]{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))(?:-.+)?"
+    r"v([0-9]{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[0-9]{2})?)(?:-.+)?"
 )
 
 
-def tag_version(tag: str) -> int:
+def tag_version(tag: str, version_digits: str = "8") -> int:
+    if version_digits not in ("8", "10"):
+        print("Error: VERSION_DIGITS must be 8 or 10", file=sys.stderr)
+        return 1
+    width = int(version_digits)
     match = TAG_VERSION.fullmatch(tag)
-    if not match:
+    if not match or len(match.group(1)) != width:
+        expected = "vYYYYMMDDRR" if width == 10 else "vYYYYMMDD"
         print(
-            f"Error: tag {tag} is not vYYYYMMDD or vYYYYMMDD-suffix, so it cannot give the driver version",
+            f"Error: tag {tag} is not {expected} with an optional suffix",
             file=sys.stderr,
         )
         return 1
-    print(f"DRIVER_VERSION={match.group(1)}")
-    print(f"Stamping driver version {match.group(1)} from tag {tag}", file=sys.stderr)
+    version = match.group(1)
+    print(f"DRIVER_VERSION={version}")
+    print(f"Stamping driver version {version} from tag {tag}", file=sys.stderr)
     return 0
 
 
@@ -347,8 +354,8 @@ def main() -> int:
         return check_encrypted(*rest)
     elif cmd == "check-license" and len(rest) == 1:
         return check_license(rest[0])
-    elif cmd == "tag-version" and len(rest) == 1:
-        return tag_version(rest[0])
+    elif cmd == "tag-version" and len(rest) in (1, 2):
+        return tag_version(*rest)
     elif cmd == "check-pdfs" and len(rest) == 1:
         return check_pdfs(rest[0])
     elif cmd == "check-size" and len(rest) == 1:
