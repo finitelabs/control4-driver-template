@@ -1166,11 +1166,10 @@ UpdateProperty("Cloud Monitoring", "Enabled", true)
 
 While enabled, the library wraps the `ON_HANDLER_ERROR`, `ON_TIMER_ERROR` and
 `ON_UNHANDLED_REJECTION` that lib.logging sets, and puts them back when
-disabled, so a driver sets none of them. A callback no
-dispatcher runs, such as `OnZigbeePacketIn`, a TCP client's callbacks or a raw
-`C4:SetTimer` callback, goes through `diagnostics:wrap(fn, source)`. A `pcall`
-that catches an error itself reports it with
-`diagnostics:captureError(tostring(err), nil, source)`.
+disabled, so a driver sets none of them. A callback no dispatcher runs, such as
+`OnZigbeePacketIn`, a TCP client's callbacks or a raw `C4:SetTimer` callback,
+goes through `diagnostics:wrap(fn, source)`. A `pcall` that catches an error
+itself reports it with `diagnostics:captureError(tostring(err), nil, source)`.
 
 A driver adds its own points to each report with `diagnostics:onReport`:
 
