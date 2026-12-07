@@ -64,7 +64,6 @@ test/test_github_updater.lua
 test/test_http_limits.lua
 test/test_http_redact.lua
 test/test_jit_off.lua
-test/test_late_init_replay.lua
 test/test_lib_dependencies.lua
 test/test_logging_levels.lua
 test/test_nonfinite_numbers.lua

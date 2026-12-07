@@ -66,6 +66,7 @@ _exclude:
   - "{% if not finitelabs %}resources/drivercentral/assets/scene.js{% endif %}"
   - "{% if not cloud_diagnostics %}src/lib/diagnostics.lua{% endif %}"
   - "{% if not cloud_diagnostics %}test/test_diagnostics.lua{% endif %}"
+  - "{% if not cloud_diagnostics %}test/test_late_init_replay.lua{% endif %}"
 
 project_name:
   type: str
