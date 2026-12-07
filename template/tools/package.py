@@ -230,7 +230,7 @@ TAG_VERSION = re.compile(
 
 def tag_version(tag: str, version_digits: str = "8") -> int:
     if version_digits not in ("8", "10"):
-        print("Error: VERSION_DIGITS must be 8 or 10", file=sys.stderr)
+        print("Error: the version width must be 8 or 10", file=sys.stderr)
         return 1
     width = int(version_digits)
     match = TAG_VERSION.fullmatch(tag)

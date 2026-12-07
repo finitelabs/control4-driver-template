@@ -205,6 +205,7 @@ Copier will show diffs for any files that changed in the template and let you re
 | `cloud_diagnostics` | Ship `lib.diagnostics` (Cloud Monitoring), which reports a DriverCentral build's memory use and errors to InfluxDB; needs four build secrets (asked with the `drivercentral` distribution) | `false` |
 | `extra_build_secrets` | Space-separated build secrets `.env.default` declares besides the template's own (with the `drivercentral` distribution, `SUPPORT_CODE_SECRET`, `SUPPORT_PHONE` and `SUPPORT_EMAIL`, and the four `INFLUXDB_*` with `cloud_diagnostics`); the Build workflow passes each by name | (empty) |
 | `extra_required_checks` | Space-separated status checks a PR must pass besides `build`, each a job name from the repo's own workflows; `tools/github-setup` puts them in the branch ruleset | (empty) |
+| `numbered_releases` | Tag releases `vYYYYMMDDRR`, a two-digit revision after the date, for more than one release on a date; can't be turned off later, as a date-only tag ranks below every numbered release | `false` |
 | `stale_issues` | Ping inactive issues, then close them, unless an exempt author opened them | `false` |
 | `stale_exempt_authors` | Space-separated GitHub logins whose issues are left alone; a GitHub App is `name[bot]` (asked when `stale_issues` is true) | (empty) |
 | `stale_days` | Days without activity before the ping (asked when `stale_issues` is true) | `30` |

@@ -29,7 +29,7 @@ jobs:
       # stamps the tag's numeric version (make's DRIVER_VERSION).
       - name: Driver version from tag
         if: github.ref_type == 'tag'
-        run: RELEASE_TAG="$GITHUB_REF_NAME" make --no-print-directory tag-version >> "$GITHUB_ENV"
+        run: python3 tools/package.py tag-version "$GITHUB_REF_NAME"{% if numbered_releases %} 10{% endif %} >> "$GITHUB_ENV"
 
       - name: Setup Lua
         uses: leafo/gh-actions-lua@v12
