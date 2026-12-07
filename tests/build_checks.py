@@ -327,9 +327,13 @@ def release_versions(render):
             ["sh", "-c", 'make update-xml-version ${DRIVER_VERSION:+DRIVER_VERSION="$DRIVER_VERSION"}'],
             render, DRIVER_VERSION="2026120702",
         )
-        version = ElementTree.parse(render / "build/oss" / EXAMPLE / "driver.xml").findtext("version")
-        if version != "2026120702":
-            problems.append(f"The tag build stamped {version} instead of 2026120702")
+        driver_xmls = sorted((render / "build/oss/drivers").glob("*/driver.xml"))
+        if not driver_xmls:
+            problems.append("The tag build produced no OSS driver.xml files")
+        for driver_xml in driver_xmls:
+            version = ElementTree.parse(driver_xml).findtext("version")
+            if version != "2026120702":
+                problems.append(f"{driver_xml.relative_to(render)} has version {version}, want 2026120702")
 
     with tempfile.TemporaryDirectory() as tmp:
         md = Path(tmp) / "CHANGELOG.md"
