@@ -38,13 +38,6 @@ function C4:DebugLog() end
 --- ShimFireTimers ignores the clock, so this works with or without luasocket.
 local fireTimers = ShimFireTimers
 
--- C4 global: hex string -> packed bytes
-function tohex(s)
-  return (tostring(s):gsub("%x%x", function(cc)
-    return string.char(tonumber(cc, 16))
-  end))
-end
-
 ONE_SECOND = 1000
 OCS, RFN = {}, {}
 

@@ -2,3 +2,5 @@
 # and drivers/ has no such folder. The build job gives the example driver
 # variant-readme.example-variants.json as its variants.json.
 readme_driver_slug: example_variant
+# Numbered releases: CI takes vYYYYMMDDRR tags and an ordinary build stamps YYYYMMDD99.
+numbered_releases: true

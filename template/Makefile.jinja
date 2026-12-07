@@ -215,13 +215,12 @@ update-xml: update-xml-version update-xml-modified ## Stamp version + modified i
 
 # build.yml passes the tag's version on a tag build: the updater compares this with
 # the release tag, and the runner's own date is UTC.
-VERSION_DIGITS ?= 8
-# With numbered releases, an ordinary build sorts at the end of its date.
-DRIVER_VERSION ?= $(shell date +'%Y%m%d$(if $(filter 10,$(VERSION_DIGITS)),99)')
-
-.PHONY: tag-version
-tag-version: ## Print the release tag's driver version using the configured version format
-	@python3 tools/package.py tag-version "$$RELEASE_TAG" "$(strip $(VERSION_DIGITS))"
+{%- if numbered_releases %}
+# Releases are numbered, so an ordinary build sorts after every release on its date.
+DRIVER_VERSION ?= $(shell date +'%Y%m%d99')
+{%- else %}
+DRIVER_VERSION ?= $(shell date +'%Y%m%d')
+{%- endif %}
 
 update-xml-version: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \
@@ -384,7 +383,7 @@ zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution
 
 # ─── Verify ───────────────────────────────────────────────────────────────────
 # What CI checks once `make build` has run. The version is checked only when
-# DRIVER_VERSION is given, as CI gives the tag's date on a tag build
+# DRIVER_VERSION is given, as CI gives the tag's {% if numbered_releases %}number{% else %}date{% endif %} on a tag build
 # (tools/package.py tag-version): today's date can turn over between two runs.
 
 VERIFY_VERSION := $(if $(filter environment command,$(origin DRIVER_VERSION)),verify-version)
@@ -453,6 +452,11 @@ test: ## Run the Lua test suite (test/test_*.lua) and the tools' tests (tools/te
 .PHONY: support-code
 support-code: ## Print today's Support Code, which opens a DriverCentral build's Lua window
 	@python3 tools/support_code.py
+
+.PHONY: next-tag
+next-tag: ## Print the next release tag, past every tag on GitHub (PRE=1 for the next -rcN)
+	@git fetch --tags --quiet || { echo "Error: couldn't fetch the tags from GitHub" >&2; exit 1; }
+	@git tag --list 'v*' | python3 tools/package.py next-tag $(if $(PRE),--pre-release)
 
 .PHONY: dc-release
 dc-release: ## Download a release's DriverCentral upload into dist/release/<tag> (newest, or TAG=v...)

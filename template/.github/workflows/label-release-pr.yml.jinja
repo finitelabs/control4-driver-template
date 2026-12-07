@@ -15,7 +15,7 @@ jobs:
       - name: Leave release and template-update PRs out of the release notes
         run: |
           shopt -s nocasematch
-          release='^release:?[[:space:]]*v[0-9]{8}'
+          release='^release:?[[:space:]]*v[0-9]{{ '{' }}{{ 10 if numbered_releases else 8 }}{{ '}' }}([^0-9]|$)'
           template='^chore(\([^)]*\))?:[[:space:]]*(copier[[:space:]]+)?update[[:space:]]+to[[:space:]]+template'
           if [[ ! "$TITLE" =~ $release && ! "$TITLE" =~ $template ]]; then
             # A copier update rewrites _commit, however the PR is titled. Checked
@@ -29,8 +29,10 @@ jobs:
           gh label create skip-release-notes --description "Left out of the generated release notes" 2>/dev/null || true
           gh api "repos/$GH_REPO/issues/$PR/labels" -f 'labels[]=skip-release-notes' > /dev/null
         env:
+{%- raw %}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           ACTION: ${{ github.event.action }}
           PR: ${{ github.event.pull_request.number }}
           TITLE: ${{ github.event.pull_request.title }}
+{%- endraw %}
