@@ -87,7 +87,8 @@ libraries. `expressions` gates `src/lib/expressions.lua`,
 `src/lib/expression-sandbox.lua` and their tests. It's an optional module a driver
 opts into, like crypto, and gating it keeps a render from conflicting with
 Essentials' own `src/lib/expressions.lua` at its next update. `ui` gates
-`src/lib/ui/`, the kit for a custom Composer tab, and its three tests, so the
+`src/lib/ui/`, the kit for a custom Composer tab, and its test file
+(`test/test_ui.lua`, and `test/test_ui_expression_tab.lua` with `expressions`), so the
 repos without a tab carry neither its page files nor tests that prove nothing
 there. A page splices `style.css` and `page.js` in with `#embed` at build time.
 `light` gates `src/lib/light.lua`, `src/lib/light/` and its test kit, whose
@@ -112,8 +113,10 @@ finitelabs repo as it is, and `oss` for anyone else. With `oss` alone the
 render has no DriverCentral
 secrets in `.env.default` or build.yml, no drivercentral upload, no
 `resources/drivercentral/` or `resources/documentation/images/` (the Finite Labs
-logo), no `support-code` or `dc-release` targets, and a CONTRIBUTING.md that
-names no DriverCentral workflow; `check_distributions` holds it to that.
+logo), no DriverCentral cloud client (`vendor/cloud-client-byte.lua`) or the
+tests that run it (`test/test_drivercentral.lua`, `test/dc_cloud.lua`), no
+`support-code` or `dc-release` targets, and a CONTRIBUTING.md that names no
+DriverCentral workflow; `check_distributions` holds it to that.
 Branding is separate from distributions: copier.yml derives a hidden
 `finitelabs` bool (`github_org == 'finitelabs'`), and only a finitelabs repo
 gets the Finite Labs logo (in `resources/documentation/images/` and the listing's

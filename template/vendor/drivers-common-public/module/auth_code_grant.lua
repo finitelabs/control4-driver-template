@@ -33,7 +33,7 @@
 --      for the response's Retry-After, in seconds or as an HTTP date, held to between
 --      30 seconds and an hour, and 30 seconds without one.
 --
--- test/test_oauth_auth_code_grant.lua covers 2 to 7 and 9.
+-- test/test_oauth.lua covers 2 to 7 and 9.
 
 AUTH_CODE_GRANT_VER = 37
 

@@ -15,7 +15,7 @@
 --      returned without calling it, which left no link to show.
 --   5. MakeShortLink and MakeShortLinkResponse carry LuaDoc.
 --
--- test/test_oauth_short_link.lua covers 1 to 4.
+-- test/test_oauth.lua covers 1 to 4.
 
 MAKE_SHORT_LINK_VER = 8
 
