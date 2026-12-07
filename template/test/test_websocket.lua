@@ -267,6 +267,21 @@ do
   T.check("both run, in order", table.concat(order, ",") == "first,second", table.concat(order, ","))
 end
 
+T.section("A delete() callback that raises does not run again on the next Close")
+do
+  resetBindings()
+  local runs = 0
+  local ws = WebSocket:new("wss://raising.example.com/ws")
+  ws:delete(function()
+    runs = runs + 1
+    error("callback failed")
+  end)
+  T.capture(fireTimers)
+  ws:Close()
+  T.capture(fireTimers)
+  T.check("runs once", runs == 1, runs)
+end
+
 --------------------------------------------------------------------------------
 T.section("The Ping and PongResponse timers stop where they should")
 --------------------------------------------------------------------------------
