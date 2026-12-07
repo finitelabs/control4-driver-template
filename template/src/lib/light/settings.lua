@@ -376,16 +376,10 @@ function Settings:readSetup(xml)
     end
   end
 
-  -- The setup holds each default rate on its own, so each keeps its own key: a dimmer's 0 ms color rate
-  -- leaves its brightness rate as it is.
-  for key, name in pairs({
-    [Settings.P_RATE_DEFAULT] = "light_brightness_rate_default",
-    [Settings.P_COLOR_RATE_DEFAULT] = "light_color_rate_default",
-  }) do
-    local rate = tointeger(setup[name])
-    if rate then
-      persist:set(key, rate)
-    end
+  -- The brightness default is the shared rate (color_rate_behavior 1); the color field can differ, so it is not read.
+  local rate = tointeger(setup.light_brightness_rate_default)
+  if rate then
+    self:_updateBrightnessRateDefault({ RATE = rate })
   end
 end
 
