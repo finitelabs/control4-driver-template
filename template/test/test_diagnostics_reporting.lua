@@ -292,7 +292,12 @@ end
 local reporter = fresh(SERVER)
 local result
 sent = posted(function()
-  result = settled(reporter:sendReport("zigbee_device", "Model: Thing\nfrom 10.0.0.23\ntoken 4f9a2c7e1b8d3a6f5e0c9b2a"))
+  result = settled(
+    reporter:sendReport(
+      "zigbee_device",
+      "Model: _TZE2841000000_r3szw0xr\nfrom 10.0.0.23\ntoken 4f9a2c7e1b8d3a6f5e0c9b2a"
+    )
+  )
 end)
 T.eq("one post while disabled", #sent, 1)
 T.eq("to the logs database", sent[1].url, "https://influx.example.test/api/v2/write?bucket=test_logs&precision=s")
@@ -300,7 +305,7 @@ T.truthy("a device_report point", sent[1].body:find("^device_report,mac=") ~= ni
 T.contains("tagged with its kind", sent[1].body, ",kind=zigbee_device,")
 T.truthy("an ID of six characters", result.id and result.id:match("^[0-9A-Z]+$") and #result.id == 6, result.id)
 T.contains("tagged with that ID and its place", sent[1].body, ",report=" .. tostring(result.id) .. ",part=1,parts=1 ")
-T.contains("its lines kept", sent[1].body, 'text="Model: Thing\\n')
+T.contains("its lines kept, model name and all", sent[1].body, 'text="Model: _TZE2841000000_r3szw0xr\\n')
 T.excludes("without the address", sent[1].body, "10.0.0.23")
 T.excludes("or the token", sent[1].body, "4f9a2c7e1b8d3a6f5e0c9b2a")
 T.falsy("monitoring stays off", reporter:isEnabled())
