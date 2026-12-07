@@ -28,20 +28,22 @@ with `copier update`.
 
 - `Makefile`: build, format, docs, package, and clean targets
 - `.github/workflows/build.yml`: CI build and packaging
-- `.github/workflows/release.yml`: tagged GitHub releases. The updater offers a
-  release only when its tag's date is later than the installed driver's version,
-  so give each release a later date than the last. A suffixed tag such as
-  `v20260918-rc1` publishes as a pre-release, which only drivers on the
-  Prerelease update channel pick up. Title the pull request that dates the
-  changelog `release: vYYYYMMDD` (case and the colon don't matter):
-  `.github/workflows/label-release-pr.yml` then labels it `skip-release-notes`,
-  which `.github/release.yml` leaves out of the generated release notes. It
-  labels a template update the same way: a title like
-  `chore: copier update to template vX.Y.Z`, or any pull request opened with a
-  change to `_commit` in `.copier-answers.yml`. So keep a template update in a
-  pull request of its own, or the changes riding along with it drop out of the
-  notes too; if one does ride along, remove the label and it stays off. Adding
-  that label by hand leaves any other pull request out of the notes too
+- `.github/workflows/release.yml`: tagged GitHub releases. The updater compares
+  a tag's numeric version to the installed driver's version. Repositories can
+  use `vYYYYMMDD` by default. To use `vYYYYMMDDRR` for multiple releases on one
+  date, set `VERSION_DIGITS := 10` in `Makefile.local`. Ordinary builds then
+  stamp `YYYYMMDD99`, and release tags must use the same width. Keep increasing
+  the numeric version. A suffixed tag such as `v20260918-rc1` publishes as a
+  pre-release, which only drivers on the Prerelease update channel pick up.
+  Title the pull request that dates the changelog `release: vYYYYMMDD` or
+  `release: vYYYYMMDDRR`: `.github/workflows/label-release-pr.yml` then labels
+  it `skip-release-notes`, which `.github/release.yml` leaves out of the
+  generated release notes. It labels a template update the same way: a title
+  like `chore: copier update to template vX.Y.Z`, or any pull request opened
+  with a change to `_commit` in `.copier-answers.yml`. So keep a template update
+  in a pull request of its own, or the changes riding along with it drop out of
+  the notes too; if one does ride along, remove the label and it stays off.
+  Adding that label by hand leaves any other pull request out of the notes too
 {%- if stale_issues %}
 - `.github/workflows/stale.yml`: pings inactive issues, then closes them (see
   [Stale Issues](#stale-issues))
@@ -372,8 +374,9 @@ on a clean tree until something has populated `build/`.
 1. **Zip**: bundle the c4z and docs folders per distribution
 
 The driver.xml step stamps today's date as the version unless `DRIVER_VERSION`
-is set. On a tag build CI sets it to the tag's date, so the tag must be
-`vYYYYMMDD` or `vYYYYMMDD-suffix` or the build fails.
+is set. With `VERSION_DIGITS := 10` it appends `99` to the date. On a tag build
+CI uses the tag's numeric version after checking its width. Both tag formats
+allow a suffix.
 
 A repo with no driver yet (no `drivers/*/driver.xml`) builds and verifies
 nothing, and CI uploads nothing, so a new repo's first pull request goes green.
@@ -413,7 +416,7 @@ formatter changes.
 
 After the build CI runs `make verify`, which runs the same locally: every
 distribution made a PDF (`verify-pdfs`), every `.c4z` is at `DRIVER_VERSION`
-when one is given (`verify-version`; CI gives the tag's date on a tag build),
+when one is given (`verify-version`; CI gives the tag's version on a tag build),
 and the tree is clean (`verify-clean`).
 
 ### Distributions
