@@ -30,12 +30,11 @@ Subcommands:
       driver.xml <copyright> names the AGPL. Any other build's package holds no
       LICENSE and no text file that names the AGPL.
 
-{%- if numbered_releases %}
   package.py tag-version <tag>
+{%- if numbered_releases %}
       Print DRIVER_VERSION=YYYYMMDDRR from a vYYYYMMDDRR or vYYYYMMDDRR-suffix
       tag, for CI's $GITHUB_ENV. Exit 1 on any other tag.
 {%- else %}
-  package.py tag-version <tag>
       Print DRIVER_VERSION=YYYYMMDD from a vYYYYMMDD or vYYYYMMDD-suffix tag,
       for CI's $GITHUB_ENV. Exit 1 on any other tag.
 {%- endif %}
