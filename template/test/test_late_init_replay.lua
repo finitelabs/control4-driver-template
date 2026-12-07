@@ -111,7 +111,6 @@ if #names == 0 then
   print("No drivers/*/driver.lua: nothing to prove.")
   T.finish()
 end
-T.check("there are drivers to load", #names > 0)
 
 for _, name in ipairs(names) do
   T.section(name .. "'s late init replays every property past a handler that raises")
