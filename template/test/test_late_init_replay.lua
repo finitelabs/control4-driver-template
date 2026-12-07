@@ -46,10 +46,13 @@ local function replay(name)
   end
   -- What leaves the late init: an error it raises, or one the diagnostics wrapper catches and reports.
   local escaped = ""
-  local diagnostics = require("lib.diagnostics")
-  function diagnostics:captureError(message, _, source)
-    if source == "OnDriverLateInit" then
-      escaped = escaped .. tostring(message)
+  -- A driver without Cloud Monitoring has no lib.diagnostics, and its late init raises straight out.
+  local hasDiagnostics, diagnostics = pcall(require, "lib.diagnostics")
+  if hasDiagnostics then
+    function diagnostics:captureError(message, _, source)
+      if source == "OnDriverLateInit" then
+        escaped = escaped .. tostring(message)
+      end
     end
   end
 
