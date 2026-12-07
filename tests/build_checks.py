@@ -462,7 +462,7 @@ def ui_page(render):
         (render / UI_PAGE).parent.mkdir(parents=True, exist_ok=True)
         (render / UI_PAGE).write_text(html, encoding="utf-8")
         # The render's own page test finds the probe and resolves its embeds.
-        run(["test/run_test.sh", "test_ui_pages.lua"], render)
+        run(["test/run_test.sh", "test_ui.lua"], render)
         run(["make", "build-nodocs"], render)
         for build in distributions(render):
             if not packages(render, build):
