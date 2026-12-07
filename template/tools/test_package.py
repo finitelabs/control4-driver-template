@@ -263,6 +263,22 @@ class TagVersionTest(InTempDir):
             (0, "DRIVER_VERSION=20260918\n"),
         )
 
+    def test_numbered_tags_stamp_the_full_revision(self):
+        for tag in ("v2026110102", "v2026110102-rc1"):
+            with self.subTest(tag=tag):
+                self.assertEqual(
+                    self._run(tag_version, tag, "10")[:2],
+                    (0, "DRIVER_VERSION=2026110102\n"),
+                )
+
+    def test_a_tag_with_the_wrong_width_fails(self):
+        for tag, width in (
+            ("v20261101", "10"),
+            ("v2026110102", "8"),
+        ):
+            with self.subTest(tag=tag, width=width):
+                self.assertEqual(self._run(tag_version, tag, width)[:2], (1, ""))
+
     def test_a_tag_that_is_not_a_date_fails(self):
         for tag in (
             "20261101",
