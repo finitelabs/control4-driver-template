@@ -69,6 +69,15 @@ end
 T.eq("what was removed is marked", scrub("no answer from 10.0.0.23", 200), "no answer from <ip>")
 T.eq("a version number is not an address", scrub("needs 4.3.0.12345 or later", 200), "needs 4.3.0.12345 or later")
 
+T.section("A report keeps model names but still drops addresses and IDs")
+local model = "Model: _TZE2841000000_r3szw0xr from 10.0.0.23, device 0x00112233ffee4455"
+T.eq("an error loses the name", scrub(model, 200), "Model: <redacted> from <ip>, device <id>")
+T.eq("a report keeps it", scrub(model, 200, true), "Model: _TZE2841000000_r3szw0xr from <ip>, device <id>")
+T.excludes("and its credentials", scrub("password=hunter2 Bearer " .. TOKEN, 200, true), "hunter2")
+T.excludes("and its bearer tokens", scrub("Bearer " .. TOKEN, 200, true), TOKEN)
+T.excludes("in any case", scrub("Authorization: BEARER " .. TOKEN, 200, true), TOKEN)
+T.eq("but not the word after Bearer in a message", scrub("missing Bearer token", 200), "missing Bearer token")
+
 T.section("Each part is capped")
 local long = string.rep("x", 500)
 T.eq("a message at 200 bytes", #scrub(long, 200), 200)
