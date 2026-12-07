@@ -1,0 +1,3 @@
+# Python bytecode from running the repo checks locally
+__pycache__/
+*.pyc
