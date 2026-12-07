@@ -109,6 +109,7 @@ Types.API = 2
 --- @field colorWhileOff LightColorWhileOff|nil Default "send". "hold": the device drops a color sent while off or
 ---   with an off, so such a color is told, not sent, and the next on carries it.
 --- @field levelSteps integer|nil The device's brightness steps from off to full. Default 255.
+--- @field extras boolean|nil Default: the profile's. false hides Extras for a device that has none to show.
 --- @field fade LightFade|nil Default: a "device" fade with every default, or an "own" fade of 0/0/0 under a
 ---   surface without fades, where any other fade is dropped with an error.
 --- @field feedback LightFeedback|nil Default: every default.
