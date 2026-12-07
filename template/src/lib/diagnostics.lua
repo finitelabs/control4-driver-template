@@ -2,8 +2,8 @@
 --- the driver hits, written to InfluxDB. Only a DriverCentral build carries the server, its token and the two database
 --- names, so an OSS build, or any build missing one of them, reports nothing.
 ---
---- While enabled it owns ON_HANDLER_ERROR, ON_TIMER_ERROR and ON_UNHANDLED_REJECTION, the hooks the vendored
---- dispatchers, timers and deferred call on an error. A driver adds its own points to each report with onReport.
+--- While enabled it wraps ON_HANDLER_ERROR, ON_TIMER_ERROR and ON_UNHANDLED_REJECTION, the hooks the vendored
+--- dispatchers, timers and deferred call on an error, so an error lib.logging logs is reported too. A driver adds its own points to each report with onReport.
 ---
 --- A report a person asks for, with sendReport, goes to the logs database whether Cloud Monitoring is enabled or not.
 ---
@@ -103,6 +103,7 @@ local RESERVED_TAGS = {
 --- @field _onReport? fun(): DiagnosticsPoint[]|nil The driver's own points for each report.
 --- @field _previousCensus table<string, {count: number, bytes: number}?>|nil Map of path -> {count, bytes} from last census.
 --- @field _gcAvailable boolean
+--- @field _wrappedHooks? function[] The error hooks set before it was enabled, put back when it is disabled.
 --- @field _mac string|nil Cached MAC address.
 --- @field _deviceId number|nil Cached device ID.
 --- @field _driver string|nil Cached driver filename.
@@ -359,31 +360,47 @@ function Diagnostics:_cacheTags()
   self._osVersion = osOk and osVersion or "unknown"
 end
 
---- Installs global error hooks so handler, timer, and promise errors are captured.
+--- Wraps the global error hooks so handler, timer, and promise errors are captured as well as handled as before.
 --- @private
 function Diagnostics:_installHooks()
+  local onHandlerError, onTimerError, onRejection = ON_HANDLER_ERROR, ON_TIMER_ERROR, ON_UNHANDLED_REJECTION
+  self._wrappedHooks = { onHandlerError, onTimerError, onRejection }
+
   ON_HANDLER_ERROR = function(source, err)
+    if onHandlerError then
+      onHandlerError(source, err)
+    end
     local message, traceback = splitError(err)
     self:captureError(message, traceback, source)
   end
 
   ON_TIMER_ERROR = function(timerId, err)
+    if onTimerError then
+      onTimerError(timerId, err)
+    end
     local message, traceback = splitError(err)
     self:captureError(message, traceback, type(timerId) == "string" and ("Timer." .. timerId) or "Timer")
   end
 
   ON_UNHANDLED_REJECTION = function(err)
+    if onRejection then
+      onRejection(err)
+    end
     local message, traceback = splitError(err)
     self:captureError(message, traceback, "UnhandledRejection")
   end
 end
 
---- Removes global error hooks.
+--- Puts back the hooks _installHooks wrapped. With none wrapped, as when the first call disables or the build has no
+--- server, the hooks in place are lib.logging's and stay.
 --- @private
 function Diagnostics:_removeHooks()
-  ON_HANDLER_ERROR = nil
-  ON_TIMER_ERROR = nil
-  ON_UNHANDLED_REJECTION = nil
+  local hooks = self._wrappedHooks
+  if not hooks then
+    return
+  end
+  ON_HANDLER_ERROR, ON_TIMER_ERROR, ON_UNHANDLED_REJECTION = hooks[1], hooks[2], hooks[3]
+  self._wrappedHooks = nil
 end
 
 --- Starts the repeating census timer.

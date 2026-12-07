@@ -51,6 +51,7 @@ test/test_bindings_retire.lua
 test/test_bindings_static_connections.lua
 test/test_bindings_unnamed.lua
 test/test_c4_shim.lua
+test/test_callback_errors.lua
 test/test_companions.lua
 test/test_conditionals_sort_order.lua
 test/test_deferred.lua

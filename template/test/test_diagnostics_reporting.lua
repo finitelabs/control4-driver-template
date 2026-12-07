@@ -12,6 +12,10 @@ require("c4_shim")
 local deferred = require("deferred")
 local http = require("lib.http")
 local Diagnostics = getmetatable(require("lib.diagnostics"))
+local log = require("lib.logging")
+
+--- The hooks lib.logging sets, which Cloud Monitoring wraps while enabled.
+local LOGGED = { handler = ON_HANDLER_ERROR, timer = ON_TIMER_ERROR, rejection = ON_UNHANDLED_REJECTION }
 
 local SERVER = {
   url = "https://influx.example.test",
@@ -65,7 +69,7 @@ for _, missing in ipairs({ "url", "token", "metricsDb", "logsDb" }) do
   local diag = fresh(server)
   diag:setEnabled(true)
   T.falsy("without " .. missing .. ", enabling leaves it off", diag:isEnabled())
-  T.eq("and no hook is set", ON_HANDLER_ERROR, nil)
+  T.eq("and the hook is still lib.logging's", ON_HANDLER_ERROR, LOGGED.handler)
 end
 T.falsy(
   "nor with a placeholder the build left in place",
@@ -77,6 +81,17 @@ T.falsy(
   })._available
 )
 T.falsy("and the module's own copy, unbuilt, has none", require("lib.diagnostics")._available)
+
+T.section("Disabling first leaves lib.logging's hooks in place")
+local disabledFirst = fresh(SERVER)
+disabledFirst:setEnabled(false)
+T.eq("the handler hook is lib.logging's", ON_HANDLER_ERROR, LOGGED.handler)
+T.eq("the timer hook too", ON_TIMER_ERROR, LOGGED.timer)
+T.eq("and the rejection hook", ON_UNHANDLED_REJECTION, LOGGED.rejection)
+local unbuilt = fresh({ url = "", token = "", metricsDb = "", logsDb = "" })
+unbuilt:setEnabled(true)
+unbuilt:setEnabled(false)
+T.eq("nor does a build without the server clear them", ON_HANDLER_ERROR, LOGGED.handler)
 
 T.section("Enabling sets the hooks and waits for the first report")
 local diag = fresh(SERVER)
@@ -175,13 +190,19 @@ T.eq("no path under package", inPackage, {})
 T.truthy("while a global table is counted", census["_G.CensusProbe"] ~= nil)
 _G.CensusProbe = nil
 
-T.section("An error goes to the logs database, scrubbed")
-sent = posted(function()
-  ON_HANDLER_ERROR(
-    "OPC.Example",
-    'lib/example.lua:9: login failed: {"password":"hunter2"} from 10.0.0.23\nstack traceback:\n\t[C]: in function \'error\''
-  )
+T.section("An error goes to the logs database, scrubbed, and to the driver's log as before")
+log:setLogMode("Print")
+log:setLogLevel("1 - Error")
+local _, _, logged = T.capture(function()
+  sent = posted(function()
+    ON_HANDLER_ERROR(
+      "OPC.Example",
+      'lib/example.lua:9: login failed: {"password":"hunter2"} from 10.0.0.23\nstack traceback:\n\t[C]: in function \'error\''
+    )
+  end)
 end)
+log:setLogMode("")
+T.contains("logged", logged, "[ERROR]: OPC.Example Lua error:")
 T.eq("one post", #sent, 1)
 post = sent[1]
 T.eq("to the logs database", post.url, "https://influx.example.test/api/v2/write?bucket=test_logs&precision=s")
@@ -235,11 +256,11 @@ T.contains("its traceback in its own field", sent[1].body, "traceback=\"\\t[C]: 
 T.contains("an empty traceback the same", sent[2].body, "traceback=\"\\t[C]: in function 'error'\"")
 T.contains("a traceback given is kept", sent[3].body, 'traceback="\\tgiven"')
 
-T.section("Disabling clears the hooks and the timers")
+T.section("Disabling puts back lib.logging's hooks and clears the timers")
 diag:setEnabled(false)
-T.eq("the handler hook", ON_HANDLER_ERROR, nil)
-T.eq("the timer hook", ON_TIMER_ERROR, nil)
-T.eq("the rejection hook", ON_UNHANDLED_REJECTION, nil)
+T.eq("the handler hook is lib.logging's again", ON_HANDLER_ERROR, LOGGED.handler)
+T.eq("the timer hook too", ON_TIMER_ERROR, LOGGED.timer)
+T.eq("and the rejection hook", ON_UNHANDLED_REJECTION, LOGGED.rejection)
 sent = posted(ShimFireTimers)
 T.eq("no report follows", #sent, 0)
 sent = posted(function()
