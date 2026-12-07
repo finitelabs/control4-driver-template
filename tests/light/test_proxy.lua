@@ -550,8 +550,13 @@ do
   T.check("a start tells no PRESET_LEVEL", not table.concat(cmds, " "):find("PRESET_LEVEL"), cmds)
   p:readSetup()
   settings.preset = 40
+  settings.colors[1] = { on = "ff0000", off = "220000" }
   p:sync(rest(true, 0.5))
-  T.eq("the setup re-read at the first report tells nothing either", names(), {})
+  T.eq("colors from a setup re-read go only to the changed Button Link", take(), {
+    { id = LINKS.bottom, cmd = "BUTTON_COLORS", params = { ON_COLOR = "ff0000", OFF_COLOR = "220000" } },
+  })
+  p:sync(rest(true, 0.5))
+  T.eq("the same colors are not sent again", names(), {})
   settings.preset = 55
   p:sync(rest(true, 0.5))
   got = take()
@@ -588,23 +593,48 @@ do
   take()
   -- The Kelvin shown is the proxy's own conversion of the xy it holds, not the one a report came with.
   local K = math.floor(Color.kelvin(0.3, 0.32) + 0.5)
-  p:sync(rest(true, 0.5, { x = 0.3, y = 0.32, mode = "cct", kelvin = 6000 }))
-  T.eq("the first after online", p:shown(), { kelvin = K, minOn = 1, maxOn = 100 })
+  local white = { x = 0.3, y = 0.32, mode = "cct", kelvin = 6000 }
+  p:sync(rest(true, 0.5, white))
+  T.eq("the first after online", p:shown(), { kelvin = K, minOn = 1, maxOn = 100, color = white })
   T.check("which is not the report's own Kelvin", K ~= 6000, K)
   T.eq("nothing while it holds", p:shown(), nil)
   settings.hi = 80
-  T.eq("a new Max On", p:shown(), { kelvin = K, minOn = 1, maxOn = 80 })
+  T.eq("a new Max On", p:shown(), { kelvin = K, minOn = 1, maxOn = 80, color = white })
   p:sync(rest(true, 0.5, RED))
-  T.eq("full color has no kelvin", p:shown(), { minOn = 1, maxOn = 80 })
+  T.eq("full color has no kelvin", p:shown(), { minOn = 1, maxOn = 80, color = RED })
   p:offline()
   p:online(DEVICE)
-  T.eq("a new connection is owed one again", p:shown(), { minOn = 1, maxOn = 80 })
+  T.eq("a new connection is owed one again", p:shown(), { minOn = 1, maxOn = 80, color = RED })
   take()
 
   p = make()
   p:online({ dims = true, color = true })
-  p:sync(rest(true, 0.5, { x = 0.3, y = 0.32, mode = "cct", kelvin = 6000 }))
-  T.eq("a device without CCT shows no kelvin", p:shown(), { minOn = 1, maxOn = 100 })
+  p:sync(rest(true, 0.5, white))
+  T.eq("a device without CCT shows no kelvin", p:shown(), { minOn = 1, maxOn = 100, color = white })
+  take()
+end
+
+T.section("shown follows the color target, including a change while off")
+do
+  local p = make()
+  p:online(DEVICE)
+  p:sync(rest(false, 0.5, RED))
+  p:shown()
+  take()
+
+  local white = { x = 0.3, y = 0.32, mode = "cct", kelvin = 6000 }
+  p:sync(rest(false, 0.5, white))
+  T.eq("the color held while off is shown", (p:shown() or {}).color, white)
+  T.eq("the color change sends no brightness notification", names(), { "LIGHT_COLOR_CHANGED" })
+
+  p:sync({ on = true, level = 0.5, levelMs = 0, color = white, colorTarget = BLUE, colorMs = 1500 })
+  local shown = p:shown()
+  T.eq("an active fade shows the target", (shown or {}).color, BLUE)
+  if shown and shown.color then
+    shown.color.x = 0
+  end
+  T.eq("the consumer cannot change the engine's target", BLUE.x, 0.15)
+  T.eq("editing the returned color does not cause another callback", p:shown(), nil)
   take()
 end
 

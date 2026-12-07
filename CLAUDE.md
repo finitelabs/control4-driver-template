@@ -87,7 +87,8 @@ libraries. `expressions` gates `src/lib/expressions.lua`,
 `src/lib/expression-sandbox.lua` and their tests. It's an optional module a driver
 opts into, like crypto, and gating it keeps a render from conflicting with
 Essentials' own `src/lib/expressions.lua` at its next update. `ui` gates
-`src/lib/ui/`, the kit for a custom Composer tab, and its three tests, so the
+`src/lib/ui/`, the kit for a custom Composer tab, and its test file
+(`test/test_ui.lua`, and `test/test_ui_expression_tab.lua` with `expressions`), so the
 repos without a tab carry neither its page files nor tests that prove nothing
 there. A page splices `style.css` and `page.js` in with `#embed` at build time.
 `light` gates `src/lib/light.lua`, `src/lib/light/` and its test kit, whose
