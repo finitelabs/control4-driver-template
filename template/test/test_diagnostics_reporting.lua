@@ -82,6 +82,17 @@ T.falsy(
 )
 T.falsy("and the module's own copy, unbuilt, has none", require("lib.diagnostics")._available)
 
+T.section("Disabling first leaves lib.logging's hooks in place")
+local disabledFirst = fresh(SERVER)
+disabledFirst:setEnabled(false)
+T.eq("the handler hook is lib.logging's", ON_HANDLER_ERROR, LOGGED.handler)
+T.eq("the timer hook too", ON_TIMER_ERROR, LOGGED.timer)
+T.eq("and the rejection hook", ON_UNHANDLED_REJECTION, LOGGED.rejection)
+local unbuilt = fresh({ url = "", token = "", metricsDb = "", logsDb = "" })
+unbuilt:setEnabled(true)
+unbuilt:setEnabled(false)
+T.eq("nor does a build without the server clear them", ON_HANDLER_ERROR, LOGGED.handler)
+
 T.section("Enabling sets the hooks and waits for the first report")
 local diag = fresh(SERVER)
 local sent = posted(function()

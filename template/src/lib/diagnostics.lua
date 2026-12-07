@@ -391,10 +391,14 @@ function Diagnostics:_installHooks()
   end
 end
 
---- Puts back the hooks _installHooks wrapped.
+--- Puts back the hooks _installHooks wrapped. With none wrapped, as when the first call disables or the build has no
+--- server, the hooks in place are lib.logging's and stay.
 --- @private
 function Diagnostics:_removeHooks()
-  local hooks = self._wrappedHooks or {}
+  local hooks = self._wrappedHooks
+  if not hooks then
+    return
+  end
   ON_HANDLER_ERROR, ON_TIMER_ERROR, ON_UNHANDLED_REJECTION = hooks[1], hooks[2], hooks[3]
   self._wrappedHooks = nil
 end
