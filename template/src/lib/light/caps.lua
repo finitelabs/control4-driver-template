@@ -640,7 +640,6 @@ function Caps.device(d, profile)
       errors[#errors + 1] = "levelSteps must be a whole number of steps above 0; ignored"
     end
   end
-  -- Extras where the profile offers them, unless this device has none to show.
   out.extras = profile.extras == true
   if d.extras ~= nil then
     if type(d.extras) ~= "boolean" then
