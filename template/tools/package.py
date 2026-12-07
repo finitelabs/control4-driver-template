@@ -30,9 +30,9 @@ Subcommands:
       driver.xml <copyright> names the AGPL. Any other build's package holds no
       LICENSE and no text file that names the AGPL.
 
-  package.py tag-version <tag> [<build-version>]
+  package.py tag-version <tag> [<version-digits>]
       Print DRIVER_VERSION for CI's $GITHUB_ENV from a vYYYYMMDD tag.
-      With a ten-digit build version, require vYYYYMMDDRR instead.
+      With 10 version digits, require vYYYYMMDDRR instead.
       Both formats allow a suffix.
 
   package.py check-pdfs <build>
@@ -51,8 +51,6 @@ Subcommands:
       <sort_order> of at most 1000 no other conditional in it shares. From 1001
       up is lib.conditionals', for the ones GetConditionals adds.
 """
-
-from __future__ import annotations
 
 import re
 import sys
@@ -230,13 +228,11 @@ TAG_VERSION = re.compile(
 )
 
 
-def tag_version(tag: str, build_version: str | None = None) -> int:
-    if build_version is not None and not re.fullmatch(
-        r"[0-9]{8}(?:[0-9]{2})?", build_version
-    ):
-        print("Error: build version must be YYYYMMDD or YYYYMMDDRR", file=sys.stderr)
+def tag_version(tag: str, version_digits: str = "8") -> int:
+    if version_digits not in ("8", "10"):
+        print("Error: VERSION_DIGITS must be 8 or 10", file=sys.stderr)
         return 1
-    width = len(build_version) if build_version is not None else 8
+    width = int(version_digits)
     match = TAG_VERSION.fullmatch(tag)
     if not match or len(match.group(1)) != width:
         expected = "vYYYYMMDDRR" if width == 10 else "vYYYYMMDD"

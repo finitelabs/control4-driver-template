@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from datetime import date
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -304,36 +305,45 @@ def release_versions(render):
     problems = []
     local = Path("Makefile.local")
     with restored(render, local):
-        for build, tag, expected in (
-            ("20261207", "v20261208", "20261208"),
-            ("2026120701", "v2026120702-rc1", "2026120702"),
-            ("2026120701", "v20261208", None),
-            ("20261207", "v2026120702", None),
+        for width, tag, expected in (
+            (8, "v20261208", "20261208"),
+            (10, "v2026120702-rc1", "2026120702"),
+            (10, "v20261208", None),
+            (8, "v2026120702", None),
         ):
-            (render / local).write_text(f"DRIVER_VERSION := {build}\n", encoding="utf-8")
+            (render / local).write_text(f"VERSION_DIGITS := {width}\n", encoding="utf-8")
             result = subprocess.run(
                 ["make", "--no-print-directory", "tag-version"],
                 cwd=render, env={**os.environ, "RELEASE_TAG": tag}, capture_output=True, text=True,
             )
             if expected is None:
                 if result.returncode == 0:
-                    problems.append(f"{build} accepted a tag with a different width: {tag}")
+                    problems.append(f"{width} digits accepted a tag with a different width: {tag}")
             elif result.returncode != 0 or result.stdout.strip() != f"DRIVER_VERSION={expected}":
-                problems.append(f"{tag} did not stamp {expected} for build version {build}")
+                problems.append(f"{tag} did not stamp {expected} with {width} version digits")
 
-        (render / local).write_text("DRIVER_VERSION := 2026120701\n", encoding="utf-8")
         run(["make", "preprocess"], render)
+        driver_xmls = sorted((render / "build/oss/drivers").glob("*/driver.xml"))
+        if not driver_xmls:
+            problems.append("The build produced no OSS driver.xml files")
+
+        def check_stamps(expected):
+            for driver_xml in driver_xmls:
+                version = ElementTree.parse(driver_xml).findtext("version")
+                if version != expected:
+                    problems.append(f"{driver_xml.relative_to(render)} has version {version}, want {expected}")
+
+        for width, suffix in ((8, ""), (10, "99")):
+            (render / local).write_text(f"VERSION_DIGITS := {width}\n", encoding="utf-8")
+            run(["sh", "-c", "unset DRIVER_VERSION; make update-xml-version"], render)
+            check_stamps(date.today().strftime("%Y%m%d") + suffix)
+
+        (render / local).write_text("VERSION_DIGITS := 10\nDRIVER_VERSION := 2026120701\n", encoding="utf-8")
         run(
             ["sh", "-c", 'make update-xml-version ${DRIVER_VERSION:+DRIVER_VERSION="$DRIVER_VERSION"}'],
             render, DRIVER_VERSION="2026120702",
         )
-        driver_xmls = sorted((render / "build/oss/drivers").glob("*/driver.xml"))
-        if not driver_xmls:
-            problems.append("The tag build produced no OSS driver.xml files")
-        for driver_xml in driver_xmls:
-            version = ElementTree.parse(driver_xml).findtext("version")
-            if version != "2026120702":
-                problems.append(f"{driver_xml.relative_to(render)} has version {version}, want 2026120702")
+        check_stamps("2026120702")
 
     with tempfile.TemporaryDirectory() as tmp:
         md = Path(tmp) / "CHANGELOG.md"
