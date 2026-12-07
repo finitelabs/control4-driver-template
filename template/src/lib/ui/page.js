@@ -4,7 +4,8 @@
 // way. Everything is on one object, Kit, so a page's own function of the same name never replaces the kit's.
 //   Kit.connectDriver(options)        pushes from the driver, by command, each one object; the live-link banner
 //   Kit.sendCommand(command, params)  a command to the driver's UIR handlers
-//   Kit.getJson(path)                an authenticated JSON read on this controller; rejects on failure
+//   Kit.getJson(path)                 an authenticated JSON read on this controller; rejects on failure
+//                                     or without a controller session. Reads have no demo answer.
 //   Kit.call(command, params, answer, ms)  a command, then its answer push: the push's object, or null in time
 //   Kit.follow(itemId)                another item on the same link: its pushes, commands and calls
 //   Kit.initTabs(onSwitch, options)   the page's tabs, the bar shown from two; Kit.setTabs(list, active) for a set
