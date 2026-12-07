@@ -121,9 +121,6 @@ with `copier update`.
 - `xml/`: XML parser (xml2lua)
 {%- if drivercentral %}
 - `cloud-client-byte.lua`: DriverCentral cloud licensing
-{%- else %}
-- `cloud-client-byte.lua`: DriverCentral cloud licensing, which this repo's
-  OSS-only build leaves out
 {%- endif %}
 - `version.lua`: semver comparison (used by github-updater)
 {%- if 'bitn' in vendor_modules.split() %}

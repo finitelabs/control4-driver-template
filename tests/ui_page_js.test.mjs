@@ -44,6 +44,33 @@ test("an apihost with its own scheme is used as given", async () => {
   assert.equal(posts[0].url, "http://127.0.0.1:8765/api/v1/items/1/commands");
 });
 
+test("getJson reads from the controller with the page's session", async () => {
+  const { Kit, posts, ctx } = load(ON_CONTROLLER);
+  const fetch = ctx.fetch;
+  ctx.fetch = async (...args) => ({ ...(await fetch(...args)), ok: true, json: async () => ({ items: [1] }) });
+  assert.deepEqual(await Kit.getJson("/api/v1/items?type=9"), { items: [1] });
+  assert.equal(posts[0].url, "https://ctrl.example.invalid/api/v1/items?type=9");
+  assert.equal(posts[0].opts.headers.Authorization, "Bearer tok");
+  assert.equal(posts[0].opts.redirect, "error");
+});
+
+test("getJson rejects without a session or with a path outside the controller", async () => {
+  const { Kit, posts } = load(ON_CONTROLLER);
+  await assert.rejects(Kit.getJson("https://elsewhere.invalid/items"), /relative path/);
+  await assert.rejects(Kit.getJson("//elsewhere.invalid/items"), /relative path/);
+  await assert.rejects(Kit.getJson("/\\elsewhere.invalid/items"), /stay on this controller/);
+  assert.equal(posts.length, 0);
+  await assert.rejects(load("").Kit.getJson("/api/v1/items"), /session/);
+});
+
+test("getJson rejects a failed read so a page can retain its existing data", async () => {
+  const { Kit, ctx } = load(ON_CONTROLLER);
+  ctx.fetch = async () => ({ ok: false, status: 403, json: async () => ({}) });
+  await assert.rejects(Kit.getJson("/api/v1/items"), /HTTP 403/);
+  ctx.fetch = async () => ({ ok: true, json: async () => { throw new SyntaxError("malformed JSON"); } });
+  await assert.rejects(Kit.getJson("/api/v1/items"), /malformed JSON/);
+});
+
 test("a page's own str, esc, api and sendCommand leave the kit's alone", async () => {
   const pageScript = `
     function str() { return "page"; }
