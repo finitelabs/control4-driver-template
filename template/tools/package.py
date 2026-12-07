@@ -223,7 +223,7 @@ def check_license(build: str) -> int:
 
 
 TAG_VERSION = re.compile(
-    r"v([0-9]{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01]))(?:-.+)?"
+    r"v([0-9]{4}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[0-9]{2})?)(?:-.+)?"
 )
 
 
@@ -231,12 +231,19 @@ def tag_version(tag: str) -> int:
     match = TAG_VERSION.fullmatch(tag)
     if not match:
         print(
-            f"Error: tag {tag} is not vYYYYMMDD or vYYYYMMDD-suffix, so it cannot give the driver version",
+            f"Error: tag {tag} is not vYYYYMMDD or vYYYYMMDDRR with an optional suffix",
             file=sys.stderr,
         )
         return 1
-    print(f"DRIVER_VERSION={match.group(1)}")
-    print(f"Stamping driver version {match.group(1)} from tag {tag}", file=sys.stderr)
+    version = match.group(1)
+    if int(version) > 2147483647:
+        print(
+            f"Error: driver version {version} exceeds the signed 32-bit range",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"DRIVER_VERSION={version}")
+    print(f"Stamping driver version {version} from tag {tag}", file=sys.stderr)
     return 0
 
 

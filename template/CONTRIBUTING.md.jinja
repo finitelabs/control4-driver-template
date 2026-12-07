@@ -28,9 +28,11 @@ with `copier update`.
 
 - `Makefile`: build, format, docs, package, and clean targets
 - `.github/workflows/build.yml`: CI build and packaging
-- `.github/workflows/release.yml`: tagged GitHub releases. The updater offers a
-  release only when its tag's date is later than the installed driver's version,
-  so give each release a later date than the last. A suffixed tag such as
+- `.github/workflows/release.yml`: tagged GitHub releases. The updater compares
+  a tag's numeric version to the installed driver's version. Repositories can
+  use `vYYYYMMDD` or add a two-digit revision as `vYYYYMMDDRR` for multiple
+  releases on one date. Keep increasing the numeric version, and keep using
+  numbered tags once you adopt them. A suffixed tag such as
   `v20260918-rc1` publishes as a pre-release, which only drivers on the
   Prerelease update channel pick up. Title the pull request that dates the
   changelog `release: vYYYYMMDD` (case and the colon don't matter):
@@ -375,8 +377,8 @@ on a clean tree until something has populated `build/`.
 1. **Zip**: bundle the c4z and docs folders per distribution
 
 The driver.xml step stamps today's date as the version unless `DRIVER_VERSION`
-is set. On a tag build CI sets it to the tag's date, so the tag must be
-`vYYYYMMDD` or `vYYYYMMDD-suffix` or the build fails.
+is set. On a tag build CI sets it to the tag's numeric version. Use
+`vYYYYMMDD` or `vYYYYMMDDRR`, with an optional suffix.
 
 A repo with no driver yet (no `drivers/*/driver.xml`) builds and verifies
 nothing, and CI uploads nothing, so a new repo's first pull request goes green.
@@ -416,7 +418,7 @@ formatter changes.
 
 After the build CI runs `make verify`, which runs the same locally: every
 distribution made a PDF (`verify-pdfs`), every `.c4z` is at `DRIVER_VERSION`
-when one is given (`verify-version`; CI gives the tag's date on a tag build),
+when one is given (`verify-version`; CI gives the tag's version on a tag build),
 and the tree is clean (`verify-clean`).
 
 ### Distributions
