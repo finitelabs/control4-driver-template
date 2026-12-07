@@ -30,12 +30,13 @@ with `copier update`.
 - `.github/workflows/build.yml`: CI build and packaging
 - `.github/workflows/release.yml`: tagged GitHub releases. The updater compares
   a tag's numeric version to the installed driver's version. Repositories can
-  use `vYYYYMMDD` or add a two-digit revision as `vYYYYMMDDRR` for multiple
-  releases on one date. Keep increasing the numeric version, and keep using
-  numbered tags once you adopt them. A suffixed tag such as
+  use `vYYYYMMDD` by default. To use `vYYYYMMDDRR` for multiple releases on one
+  date, set `DRIVER_VERSION` to a ten-digit number in `Makefile.local`. Local
+  builds use that version, and tag builds require a tag of the same width.
+  Keep increasing the numeric version. A suffixed tag such as
   `v20260918-rc1` publishes as a pre-release, which only drivers on the
   Prerelease update channel pick up. Title the pull request that dates the
-  changelog `release: vYYYYMMDD` (case and the colon don't matter):
+  changelog `release: vYYYYMMDD` or `release: vYYYYMMDDRR`:
   `.github/workflows/label-release-pr.yml` then labels it `skip-release-notes`,
   which `.github/release.yml` leaves out of the generated release notes. It
   labels a template update the same way: a title like
@@ -377,8 +378,8 @@ on a clean tree until something has populated `build/`.
 1. **Zip**: bundle the c4z and docs folders per distribution
 
 The driver.xml step stamps today's date as the version unless `DRIVER_VERSION`
-is set. On a tag build CI sets it to the tag's numeric version. Use
-`vYYYYMMDD` or `vYYYYMMDDRR`, with an optional suffix.
+is set. On a tag build CI sets it to the tag's numeric version after checking
+it uses the same format as a regular build. Both formats allow a suffix.
 
 A repo with no driver yet (no `drivers/*/driver.xml`) builds and verifies
 nothing, and CI uploads nothing, so a new repo's first pull request goes green.

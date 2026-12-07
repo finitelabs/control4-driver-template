@@ -299,6 +299,44 @@ def idempotent(render):
     return 0
 
 
+def release_versions(render):
+    python = str(render / ".venv" / "bin" / "python3")
+    problems = []
+    local = Path("Makefile.local")
+    with restored(render, local):
+        for build, tag, expected in (
+            ("20261207", "v20261208", "20261208"),
+            ("2026120701", "v2026120702-rc1", "2026120702"),
+            ("2026120701", "v20261208", None),
+            ("20261207", "v2026120702", None),
+        ):
+            (render / local).write_text(f"DRIVER_VERSION := {build}\n", encoding="utf-8")
+            result = subprocess.run(
+                ["make", "--no-print-directory", "tag-version"],
+                cwd=render, env={**os.environ, "RELEASE_TAG": tag}, capture_output=True, text=True,
+            )
+            if expected is None:
+                if result.returncode == 0:
+                    problems.append(f"{build} accepted a tag with a different width: {tag}")
+            elif result.returncode != 0 or result.stdout.strip() != f"DRIVER_VERSION={expected}":
+                problems.append(f"{tag} did not stamp {expected} for build version {build}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        md = Path(tmp) / "CHANGELOG.md"
+        html = Path(tmp) / "revisions.html"
+        md.write_text(
+            "## Unreleased\n\n- Unreleased entry\n\n"
+            "## v2026120702 - 2026-12-07\n\n- Numbered entry\n\n"
+            "## v20261206 - 2026-12-06\n\n- Date-only entry\n",
+            encoding="utf-8",
+        )
+        run([python, "tools/docs.py", "revisions", str(md), str(html)], render)
+        revisions = html.read_text(encoding="utf-8")
+        if "Numbered entry" not in revisions or "Date-only entry" not in revisions or "Unreleased entry" in revisions:
+            problems.append("Revisions must include both release formats and omit unreleased entries")
+    return report(problems, "Release tags follow the build version format and both formats appear in Revisions")
+
+
 def readme_images(render):
     """A README image that docs-readme failed to copy breaks nothing else in the build."""
     readme = render / "README.md"
@@ -514,6 +552,7 @@ def embedded(render):
 
 CHECKS = {
     "doc-alerts": doc_alerts,
+    "release-versions": release_versions,
     "driverless": driverless,
     "idempotent": idempotent,
     "readme-images": readme_images,

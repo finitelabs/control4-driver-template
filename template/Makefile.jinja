@@ -213,9 +213,13 @@ gen-squishy: ## Auto-generate squishy files from .c4zproj
 .PHONY: update-xml update-xml-version update-xml-modified
 update-xml: update-xml-version update-xml-modified ## Stamp version + modified in driver.xml
 
-# build.yml passes the tag's date on a tag build: the updater compares this with
+# build.yml passes the tag's version on a tag build: the updater compares this with
 # the release tag, and the runner's own date is UTC.
 DRIVER_VERSION ?= $(shell date +'%Y%m%d')
+
+.PHONY: tag-version
+tag-version: ## Print the release tag's driver version using the configured version format
+	@python3 tools/package.py tag-version "$$RELEASE_TAG" "$(DRIVER_VERSION)"
 
 update-xml-version: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \

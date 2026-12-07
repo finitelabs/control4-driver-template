@@ -30,9 +30,10 @@ Subcommands:
       driver.xml <copyright> names the AGPL. Any other build's package holds no
       LICENSE and no text file that names the AGPL.
 
-  package.py tag-version <tag>
-      Print DRIVER_VERSION=YYYYMMDD from a vYYYYMMDD or vYYYYMMDD-suffix tag,
-      for CI's $GITHUB_ENV. Exit 1 on any other tag.
+  package.py tag-version <tag> [<build-version>]
+      Print DRIVER_VERSION for CI's $GITHUB_ENV from a vYYYYMMDD tag.
+      With a ten-digit build version, require vYYYYMMDDRR instead.
+      Both formats allow a suffix.
 
   package.py check-pdfs <build>
       Exit 1 unless dist/<build>/docs holds at least one PDF.
@@ -50,6 +51,8 @@ Subcommands:
       <sort_order> of at most 1000 no other conditional in it shares. From 1001
       up is lib.conditionals', for the ones GetConditionals adds.
 """
+
+from __future__ import annotations
 
 import re
 import sys
@@ -227,21 +230,22 @@ TAG_VERSION = re.compile(
 )
 
 
-def tag_version(tag: str) -> int:
+def tag_version(tag: str, build_version: str | None = None) -> int:
+    if build_version is not None and not re.fullmatch(
+        r"[0-9]{8}(?:[0-9]{2})?", build_version
+    ):
+        print("Error: build version must be YYYYMMDD or YYYYMMDDRR", file=sys.stderr)
+        return 1
+    width = len(build_version) if build_version is not None else 8
     match = TAG_VERSION.fullmatch(tag)
-    if not match:
+    if not match or len(match.group(1)) != width:
+        expected = "vYYYYMMDDRR" if width == 10 else "vYYYYMMDD"
         print(
-            f"Error: tag {tag} is not vYYYYMMDD or vYYYYMMDDRR with an optional suffix",
+            f"Error: tag {tag} is not {expected} with an optional suffix",
             file=sys.stderr,
         )
         return 1
     version = match.group(1)
-    if int(version) > 2147483647:
-        print(
-            f"Error: driver version {version} exceeds the signed 32-bit range",
-            file=sys.stderr,
-        )
-        return 1
     print(f"DRIVER_VERSION={version}")
     print(f"Stamping driver version {version} from tag {tag}", file=sys.stderr)
     return 0
@@ -354,8 +358,8 @@ def main() -> int:
         return check_encrypted(*rest)
     elif cmd == "check-license" and len(rest) == 1:
         return check_license(rest[0])
-    elif cmd == "tag-version" and len(rest) == 1:
-        return tag_version(rest[0])
+    elif cmd == "tag-version" and len(rest) in (1, 2):
+        return tag_version(*rest)
     elif cmd == "check-pdfs" and len(rest) == 1:
         return check_pdfs(rest[0])
     elif cmd == "check-size" and len(rest) == 1:
