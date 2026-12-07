@@ -112,8 +112,10 @@ finitelabs repo as it is, and `oss` for anyone else. With `oss` alone the
 render has no DriverCentral
 secrets in `.env.default` or build.yml, no drivercentral upload, no
 `resources/drivercentral/` or `resources/documentation/images/` (the Finite Labs
-logo), no `support-code` or `dc-release` targets, and a CONTRIBUTING.md that
-names no DriverCentral workflow; `check_distributions` holds it to that.
+logo), no DriverCentral cloud client (`vendor/cloud-client-byte.lua`) or the
+tests that run it (`test/test_drivercentral.lua`, `test/dc_cloud.lua`), no
+`support-code` or `dc-release` targets, and a CONTRIBUTING.md that names no
+DriverCentral workflow; `check_distributions` holds it to that.
 Branding is separate from distributions: copier.yml derives a hidden
 `finitelabs` bool (`github_org == 'finitelabs'`), and only a finitelabs repo
 gets the Finite Labs logo (in `resources/documentation/images/` and the listing's

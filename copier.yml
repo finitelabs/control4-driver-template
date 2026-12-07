@@ -66,8 +66,6 @@ _exclude:
   - "{% if 'thermostat' not in vendor_modules.split() %}test/test_thermostat_conformance.lua{% endif %}"
   - "{% if not drivercentral %}resources/drivercentral{% endif %}"
   - "{% if not drivercentral %}resources/documentation/images{% endif %}"
-  # The cloud client is DriverCentral's commercial component, which an OSS-only build never loads: an OSS-only repo
-  # leaves it, and the tests that run it, out of its source.
   - "{% if not drivercentral %}vendor/cloud-client-byte.lua{% endif %}"
   - "{% if not drivercentral %}test/test_drivercentral.lua{% endif %}"
   - "{% if not drivercentral %}test/dc_cloud.lua{% endif %}"
