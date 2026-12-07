@@ -118,6 +118,7 @@ do
     color = false,
     colorWhileOff = "send",
     levelSteps = 255,
+    extras = false,
     fade = { kind = "device", curve = "linear", preOn = false, retimes = false, maxMs = 65535 },
     feedback = { shows = "target", waitMs = 1000, refresh = false },
   })
@@ -495,6 +496,22 @@ do
   }, { false, false, false, nil })
   local colorOnly = Caps.dynamic(Caps.device({ color = true }, profile), profile)
   T.eq("a color light that does not dim still has a color stop", colorOnly.supports_color_stop, true)
+end
+
+T.section("a device can hide the Extras its profile offers")
+do
+  local offers = profileOf({ dims = true, extras = true })
+  T.eq("the profile's Extras by default", Caps.dynamic(Caps.device({ dims = true }, offers), offers).has_extras, true)
+  local none, errors = Caps.device({ dims = true, extras = false }, offers)
+  T.eq("a device without Extras hides them", { Caps.dynamic(none, offers).has_extras, #errors }, { false, 0 })
+  local without = profileOf({ dims = true })
+  local beyond
+  beyond, errors = Caps.device({ dims = true, extras = true }, without)
+  T.eq(
+    "Extras beyond the profile are dropped",
+    { Caps.dynamic(beyond, without).has_extras, errors[1] },
+    { false, "extras is beyond the profile; dropped" }
+  )
 end
 
 T.section("a profile without fades offers no Ramp, in driver.xml and in what the proxy is told")
