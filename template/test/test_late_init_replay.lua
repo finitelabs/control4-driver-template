@@ -61,12 +61,19 @@ local function replay(name)
   OPC.Late_Init_Probe = function()
     error(PROBE_ERROR)
   end
+  local hook, reported = ON_HANDLER_ERROR, false
+  ON_HANDLER_ERROR = function(source, err)
+    reported = reported or tostring(err):find(PROBE_ERROR, 1, true) ~= nil
+    if hook then
+      return hook(source, err)
+    end
+  end
   local router, replayed = OnPropertyChanged, {}
   OnPropertyChanged = function(property)
     replayed[property] = true
     return router(property)
   end
-  local _, lateErr, out = T.capture(function()
+  local _, lateErr = T.capture(function()
     OnDriverLateInit()
   end)
   escaped = escaped .. tostring(lateErr or "")
@@ -82,7 +89,7 @@ local function replay(name)
   io.write("@@ escaped ", tostring(escaped:find(PROBE_ERROR, 1, true) ~= nil), "\n")
   io.write("@@ missed ", table.concat(missed, ", "), "\n")
   io.write("@@ probe ", tostring(replayed[PROBE] == true), "\n")
-  io.write("@@ printed ", tostring(out:find("OnPropertyChanged error", 1, true) ~= nil), "\n")
+  io.write("@@ reported ", tostring(reported), "\n")
 end
 
 if arg[1] then
@@ -119,7 +126,7 @@ for _, name in ipairs(names) do
   T.eq("the handler's error doesn't leave the late init", got.escaped, "false")
   T.eq("every property is replayed", got.missed, "")
   T.eq("the one whose handler raised too", got.probe, "true")
-  T.eq("and the router prints that handler's error", got.printed, "true")
+  T.eq("and the router hands that handler's error to the driver's hook", got.reported, "true")
   if not got.loaded then
     print(out)
   end
