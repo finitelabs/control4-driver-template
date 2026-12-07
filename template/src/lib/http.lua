@@ -66,8 +66,8 @@ end
 --- @field body string|table<string, any> The body of the response.
 --- @field refused? any What `onHeaders` refused the answer with.
 --- @field tooLarge? boolean The body passed `maxBytes`.
---- @field timedOut? boolean The transfer ran out of time. Reported only with `maxBytes`, `onHeaders`, `privateUrl` or
---- `maxRedirects`.
+--- @field timedOut? boolean The transfer ran out of time. Reported only with `maxBytes`, `onHeaders`, `privateUrl`,
+--- `maxRedirects` or `rawBody`.
 
 --- @param code any
 --- @return boolean passing A response on the way to the answer: an interim response or a redirect.
