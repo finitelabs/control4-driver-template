@@ -13,7 +13,7 @@
 --   4. MakeURL keeps a query key whose value is empty, as upstream URL 30 does, and a key
 --      with no "=" as an empty value. URL 29 raised on both, and URL 30 still raises on the second.
 --
--- test/test_url_json.lua covers 3, and test/test_url_query.lua covers 4.
+-- test/test_url_json.lua covers 3 and 4.
 
 COMMON_URL_VER = 29
 
