@@ -321,6 +321,16 @@ def release_versions(render):
             elif result.returncode != 0 or result.stdout.strip() != f"DRIVER_VERSION={expected}":
                 problems.append(f"{tag} did not stamp {expected} for build version {build}")
 
+        (render / local).write_text("DRIVER_VERSION := 2026120701\n", encoding="utf-8")
+        run(["make", "preprocess"], render)
+        run(
+            ["sh", "-c", 'make update-xml-version ${DRIVER_VERSION:+DRIVER_VERSION="$DRIVER_VERSION"}'],
+            render, DRIVER_VERSION="2026120702",
+        )
+        version = ElementTree.parse(render / "build/oss" / EXAMPLE / "driver.xml").findtext("version")
+        if version != "2026120702":
+            problems.append(f"The tag build stamped {version} instead of 2026120702")
+
     with tempfile.TemporaryDirectory() as tmp:
         md = Path(tmp) / "CHANGELOG.md"
         html = Path(tmp) / "revisions.html"
