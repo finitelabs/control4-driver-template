@@ -1854,7 +1854,7 @@ function C4:GetCapabilityById(deviceId, name)
   return shim_capabilities[tostring(name)] or ""
 end
 
--- C4:GetCapability answers the same capabilities from the driver's own driver.xml, and nil for one it lacks.
+-- C4:GetCapability answers nil, not "", for a capability driver.xml lacks.
 function C4:GetCapability(name)
   return shim_capabilities[tostring(name)]
 end
