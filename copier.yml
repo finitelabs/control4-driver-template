@@ -180,6 +180,11 @@ embedded_drivers:
   validator: >-
     {% for pair in embedded_drivers.split() %}{% if not pair | regex_search('^[A-Za-z0-9_-]+:[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$') %}{{ pair }} is not <host>:<driver>[,<driver>...], each a drivers/ folder name. {% endif %}{% endfor %}
 
+numbered_releases:
+  type: bool
+  help: "Tag releases vYYYYMMDDRR, a two-digit revision after the date, so a repo can cut more than one release on a date. It can't be turned off later: a vYYYYMMDD tag would rank below every numbered release before it."
+  default: false
+
 stale_issues:
   type: bool
   help: "Ping inactive issues, then close them, unless an exempt author opened them"

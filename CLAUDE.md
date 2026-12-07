@@ -155,12 +155,14 @@ update`, even when it keeps its own icons under another name.
 
 **Only `.jinja` files have their contents rendered**, with the suffix stripped on
 the way out — currently `Makefile`, `CONTRIBUTING.md`, `CHANGELOG.md`,
-`.env.default`, `src/lib/drivercentral.lua`, the build and stale workflows,
-`tools/github-setup`, the
+`.env.default`, `src/lib/drivercentral.lua`, the build, stale and
+release-PR label workflows, `tools/github-setup`, `tools/package.py` and
+`tools/test_package.py`, the
 DriverCentral marketing pages under `resources/drivercentral/`, and the
 answers file. Everything else
-is copied byte for byte, so `{{` in a `.lua` or `.py` file passes straight
-through and is not a template error. In `tools/github-setup.jinja` a bash
+is copied byte for byte, so `{{` in any other `.lua` or `.py` file passes
+straight through and is not a template error. In the label workflow GitHub's
+`${{ }}` expressions sit in a `{% raw %}` block. In `tools/github-setup.jinja` a bash
 `${#var}` would open a Jinja comment.
 The corollary is the one that bites: adding `{{ project_name }}` to a file that
 is not named `.jinja` silently ships the literal braces to ten repos.
