@@ -573,6 +573,20 @@ do
   end
 end
 
+T.section("a Director without GetCapabilityById draws the same surface from GetCapability")
+do
+  local Fixture = require("caps_fixture")
+  local ProxyCapabilities = require("lib.proxy-capabilities")
+  local whole = { api = 2, dims = true, color = true, cct = true, fades = true, extras = true }
+  ShimSetCapabilities(Fixture.capabilities(whole))
+  local byId = C4.GetCapabilityById
+  C4.GetCapabilityById = nil
+  local got, errors = Caps.load(Fixture.given(whole), ProxyCapabilities.reader("dimmer"))
+  C4.GetCapabilityById = byId
+  T.eq("no errors", errors, {})
+  T.eq("the same surface", got, profileOf(whole))
+end
+
 T.section("driver.xml held to the surface it declares: each error names the capability")
 do
   local Fixture = require("caps_fixture")

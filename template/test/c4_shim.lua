@@ -1854,6 +1854,11 @@ function C4:GetCapabilityById(deviceId, name)
   return shim_capabilities[tostring(name)] or ""
 end
 
+-- C4:GetCapability answers the same capabilities from the driver's own driver.xml, and nil for one it lacks.
+function C4:GetCapability(name)
+  return shim_capabilities[tostring(name)]
+end
+
 local shim_room = 1
 --- The room this driver is in, for C4:RoomGetId.
 function ShimSetRoom(roomId)
