@@ -167,6 +167,7 @@ export function load(search = "", { scripts = [], pageScript, answer, token, has
     console,
     btoa,
     atob,
+    URL,
     Event,
     io: { connect: () => socket },
     addEventListener() {},
