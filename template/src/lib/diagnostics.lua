@@ -1083,7 +1083,10 @@ local function splitReport(text, max)
     end
     current = current .. line
   end
-  table.insert(parts, (current:gsub("\n$", "")))
+  -- On Lua 5.1 a text ending in a newline leaves a lone "\n" line, which must not become an empty part.
+  if current ~= "\n" or #parts == 0 then
+    table.insert(parts, (current:gsub("\n$", "")))
+  end
   return parts
 end
 

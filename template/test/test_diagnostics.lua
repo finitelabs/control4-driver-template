@@ -339,6 +339,11 @@ do
   T.eq("lines kept whole, each part but the last ending in its newline", split, { "aaaa\nbbbb\n", "cc" })
   T.eq("a part never goes over", Diagnostics._splitReport("aaaa\nbbbb\ncc", 9), { "aaaa\n", "bbbb\ncc" })
   T.eq("an empty report is one empty part", Diagnostics._splitReport("", 10), { "" })
+  T.eq(
+    "a report ending in a newline adds no empty part",
+    Diagnostics._splitReport("aaaa\nbbbb\n", 5),
+    { "aaaa\n", "bbbb\n" }
+  )
   local long = {}
   for i = 1, 3000 do
     long[i] = string.format("line %04d of the report, padded out to a fair length", i)
