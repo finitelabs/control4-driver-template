@@ -11,7 +11,16 @@
 //   Kit.initTabs(onSwitch, options)   the page's tabs, the bar shown from two; Kit.setTabs(list, active) for a set
 //                                     built per state; Kit.switchTab(name); the open tab kept in the address
 //   Kit.initPropertiesCard(el, options)  the properties card, for a driver whose lib.ui.tab-properties serves it;
-//                                     options.exclude leaves out properties the page shows elsewhere
+//                                     options.exclude leaves out properties the page shows elsewhere,
+//                                     options.sections ([{ el, names, apply }]) draws the named properties in
+//                                     the page's own elements instead, each in its own card or an element
+//                                     marked data-property-section, which hides while it is empty; a page that
+//                                     rebuilds them passes sections again (apply: a button label, to set the
+//                                     value when its form is submitted, not on each change),
+//                                     options.labels ({ name: label }) shows a property under another label,
+//                                     options.readouts (true) shows every read-only property as text, and
+//                                     options.afterRender runs after each redraw; a list property whose driver
+//                                     adds choice_labels ({ choice: label }) shows each label
 //   Kit.demoMode(answer)              outside Composer: the demo banner, and commands answered by the page's demo
 //   Kit.deliver(command, data)        hands a demo answer to the page as a push would arrive
 //   Kit.esc, Kit.str, Kit.ago         text made safe for HTML; a value as text; a time as "5 min ago"
@@ -548,43 +557,80 @@ var Kit = (function () {
   // The properties card: a page gives it an element inside a card, and the card hides until there is something to
   // show. It asks the driver for the properties on each connect and after each change, a change sends _SET_PROPERTY,
   // a refusal (PROPERTY_ERROR) shows under its field, and a change made in Composer redraws the card at once. A page that redraws the
-  // card's element calls initPropertiesCard again with the new one.
-  var props = { el: null, list: [], errors: {}, exclude: [] };
+  // card's element calls initPropertiesCard again with the new one. A section's element sits in its own card, or in an
+  // element marked data-property-section, which hides while the section is empty. A list property whose driver adds
+  // choice_labels ({ choice: label }) shows each label and sets the choice.
+  var props = { el: null, list: [], errors: {}, exclude: [], sections: [], labels: {}, regions: [] };
   var linked = false; // the driver's pushes are subscribed
 
   function initPropertiesCard(el, options) {
     props.el = el;
-    if (options && options.exclude) props.exclude = options.exclude;
+    // Each option stays as the last call gave it, so a page that redraws the card's element passes only the element.
+    options = options || {};
+    ["exclude", "sections", "labels", "readouts", "afterRender"].forEach(function (name) {
+      // exclude is taken only when set, as it always was.
+      if (name === "exclude" ? options.exclude : options[name] !== undefined) props[name] = options[name];
+    });
+    props.regions = [el].concat(props.sections.map(function (section) { return section.el; }));
     // A card set up after the connect (a page that draws it with its first state) asks for itself.
     if (!props.list.length && linked) askProperties();
-    el.classList.add("kit-props");
-    el.addEventListener("change", function (e) {
-      var name = e.target.dataset.prop;
-      if (!name) return;
-      var value = e.target.value;
-      e.target.blur();
-      if (props.errors[name]) {
-        delete props.errors[name];
-        e.target.classList.remove("input-error");
-        var shown = e.target.parentNode.querySelector(".perror");
-        if (shown) shown.parentNode.removeChild(shown);
-      }
-      sendCommand("_SET_PROPERTY", { property: name, value: value });
+    props.regions.forEach(function (region) {
+      region.classList.add("kit-props");
+      listenTo(region);
     });
     renderProperties();
+  }
+
+  // Once per element, so a page that sets the card up again with the same element sends one _SET_PROPERTY a change.
+  function listenTo(el) {
+    if (el.kitPropertiesListening) return;
+    el.kitPropertiesListening = true;
+    el.addEventListener("change", function (e) {
+      if (!e.target.dataset.prop || e.target.closest("form[data-property-apply]")) return;
+      // A push held while the field was focused waits for the push this change brings, as before.
+      props.pendingRender = false;
+      e.target.blur();
+      setProperty(e.target);
+    });
+    // A section given apply sets its value when its form is submitted, not on each change.
+    el.addEventListener("submit", function (e) {
+      if (!e.target.matches("form[data-property-apply]")) return;
+      e.preventDefault();
+      // As a change does: the field is left, and a held push waits for the one this brings.
+      props.pendingRender = false;
+      if (e.target.contains(document.activeElement)) document.activeElement.blur();
+      setProperty(e.target.querySelector("[data-prop]"));
+    });
+    // A push that came while a field was being edited redraws once the field is left.
+    el.addEventListener("focusout", function () {
+      if (props.pendingRender) setTimeout(renderProperties, 0);
+    });
+  }
+
+  function setProperty(control) {
+    var name = control.dataset.prop;
+    if (props.errors[name]) {
+      delete props.errors[name];
+      control.classList.remove("input-error");
+      var shown = document.getElementById(control.id + "-error");
+      if (shown) shown.parentNode.removeChild(shown);
+    }
+    sendCommand("_SET_PROPERTY", { property: name, value: control.value });
   }
 
   function propertyControl(p, id, failed) {
     var attrs = ' id="' + id + '" data-prop="' + esc(p.name) + '"' + (failed ? ' class="input-error"' : "");
     if (p.readonly) return '<input type="text"' + attrs + ' value="' + esc(p.value) + '" title="' + esc(p.value) + '" disabled>';
     if (p.choices) {
+      var labels = p.choice_labels || {};
       return (
         "<select" +
         attrs +
         ">" +
         p.choices
           .map(function (c) {
-            return "<option" + (c === p.value ? " selected" : "") + ">" + esc(c) + "</option>";
+            var label = labels[c];
+            return "<option" + (label ? ' value="' + esc(c) + '"' : "") + (c === p.value ? " selected" : "") + ">" + esc(label || c) + "</option>";
           })
           .join("") +
         "</select>"
@@ -596,36 +642,56 @@ var Kit = (function () {
     return '<input type="text"' + attrs + ' value="' + esc(p.value) + '">';
   }
 
-  function propertyCell(p, i) {
+  function errorLine(id, message) {
+    return '<div id="' + id + '-error" role="status" class="perror">' + esc(message) + "</div>";
+  }
+
+  function propertyCell(p, i, apply) {
     var id = "prop-" + i;
+    var label = props.labels[p.name] || p.name;
+    if (props.readouts && p.readonly) {
+      return '<dl class="readout"><dt>' + esc(label) + "</dt><dd>" + esc(p.value) + "</dd>" +
+        (p.description ? '<dd class="pdesc">' + esc(p.description) + "</dd>" : "") + "</dl>";
+    }
+    var description = p.description ? '<div class="pdesc">' + esc(p.description) + "</div>" : "";
     var failed = props.errors[p.name];
-    return (
-      '<div><label for="' + id + '">' + esc(p.name) + "</label>" + propertyControl(p, id, failed) +
-      (failed ? '<div class="perror">' + esc(failed) + "</div>" : "") +
-      (p.description ? '<div class="pdesc">' + esc(p.description) + "</div>" : "") +
-      "</div>"
-    );
+    var control = propertyControl(p, id, failed);
+    if (p.readonly) apply = null;
+    if (apply) control = '<div class="property-entry">' + control + '<button type="submit" class="btn btn-outline">' + esc(apply) + "</button></div>";
+    var cell = '<label for="' + id + '">' + esc(label) + "</label>" + control + (failed ? errorLine(id, failed) : "") + description;
+    // novalidate: the driver, not the browser, refuses a value, as a change's refusal does.
+    return apply ? "<form data-property-apply novalidate>" + cell + "</form>" : "<div>" + cell + "</div>";
   }
 
   function renderProperties() {
-    var el = props.el;
-    if (!el) return;
-    // A push must not swap a control out from under the one being edited; the next push catches up.
-    if (el.contains(document.activeElement)) return;
-    var groups = [];
+    if (!props.el) return;
+    // A push must not swap a control out from under the one being edited; it redraws once the field is left.
+    props.pendingRender = props.regions.some(function (region) { return region.contains(document.activeElement); });
+    if (props.pendingRender) return;
+    var buckets = props.regions.map(function () { return []; });
     props.list.forEach(function (p, i) {
       if (props.exclude.indexOf(p.name) >= 0) return;
+      var section = props.sections.findIndex(function (s) { return s.names.indexOf(p.name) >= 0; });
+      var groups = buckets[section + 1];
       var g = groups[groups.length - 1];
       if (!g || g.name !== p.group) groups.push((g = { name: p.group, html: [] }));
-      g.html.push(propertyCell(p, i));
+      g.html.push(propertyCell(p, i, section >= 0 && props.sections[section].apply));
     });
-    var card = el.closest(".card") || el;
-    card.hidden = groups.length === 0;
-    el.innerHTML = groups
-      .map(function (g) {
-        return (g.name ? '<div class="pgroup">' + esc(g.name) + "</div>" : "") + '<div class="pfields">' + g.html.join("") + "</div>";
-      })
-      .join("");
+    props.regions.forEach(function (region, i) {
+      (region.closest("[data-property-section]") || region.closest(".card") || region).hidden = buckets[i].length === 0;
+      region.innerHTML = buckets[i]
+        .map(function (g) {
+          return (g.name ? '<div class="pgroup">' + esc(g.name) + "</div>" : "") + '<div class="pfields">' + g.html.join("") + "</div>";
+        })
+        .join("");
+    });
+    if (props.afterRender) {
+      try {
+        props.afterRender();
+      } catch (e) {
+        console.error("The properties card's afterRender:", e);
+      }
+    }
   }
 
   // A change can change the list too (a Support Code widens Log Level's choices), so the card asks again, once for a
@@ -657,10 +723,23 @@ var Kit = (function () {
   function markPropertyError(name, message) {
     if (!name) return;
     props.errors[name] = str(message);
-    // Only its own field redraws: another may be being edited.
+    // Only its own field shows it, in place, so a field being edited keeps its focus and what was typed.
     props.list.forEach(function (p, i) {
       var control = document.getElementById("prop-" + i);
-      if (p.name === name && control) control.parentNode.outerHTML = propertyCell(p, i);
+      if (p.name !== name || !control) return;
+      // A list goes back to its value, so the refused choice can be picked again; a typed value stays to correct.
+      if (control.tagName === "SELECT") control.value = p.value;
+      control.classList.add("input-error");
+      var shown = document.getElementById(control.id + "-error");
+      if (!shown) {
+        shown = document.createElement("div");
+        shown.setAttribute("id", control.id + "-error");
+        shown.setAttribute("role", "status");
+        shown.className = "perror";
+        var after = control.closest(".property-entry") || control;
+        after.parentNode.insertBefore(shown, after.nextSibling);
+      }
+      shown.textContent = props.errors[name];
     });
   }
 
