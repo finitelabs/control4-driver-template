@@ -430,7 +430,7 @@ local function fahrenheitOnline(scale, reportScale)
   return t, adapter
 end
 
-T.section("reportScale F: the proxy is told the device's own Fahrenheit numbers, unrounded, whatever it displays")
+T.section("reportScale F: the proxy is told the device's own Fahrenheit numbers, not rounded to what it displays")
 do
   for _, D in ipairs({ "C", "F" }) do
     fahrenheitOnline(D, "F")
@@ -460,7 +460,7 @@ do
   T.eq("an unchanged report still tells nothing", #sent, 0)
 end
 
-T.section("reportScale C: the device's Celsius numbers, unrounded, though the proxy displays F")
+T.section("reportScale C: the device's Celsius numbers, not rounded to the display, though the proxy displays F")
 do
   local t = online("F", dual({ reportScale = "C" }))
   t:report({ kind = "push", temperature = 21.37, heat = 20.3 })

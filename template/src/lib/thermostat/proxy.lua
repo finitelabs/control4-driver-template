@@ -205,29 +205,27 @@ function ThermostatProxy:sync(view, force)
   end
   local res = Scale.resolution(device.step)
   local tres = Scale.resolution(device.temperatureStep)
-  local inputScale = device.reportScale or D
-  -- In reportScale a temperature's params don't follow the display scale, so a scale told re-tells them.
+  local toldScale = device.reportScale or D
   local again = scaleTold and device.reportScale ~= nil
   --- @param c number
   --- @param r ThermostatResolution
   --- @return string
   local function temp(c, r)
     if device.reportScale then
-      local value = inputScale == "F" and Scale.c2f(c) or c
-      return tostring(math.floor(value * 1e9 + 0.5) / 1e9)
+      return Scale.format(Scale.toScale(c, device.reportScale))
     end
     return Scale.format(Scale.shown(c, D, r))
   end
   local v = view.values
   if view.temperature ~= nil then
-    tell("TEMPERATURE_CHANGED", { TEMPERATURE = temp(view.temperature, tres), SCALE = inputScale }, again)
+    tell("TEMPERATURE_CHANGED", { TEMPERATURE = temp(view.temperature, tres), SCALE = toldScale }, again)
   end
   if device.outdoor and view.outdoor ~= nil then
-    tell("OUTDOOR_TEMPERATURE_CHANGED", { TEMPERATURE = temp(view.outdoor, tres), SCALE = inputScale }, again)
+    tell("OUTDOOR_TEMPERATURE_CHANGED", { TEMPERATURE = temp(view.outdoor, tres), SCALE = toldScale }, again)
   end
   for _, kind in ipairs({ "heat", "cool", "single" }) do
     if device.ranges[kind] and v[kind] ~= nil then
-      tell(SETPOINT_NOTIFY[kind], { SETPOINT = temp(v[kind], res), SCALE = inputScale }, again)
+      tell(SETPOINT_NOTIFY[kind], { SETPOINT = temp(v[kind], res), SCALE = toldScale }, again)
     end
   end
   if v.hvacMode ~= nil then
