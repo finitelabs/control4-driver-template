@@ -735,6 +735,14 @@ driver gives it four things:
 A device takes `driver.xml`'s setpoint model, ranges and mode lists unless it
 declares its own, so each is written once.
 
+A `driver.xml` with `has_temperature` False and `has_humidity` True is a
+humidity-only proxy: it declares no temperature setpoint or binding, the proxy
+hears no HVAC or hold list and can't change scale, and the current humidity is
+shown on the temperature dial Navigator opens on.
+
+A device's `humidity.step` (a whole percent, default 1) is its humidity
+setpoints' step.
+
 Controls that belong to the driver rather than a device, an account's sign-in
 for one, go in the profile's `extras` as a list of sections, with `has_extras`
 True in `driver.xml`. They show from `thermostat:start()` on, connected or not,

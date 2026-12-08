@@ -27,8 +27,9 @@ Types.API = 2
 --- percent from 0 to 100. The library converts and rounds only what the proxy is told.
 
 --- The setpoints a device has. "single": one setpoint, whatever the mode. "heat": a heat setpoint only.
---- "cool": a cool setpoint only. "dual": a heat and a cool setpoint, with Auto between them.
---- @alias ThermostatSetpoints "single"|"heat"|"cool"|"dual"
+--- "cool": a cool setpoint only. "dual": a heat and a cool setpoint, with Auto between them. "none": no
+--- temperature setpoint, a humidity-only proxy's model.
+--- @alias ThermostatSetpoints "single"|"heat"|"cool"|"dual"|"none"
 
 --- @alias ThermostatSetpointKind "heat"|"cool"|"single"
 --- @alias ThermostatHumidityKind "humidify"|"dehumidify"
@@ -89,6 +90,7 @@ Types.API = 2
 --- @class ThermostatHumidity
 --- @field current boolean|nil It reports the room's humidity. Default false.
 --- @field setpoints ThermostatHumiditySetpoints|nil The humidity setpoints it has. Default none.
+--- @field step integer|nil Humidity step, a whole percent of 1 or more. Default 1.
 --- @field deadband integer|nil Percent between the humidify and dehumidify setpoints, "both" only. Default 10.
 
 --- A remote temperature sensor's handling.
@@ -139,7 +141,8 @@ Types.API = 2
 --- @field hvacModes string[]|nil Its HVAC modes, from the surface's. Default the surface's.
 --- @field fanModes string[]|nil From the surface's, or any with customFanModes. Default the surface's; {} for none.
 --- @field holdModes string[]|nil From the surface's, "device" holds only. Default the surface's.
---- @field humidityModes string[]|nil From the surface's. Default the surface's; {} for none.
+--- @field humidityModes string[]|nil Any; the surface's is only the list the proxy starts with. Default the
+---   surface's; {} for none.
 --- @field humidity ThermostatHumidity|nil Default none.
 --- @field humidityRanges table<ThermostatHumidityKind, ThermostatRange>|nil Percent. Default 0 to 100.
 --- @field outdoor boolean|nil It reports an outdoor temperature. Default false.
@@ -326,6 +329,8 @@ Types.API = 2
 --- @field humidityModes string[]|nil humidity_modes.
 --- @field humidityStates string[]|nil humidity_states.
 --- @field humidity boolean has_humidity.
+--- @field humidityOnly boolean has_temperature False with has_humidity True: model "none", and no temperature,
+---   scale, HVAC mode or hold.
 --- @field outdoor boolean has_outdoor_temperature.
 --- @field presets boolean can_preset.
 --- @field schedule ThermostatSchedule|nil "presets" with can_preset_schedule, "entries" with scheduling.

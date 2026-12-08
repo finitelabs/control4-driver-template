@@ -586,5 +586,234 @@ do
   T.eq("told", last("HUMIDIFY_SETPOINT_CHANGED"), { SETPOINT = "59" })
 end
 
+T.section("humidity.step: a setpoint lands on the step from the range's min, and INC and DEC move one step")
+do
+  local _, adapter = online(
+    "C",
+    dual({
+      humidity = { current = true, setpoints = "humidify", step = 5 },
+      humidityRanges = { humidify = { min = 10, max = 60 } },
+    })
+  )
+  ReceivedFromProxy(PROXY, "SET_SETPOINT_HUMIDIFY", { SETPOINT = "43" })
+  T.eq("on the step", adapter.sent[#adapter.sent].humidify, 45)
+  T.eq("told", last("HUMIDIFY_SETPOINT_CHANGED"), { SETPOINT = "45" })
+  ReceivedFromProxy(PROXY, "INC_SETPOINT_HUMIDIFY", {})
+  T.eq("up one step", adapter.sent[#adapter.sent].humidify, 50)
+  ReceivedFromProxy(PROXY, "DEC_SETPOINT_HUMIDIFY", {})
+  ReceivedFromProxy(PROXY, "DEC_SETPOINT_HUMIDIFY", {})
+  T.eq("down two", adapter.sent[#adapter.sent].humidify, 40)
+  ReceivedFromProxy(PROXY, "SET_SETPOINT_HUMIDIFY", { SETPOINT = "75" })
+  T.eq("held in the range", adapter.sent[#adapter.sent].humidify, 60)
+  ReceivedFromProxy(PROXY, "INC_SETPOINT_HUMIDIFY", {})
+  T.eq("and stepping past it holds it there", last("HUMIDIFY_SETPOINT_CHANGED"), { SETPOINT = "60" })
+end
+
+T.section("a whole-percent step from a range whose min is not whole lands where it did before steps")
+do
+  local _, adapter = online(
+    "C",
+    dual({
+      humidity = { current = true, setpoints = "humidify" },
+      humidityRanges = { humidify = { min = 30.5, max = 60 } },
+    })
+  )
+  ReceivedFromProxy(PROXY, "SET_SETPOINT_HUMIDIFY", { SETPOINT = "40" })
+  T.eq("the percent asked", adapter.sent[#adapter.sent].humidify, 40)
+  ReceivedFromProxy(PROXY, "SET_SETPOINT_HUMIDIFY", { SETPOINT = "20" })
+  T.eq("the least whole percent in the range", adapter.sent[#adapter.sent].humidify, 31)
+end
+
+T.section("a device's own humidity mode, beyond driver.xml's, is offered and taken")
+do
+  local t, adapter = fresh({ record = { letter = "C", chosen = true } })
+  t:start()
+  t:declare(dual({ humidity = { current = true }, humidityModes = { "Off", "Sleep" } }))
+  t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", humidityMode = "Off" })
+  T.eq("offered", last("ALLOWED_HUMIDITY_MODES_CHANGED"), { MODES = "Off,Sleep" })
+  ReceivedFromProxy(PROXY, "SET_MODE_HUMIDITY", { MODE = "Sleep" })
+  T.eq("taken", adapter.sent[#adapter.sent].humidityMode, "Sleep")
+  T.eq("told", last("HUMIDITY_MODE_CHANGED"), { MODE = "Sleep" })
+end
+
+T.section("a thermostat with temperature: its room on the dial, its scale and lists, and offline tells no capabilities")
+do
+  local t = fresh({ record = { letter = "C", chosen = true } })
+  t:start()
+  T.eq("no capabilities while it starts", #told("DYNAMIC_CAPABILITIES_CHANGED"), 0)
+  T.eq("its scale", last("SCALE_CHANGED"), { SCALE = "C" })
+  t:declare(dual({ humidity = { current = true } }))
+  t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", humidity = 40 })
+  T.eq("the room on the dial", told("TEMPERATURE_CHANGED"), { { TEMPERATURE = "21", SCALE = "C" } })
+  T.eq("the humidity", last("HUMIDITY_CHANGED"), { HUMIDITY = "40" })
+  T.eq("its HVAC modes", last("ALLOWED_HVAC_MODES_CHANGED").MODES, "Off,Heat,Cool,Auto")
+  T.eq("its hold modes", last("ALLOWED_HOLD_MODES_CHANGED"), { MODES = "Off,Permanent" })
+  local caps = last("DYNAMIC_CAPABILITIES_CHANGED")
+  T.eq("scale and temperature", { caps.CAN_CHANGE_SCALE, caps.HAS_TEMPERATURE }, { "true", "true" })
+  sent = {}
+  t:lost()
+  T.eq("offline tells only CONNECTION", order(), { "CONNECTION" })
+end
+
+--- A humidifier: driver.xml says has_temperature False with has_humidity True.
+local HUMIDIFIER = {
+  api = Types.API,
+  proxy = PROXY,
+  setpoints = { "none" },
+  humidity = true,
+  humidityOnly = true,
+  humidityModes = { "Off", "Auto" },
+  humidityStates = { "Off", "Humidifying" },
+}
+
+local function humidifier()
+  return {
+    humidity = { current = true, setpoints = "humidify", step = 5 },
+    humidityRanges = { humidify = { min = 10, max = 90 } },
+    humidityModes = { "Off", "Auto", "Sleep" },
+  }
+end
+
+T.section("a humidity-only proxy starts with no scale and its humidity controls withdrawn")
+do
+  local t = fresh({ profile = HUMIDIFIER, record = { letter = "C", chosen = true }, var = "CELSIUS" })
+  t:start()
+  T.eq("CONNECTION false first", sent[1] and sent[1].params, { CONNECTED = "false" })
+  T.eq(
+    "its humidity controls withdrawn",
+    last("DYNAMIC_CAPABILITIES_CHANGED"),
+    { CAN_HUMIDIFY = "false", CAN_DEHUMIDIFY = "false", HAS_HUMIDITY = "false", HAS_TEMPERATURE = "false" }
+  )
+  T.eq("no scale told", #told("SCALE_CHANGED"), 0)
+  T.eq("no temperature told", #told("TEMPERATURE_CHANGED"), 0)
+end
+
+T.section("online, a humidity-only proxy hears no HVAC or hold list, and its humidity on the temperature dial")
+do
+  local t, adapter = fresh({ profile = HUMIDIFIER })
+  t:start()
+  t:declare(humidifier())
+  sent = {}
+  t:report({ kind = "push", humidity = 41.6, humidify = 40, humidityMode = "Auto", humidityState = "Humidifying" })
+  local o = order()
+  T.eq("CONNECTION true last", { o[#o], last("CONNECTION") }, { "CONNECTION", { CONNECTED = "true" } })
+  for _, name in ipairs({
+    "ALLOWED_HVAC_MODES_CHANGED",
+    "ALLOWED_HOLD_MODES_CHANGED",
+    "HVAC_MODE_CHANGED",
+    "HOLD_MODE_CHANGED",
+  }) do
+    T.eq("no " .. name, #told(name), 0)
+  end
+  T.eq("the scale the humidity is told in, once", told("SCALE_CHANGED"), { { SCALE = "F" } })
+  T.eq("its own humidity modes", last("ALLOWED_HUMIDITY_MODES_CHANGED"), { MODES = "Off,Auto,Sleep" })
+  T.eq("the humidity", last("HUMIDITY_CHANGED"), { HUMIDITY = "42" })
+  T.eq(
+    "the same number on the temperature dial, in the project's scale",
+    told("TEMPERATURE_CHANGED"),
+    { { TEMPERATURE = "42", SCALE = "F" } }
+  )
+  local caps = last("DYNAMIC_CAPABILITIES_CHANGED")
+  T.eq(
+    "capabilities",
+    { caps.CAN_CHANGE_SCALE, caps.HAS_TEMPERATURE, caps.HAS_HUMIDITY, caps.CAN_HUMIDIFY, caps.CAN_HEAT },
+    { "false", "true", "true", "true", "false" }
+  )
+  T.eq("the humidity step is the setpoint's resolution", caps.HUMIDIFY_SETPOINT_RESOLUTION, "5")
+  t:report({ kind = "push", humidity = 50 })
+  T.eq("a new humidity moves the dial", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "50", SCALE = "F" })
+  ReceivedFromProxy(PROXY, "INC_SETPOINT_HUMIDIFY", {})
+  T.eq("its setpoint steps by its step", adapter.sent[#adapter.sent].humidify, 45)
+  ReceivedFromProxy(PROXY, "SET_MODE_HUMIDITY", { MODE = "Sleep" })
+  T.eq("its own mode is taken", adapter.sent[#adapter.sent].humidityMode, "Sleep")
+  T.eq("and carries no hold", adapter.sent[#adapter.sent].holdMode, nil)
+  sent = {}
+  ReceivedFromProxy(PROXY, "SET_SCALE", { SCALE = "CELSIUS" })
+  OnWatchedVariableChanged(PROXY_DEVICE, 1100, "CELSIUS")
+  T.eq("a scale is not taken", { #told("SCALE_CHANGED"), #told("TEMPERATURE_CHANGED") }, { 0, 0 })
+  T.eq("nor persisted", persist:get("thermostat_scale"), nil)
+  sent = {}
+  t:lost()
+  T.eq("lost: CONNECTION false", last("CONNECTION"), { CONNECTED = "false" })
+  T.eq(
+    "and the humidity controls withdrawn",
+    last("DYNAMIC_CAPABILITIES_CHANGED"),
+    { CAN_HUMIDIFY = "false", CAN_DEHUMIDIFY = "false", HAS_HUMIDITY = "false", HAS_TEMPERATURE = "false" }
+  )
+  t:report({ kind = "push", humidity = 55 })
+  T.eq("a report reconnects", last("CONNECTION"), { CONNECTED = "true" })
+  T.eq("and tells the controls again", last("DYNAMIC_CAPABILITIES_CHANGED").CAN_HUMIDIFY, "true")
+  T.eq("and the dial again", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "55", SCALE = "F" })
+end
+
+T.section("on a Celsius project, a humidity-only proxy that holds F is told C, the scale of its humidity")
+do
+  local t = fresh({ profile = HUMIDIFIER, scale = "CELSIUS", var = "FAHRENHEIT" })
+  t:start()
+  t:declare(humidifier())
+  t:report({ kind = "push", humidity = 40 })
+  T.eq("the scale", told("SCALE_CHANGED"), { { SCALE = "C" } })
+  T.eq("the humidity in it", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "40", SCALE = "C" })
+  T.eq("as the proxy shows it", last("DYNAMIC_CAPABILITIES_CHANGED").CAN_CHANGE_SCALE, "false")
+end
+
+T.section("a humidity-only device that reports a temperature: the dial shows only its humidity")
+do
+  local t = fresh({ profile = HUMIDIFIER })
+  t:start()
+  t:declare(humidifier())
+  t:report({ kind = "push", temperature = 21, humidity = 40, humidify = 40 })
+  t:report({ kind = "push", temperature = 22, humidity = 40 })
+  ReceivedFromProxy(PROXY, "SET_SETPOINT_HUMIDIFY", { SETPOINT = "50" })
+  T.eq("the humidity, told once", told("TEMPERATURE_CHANGED"), { { TEMPERATURE = "40", SCALE = "F" } })
+end
+
+T.section("a humidity-only proxy with library holds is told no hold")
+do
+  local whole = {}
+  for k, v in pairs(HUMIDIFIER) do
+    whole[k] = v
+  end
+  whole.presets, whole.schedule, whole.holds = true, "presets", "library"
+  local t = fresh({ profile = whole })
+  t:start()
+  t:declare(humidifier())
+  t:report({ kind = "push", humidity = 40, humidify = 40 })
+  T.eq("connected", last("CONNECTION"), { CONNECTED = "true" })
+  T.eq("no hold", { #told("HOLD_MODE_CHANGED"), #told("ALLOWED_HOLD_MODES_CHANGED") }, { 0, 0 })
+end
+
+T.section("INC on a humidity setpoint the device lacks changes nothing")
+do
+  local errors = {}
+  local log = require("lib.logging")
+  local logError = log.error
+  log.error = function(self, fmt, ...)
+    errors[#errors + 1] = string.format(tostring(fmt), ...)
+    return logError(self, fmt, ...)
+  end
+  local t, adapter = online("C", dual({ humidity = { current = true } }))
+  t:report({ kind = "push", humidify = 40 })
+  local n = #adapter.sent
+  local ok, err = pcall(ReceivedFromProxy, PROXY, "INC_SETPOINT_HUMIDIFY", {})
+  log.error = logError
+  T.check("no raise", ok, err)
+  T.eq("nothing logged as an error", errors, {})
+  T.eq("nothing sent", #adapter.sent, n)
+end
+
+T.section("offline, a humidity-only proxy's humidity is not mirrored onto the temperature dial")
+do
+  local t = fresh({ profile = HUMIDIFIER })
+  t:start()
+  t:declare(humidifier())
+  t:report({ kind = "push", humidity = 40, humidify = 40 })
+  t:lost()
+  sent = {}
+  t:_followUp({}, { HUMIDITY_CHANGED = true, TEMPERATURE_CHANGED = true })
+  T.eq("the humidity told again offline", told("HUMIDITY_CHANGED"), { { HUMIDITY = "40" } })
+  T.eq("is not mirrored", #told("TEMPERATURE_CHANGED"), 0)
+end
+
 clock.restore()
 T.finish()
