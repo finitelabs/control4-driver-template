@@ -323,6 +323,26 @@ do
   T.eq("nor does an edit to the scheduled preset", #adapter.sent, n + 1)
 end
 
+T.section("a hold set while the device ran the schedule is released when it stops running it")
+do
+  local t, adapter = fresh()
+  t:declare(DEVICE)
+  local at = os.date("*t", now + 60)
+  ReceivedFromProxy(PROXY, "SET_EVENTS", events({ { "Eco", at.wday - 1, at.hour, at.min } }))
+  ReceivedFromProxy(PROXY, "SET_PRESET", { NAME = "Away" })
+  T.eq("a preset chosen by hand holds Until Next", last("HOLD_MODE_CHANGED"), { MODE = "Until Next" })
+  local device = {}
+  for k, v in pairs(DEVICE) do
+    device[k] = v
+  end
+  device.schedule = false
+  local n = #adapter.sent
+  t:declare(device)
+  T.eq("turning the schedule off releases it", last("HOLD_MODE_CHANGED"), { MODE = "Off" })
+  T.eq("to the one mode offered", last("ALLOWED_HOLD_MODES_CHANGED"), { MODES = "Off" })
+  T.eq("and applies nothing", #adapter.sent, n)
+end
+
 T.section(
   "a rename keeps the scheduled preset, the hold and the schedule; an edit to the preset in force re-applies it"
 )

@@ -355,9 +355,17 @@ function Events:setHold(mode)
 end
 
 --- After the state changed: raise Until Next off the scheduled preset and release it back on it, unless the
---- user set the hold.
+--- user set the hold. Until Next is released, whoever set it, once the device doesn't run the schedule.
 function Events:reconcile()
-  if not self.library or self.scheduled == nil or self.hold.user then
+  if not self.library then
+    return
+  end
+  if self.hold.mode == Holds.NEXT and not self:_runs() then
+    self.hold.user, self.hold.preset = false, nil
+    self:_setHold(Holds.OFF)
+    return
+  end
+  if self.scheduled == nil or self.hold.user then
     return
   end
   self:_setHold(self:_runs() and not self.host.matches(self.scheduled) and Holds.NEXT or Holds.OFF)
