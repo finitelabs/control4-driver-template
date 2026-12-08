@@ -743,11 +743,11 @@ Navigator still opens it on a temperature dial, which then shows dashes. With
 `humidityOnDial` true in the profile, the library shows the current humidity on
 that dial while connected. It turns on `HAS_TEMPERATURE` and tells the humidity
 as the proxy's temperature, tagged in the project's scale, and tells the proxy
-that scale. The proxy holds it as a temperature: the project scale's
-temperature variable carries the percent, and the other scale's carries that
-number converted, so 40% is 40 F and 4.4 C on a Fahrenheit project. Programming
-on the thermostat's temperature, and any driver reading those variables, gets
-the humidity. `humidityOnDial` is ignored, and logged, on any other proxy.
+that scale. The proxy holds it as a temperature: the project scale's temperature
+variable carries the percent, and the other scale's carries that number
+converted, so 40% is 40 F and 4.4 C on a Fahrenheit project. Programming on the
+thermostat's temperature, and any driver reading those variables, gets the
+humidity. `humidityOnDial` is ignored, and logged, on any other proxy.
 
 With `customHumidityModes` true, a device's own `humidityModes` replace
 `driver.xml`'s `humidity_modes`, as `customFanModes` does for fans; without it,
