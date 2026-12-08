@@ -662,6 +662,19 @@ do
   end
   T.eq("what was removed is marked", scrub("no answer from 10.0.0.23", 200), "no answer from <ip>")
   T.eq("a version number is not an address", scrub("needs 4.3.0.12345 or later", 200), "needs 4.3.0.12345 or later")
+  T.eq("a full IPv6 address", scrub("to 2001:0db8:85a3:0000:0000:8a2e:0370:7334 failed", 200), "to <ip> failed")
+  T.eq("a compressed IPv6 address", scrub("to 2001:db8::8a2e:370:7334 failed", 200), "to <ip> failed")
+  T.eq("an address before a colon", scrub("2001:db8::8a2e:370:7334: refused", 200), "<ip>: refused")
+  T.eq("a full one", scrub("peer 2001:0db8:85a3:0000:0000:8a2e:0370:7334: timeout", 200), "peer <ip>: timeout")
+  T.eq("an address after a colon", scrub("host:2001:db8::8a2e:370:7334", 200), "host:<ip>")
+  T.eq("a short one", scrub("connect to fe80::1:2: timeout", 200), "connect to <ip>: timeout")
+  T.eq("a MAC address is an ID", scrub("device 02:00:00:aa:bb:cc went offline", 200), "device <id> went offline")
+  T.eq(
+    "a setting key is not an address",
+    scrub("report:FCC0:0142:115F=300 report:FCC0:014D:115F=60", 200, true),
+    "report:FCC0:0142:115F=300 report:FCC0:014D:115F=60"
+  )
+  T.eq("nor is a run with a long group", scrub("at 1:2:3:4:5:6:7:12345", 200), "at 1:2:3:4:5:6:7:12345")
 
   T.section("A report keeps model names but still drops addresses and IDs")
   local model = "Model: _TZE2841000000_r3szw0xr from 10.0.0.23, device 0x00112233ffee4455"
