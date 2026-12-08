@@ -10,6 +10,7 @@ local persist = require("lib.persist")
 local values = require("lib.values")
 
 local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
+local Scale = require("lib.thermostat.scale")
 local Types = require("lib.thermostat.types")
 
 local PROXY, PROXY_DEVICE, OUTPUT, REMOTE = 5001, 900, 5010, 7100
@@ -399,6 +400,91 @@ do
   OnWatchedVariableChanged(PROXY_DEVICE, 1100, "FAHRENHEIT")
   T.eq("adopted", last("SCALE_CHANGED"), { SCALE = "F" })
   T.eq("persisted", persist:get("thermostat_scale"), { letter = "F", chosen = true })
+end
+
+--- A device whose own unit is Fahrenheit: whole-degree setpoints, handed to the library in Celsius.
+--- @param reportScale "C"|"F"|nil
+local function fahrenheitDevice(reportScale)
+  return dual({ step = 5 / 9, outdoor = true, reportScale = reportScale })
+end
+
+--- A thermostat with an outdoor reading, started in `scale` and online with a Fahrenheit device.
+local function fahrenheitOnline(scale, reportScale)
+  local profile = {}
+  for k, v in pairs(PROFILE) do
+    profile[k] = v
+  end
+  profile.outdoor = true
+  local t, adapter = fresh({ record = { letter = scale, chosen = true }, profile = profile })
+  t:start()
+  t:declare(fahrenheitDevice(reportScale))
+  sent = {}
+  t:report({
+    kind = "push",
+    temperature = Scale.f2c(71.63),
+    outdoor = Scale.f2c(40.1),
+    heat = Scale.f2c(72),
+    cool = Scale.f2c(76),
+    hvacMode = "Heat",
+  })
+  return t, adapter
+end
+
+T.section("reportScale F: the proxy is told the device's own Fahrenheit numbers, unrounded, whatever it displays")
+do
+  for _, D in ipairs({ "C", "F" }) do
+    fahrenheitOnline(D, "F")
+    T.eq(D .. ": the room", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "71.63", SCALE = "F" })
+    T.eq(D .. ": outdoors", last("OUTDOOR_TEMPERATURE_CHANGED"), { TEMPERATURE = "40.1", SCALE = "F" })
+    T.eq(D .. ": heat", last("HEAT_SETPOINT_CHANGED"), { SETPOINT = "72", SCALE = "F" })
+    T.eq(D .. ": cool", last("COOL_SETPOINT_CHANGED"), { SETPOINT = "76", SCALE = "F" })
+  end
+  local _, adapter = fahrenheitOnline("C", "F")
+  ReceivedFromProxy(PROXY, "INC_SETPOINT_HEAT", {})
+  T.eq("a step lands on the device's next degree", last("HEAT_SETPOINT_CHANGED"), { SETPOINT = "73", SCALE = "F" })
+  T.eq("and goes to the device in Celsius", Scale.format(adapter.sent[#adapter.sent].heat), Scale.format(Scale.f2c(73)))
+end
+
+T.section("reportScale F: a change of display scale tells every temperature again, though its numbers are the same")
+do
+  local t = fahrenheitOnline("C", "F")
+  sent = {}
+  ReceivedFromProxy(PROXY, "SET_SCALE", { SCALE = "FAHRENHEIT" })
+  T.eq("the scale", last("SCALE_CHANGED"), { SCALE = "F" })
+  T.eq("the room again", told("TEMPERATURE_CHANGED"), { { TEMPERATURE = "71.63", SCALE = "F" } })
+  T.eq("outdoors again", told("OUTDOOR_TEMPERATURE_CHANGED"), { { TEMPERATURE = "40.1", SCALE = "F" } })
+  T.eq("heat again", told("HEAT_SETPOINT_CHANGED"), { { SETPOINT = "72", SCALE = "F" } })
+  T.eq("cool again", told("COOL_SETPOINT_CHANGED"), { { SETPOINT = "76", SCALE = "F" } })
+  sent = {}
+  t:report({ kind = "push", temperature = Scale.f2c(71.63) })
+  T.eq("an unchanged report still tells nothing", #sent, 0)
+end
+
+T.section("reportScale C: the device's Celsius numbers, unrounded, though the proxy displays F")
+do
+  local t = online("F", dual({ reportScale = "C" }))
+  t:report({ kind = "push", temperature = 21.37, heat = 20.3 })
+  T.eq("the room", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "21.37", SCALE = "C" })
+  T.eq("heat", last("HEAT_SETPOINT_CHANGED"), { SETPOINT = "20.3", SCALE = "C" })
+end
+
+T.section("no reportScale: values are told rounded in the display scale, as before")
+do
+  fahrenheitOnline("C", nil)
+  T.eq("C: the room", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "22", SCALE = "C" })
+  T.eq("C: outdoors", last("OUTDOOR_TEMPERATURE_CHANGED"), { TEMPERATURE = "4.5", SCALE = "C" })
+  T.eq("C: heat", last("HEAT_SETPOINT_CHANGED"), { SETPOINT = "22", SCALE = "C" })
+  T.eq("C: cool", last("COOL_SETPOINT_CHANGED"), { SETPOINT = "24.5", SCALE = "C" })
+  local temperatures, heats = #told("TEMPERATURE_CHANGED"), #told("HEAT_SETPOINT_CHANGED")
+  ReceivedFromProxy(PROXY, "SET_SCALE", { SCALE = "CELSIUS" })
+  T.eq(
+    "C: the same scale again re-tells no value",
+    { #told("TEMPERATURE_CHANGED"), #told("HEAT_SETPOINT_CHANGED") },
+    { temperatures, heats }
+  )
+  fahrenheitOnline("F", nil)
+  T.eq("F: the room", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "72", SCALE = "F" })
+  T.eq("F: heat", last("HEAT_SETPOINT_CHANGED"), { SETPOINT = "72", SCALE = "F" })
 end
 
 T.section("a single device takes heat and cool as its single setpoint")
