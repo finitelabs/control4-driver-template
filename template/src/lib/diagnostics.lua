@@ -690,27 +690,29 @@ local function maskIpv4(text)
   return "<ip>"
 end
 
---- An IPv6 address, or the text unchanged when it is not one (a setting key such as report:FCC0:0142:115F).
---- @param text string
+--- An IPv6 address, or the run unchanged when it is not one (a setting key such as report:FCC0:0142:115F).
+--- A lone colon at either end belongs to the text around the address and is kept.
+--- @param run string
 --- @return string
-local function maskIpv6(text)
+local function maskIpv6(run)
+  local lead = run:find("^:[^:]") and ":" or ""
+  local trail = run:find("[^:]:$") and ":" or ""
+  local text = run:sub(#lead + 1, #run - #trail)
   local _, colons = text:gsub(":", "")
   local _, gaps = text:gsub("::", "")
   if colons < 3 or colons > 7 or gaps > 1 or text:find(":::") then
-    return text
+    return run
   elseif gaps == 0 and colons < 7 then
-    return text
+    return run
   elseif gaps == 1 and not (text:find("%x::") or text:find("::%x")) then
-    return text
-  elseif text:find("^:[^:]") or text:find("[^:]:$") then
-    return text
+    return run
   end
   for group in text:gmatch("%x+") do
     if #group > 4 then
-      return text
+      return run
     end
   end
-  return "<ip>"
+  return lead .. "<ip>" .. trail
 end
 
 --- JSON.lua's decode errors that end with the whole text after a colon, with no byte position to cut at.
