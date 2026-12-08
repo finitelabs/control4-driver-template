@@ -133,6 +133,8 @@ Types.API = 2
 --- @field ranges table<ThermostatSetpointKind, ThermostatRange>|nil The setpoint range of each kind the model has,
 ---   in Celsius. Default the surface's.
 --- @field step number|nil The device's setpoint step, Celsius. Default 0.5.
+--- @field reportScale "C"|"F"|nil The proxy is told readings and setpoints in this unit, to two decimals rather
+---   than the display's resolution. Default the display scale, rounded to its resolution.
 --- @field temperatureStep number|nil The step of its temperature readings, Celsius. Default 0.5.
 --- @field deadband number|nil "dual" only: the least gap between the heat and cool setpoints, Celsius. Default
 ---   none: the device keeps its own.
