@@ -211,6 +211,233 @@ test("the properties card leaves out the properties a page shows elsewhere", () 
   assert.match(card.innerHTML, /data-prop="Mode"/);
 });
 
+/** A field of the card's, in the page, as the browser has it after a draw. */
+const cardField = (document, parent, id, prop, value, tag = "input") => {
+  const field = parent.appendChild(document.field({ tag, id, "data-prop": "" }, value));
+  field.dataset.prop = prop;
+  return field;
+};
+
+test("a card set up with no options draws the markup it always has", () => {
+  const { Kit } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  Kit.initPropertiesCard(card);
+  Kit.deliver("PROPERTIES", {
+    properties: [
+      { name: "Mode", group: "Main", value: "Off", choices: ["Off", "Auto"], description: "How it runs." },
+      { name: "Level", group: "Main", value: "3", minimum: 1, maximum: 5 },
+      { name: "Status", group: "Info", value: "OK <ready>", readonly: true },
+      { name: "Label", group: "Info", value: "Hall" },
+    ],
+  });
+  assert.equal(card.innerHTML, "<div class=\"pgroup\">Main</div><div class=\"pfields\"><div><label for=\"prop-0\">Mode</label><select id=\"prop-0\" data-prop=\"Mode\"><option selected>Off</option><option>Auto</option></select><div class=\"pdesc\">How it runs.</div></div><div><label for=\"prop-1\">Level</label><input type=\"number\" id=\"prop-1\" data-prop=\"Level\" min=\"1\" max=\"5\" step=\"1\" value=\"3\"></div></div><div class=\"pgroup\">Info</div><div class=\"pfields\"><div><label for=\"prop-2\">Status</label><input type=\"text\" id=\"prop-2\" data-prop=\"Status\" value=\"OK &lt;ready&gt;\" title=\"OK &lt;ready&gt;\" disabled></div><div><label for=\"prop-3\">Label</label><input type=\"text\" id=\"prop-3\" data-prop=\"Label\" value=\"Hall\"></div></div>");
+});
+
+test("an exclude that is not set leaves every property in, and a setup again with the same element keeps one listener and its class", () => {
+  const { Kit } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  Kit.initPropertiesCard(card, { exclude: null });
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Mode", value: "Off" }] });
+  assert.match(card.innerHTML, /data-prop="Mode"/);
+  card.className = "";
+  Kit.initPropertiesCard(card);
+  assert.ok(card.classList.contains("kit-props"));
+  assert.equal(card.listeners.change.length, 1);
+});
+
+test("a change in a plain card sets the property and clears its refusal, and a refused choice goes back to its value", () => {
+  const { Kit, document, sent } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  Kit.initPropertiesCard(card);
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Name", value: "Hall" }, { name: "Mode", value: "Off", choices: ["Off", "Auto"] }] });
+  const cell = card.appendChild(new Element("div"));
+  const name = cardField(document, cell, "prop-0", "Name", "Hall 2");
+  const description = cell.appendChild(new Element("div"));
+  description.className = "pdesc";
+  Kit.deliver("PROPERTY_ERROR", { property: "Name", error: "Too long." });
+  Kit.deliver("PROPERTY_ERROR", { property: "Name", error: "Still too long." });
+  assert.deepEqual(cell.children.map((c) => c.className), ["input-error", "perror", "pdesc"], "one line, under its field");
+  assert.equal(cell.children[1].id, "prop-0-error");
+  assert.equal(cell.children[1].textContent, "Still too long.");
+  assert.equal(name.value, "Hall 2", "the typed value stays to correct");
+  card.fire("change", { target: name });
+  assert.deepEqual(plain(sent()), [{ command: "_SET_PROPERTY", params: { property: "Name", value: "Hall 2" } }]);
+  assert.equal(name.classList.contains("input-error"), false);
+  assert.equal(cell.children.length, 2, "the error line is gone");
+  const mode = cardField(document, card.appendChild(new Element("div")), "prop-1", "Mode", "Auto", "select");
+  Kit.deliver("PROPERTY_ERROR", { property: "Mode", error: "Mode has no choice Auto." });
+  assert.equal(mode.value, "Off");
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Name", value: "Hall 2" }] });
+  assert.doesNotMatch(card.innerHTML, /perror|input-error/, "a redraw does not bring the cleared refusal back");
+});
+
+test("the properties card draws named properties in a page's sections, under its labels, and keeps its options on a redraw", () => {
+  const { Kit } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  const holder = new Element("div", { "data-property-section": "" });
+  const section = holder.appendChild(new Element("div"));
+  let renders = 0;
+  Kit.initPropertiesCard(card, {
+    sections: [{ el: section, names: ["Mode"] }],
+    labels: { Mode: "Fan mode" },
+    afterRender: () => renders++,
+  });
+  const mode = { name: "Mode", value: "on", choices: ["on", "off"], choice_labels: { on: "Always <on>" } };
+  Kit.deliver("PROPERTIES", { properties: [mode, { name: "Speed", value: "2" }] });
+  assert.doesNotMatch(card.innerHTML, /Mode/);
+  assert.match(card.innerHTML, /data-prop="Speed"/);
+  assert.match(section.innerHTML, /<label for="prop-0">Fan mode<\/label>/);
+  // A labeled choice shows its label and sets the choice; one without a label is as before.
+  assert.match(section.innerHTML, /<option value="on" selected>Always &lt;on&gt;<\/option><option>off<\/option>/);
+  assert.equal(holder.hidden, false);
+  // A page that redraws the card's element passes only the element.
+  const redrawn = new Element("div");
+  Kit.initPropertiesCard(redrawn);
+  assert.match(redrawn.innerHTML, /data-prop="Speed"/);
+  assert.doesNotMatch(redrawn.innerHTML, /Mode/);
+  assert.match(section.innerHTML, /Fan mode/);
+  assert.equal(section.listeners.change.length, 1);
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Speed", value: "2" }] });
+  assert.equal(holder.hidden, true, "an empty section hides");
+  assert.equal(renders, 4, "each set-up and each list");
+});
+
+test("readouts show a read-only property as text, and a section given apply sets its value when submitted", () => {
+  const { Kit, sent } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  const range = new Element("div");
+  Kit.initPropertiesCard(card, {
+    readouts: true,
+    labels: { Entity: "Device" },
+    sections: [{ el: range, names: ["Limit", "Model"], apply: "Apply" }],
+  });
+  Kit.deliver("PROPERTIES", {
+    properties: [
+      { name: "Entity", value: "light.<hall>", readonly: true, description: "From Home Assistant." },
+      { name: "Limit", value: "2700" },
+      { name: "Model", value: "A1", readonly: true },
+    ],
+  });
+  assert.match(card.innerHTML, /<dl class="readout"><dt>Device<\/dt><dd>light\.&lt;hall&gt;<\/dd><dd class="pdesc">From Home Assistant\.<\/dd><\/dl>/);
+  assert.match(range.innerHTML, /<form data-property-apply novalidate><label for="prop-1">Limit<\/label><div class="property-entry"><input type="text" id="prop-1" data-prop="Limit" value="2700"><button type="submit" class="btn btn-outline">Apply<\/button><\/div><\/form>/);
+  const form = new Element("form", { "data-property-apply": "" });
+  const input = form.appendChild(new Element("input", { "data-prop": "" }));
+  input.dataset.prop = "Limit";
+  input.value = "3000";
+  range.fire("change", { target: input });
+  assert.deepEqual(sent(), [], "a change in the field sets nothing");
+  assert.equal(range.fire("submit", { target: new Element("form") }).prevented, false, "a page's own form submits");
+  assert.ok(range.fire("submit", { target: form }).prevented);
+  assert.deepEqual(plain(sent()), [{ command: "_SET_PROPERTY", params: { property: "Limit", value: "3000" } }]);
+  // Without readouts, a read-only property in an apply section is a disabled field with no button.
+  Kit.initPropertiesCard(card, { readouts: false });
+  assert.match(range.innerHTML, /<div><label for="prop-2">Model<\/label><input [^>]*disabled><\/div>/);
+});
+
+test("a push while a section's field is being edited redraws once it is left, and a refusal there keeps what was typed", () => {
+  const { Kit, document, timers } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  const range = new Element("div");
+  Kit.initPropertiesCard(card, { sections: [{ el: range, names: ["Limit"], apply: "Apply" }] });
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Limit", value: "2700" }] });
+  const form = range.appendChild(new Element("form"));
+  const entry = form.appendChild(new Element("div"));
+  entry.className = "property-entry";
+  const field = cardField(document, entry, "prop-0", "Limit", "9000");
+  entry.appendChild(new Element("button"));
+  field.focus();
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Limit", value: "2700" }, { name: "Mode", value: "Off" }] });
+  assert.doesNotMatch(card.innerHTML, /Mode/, "not while a section's field is focused");
+  Kit.deliver("PROPERTY_ERROR", { property: "Limit", error: "Out of range." });
+  assert.equal(field.value, "9000");
+  assert.equal(document.getElementById("prop-0"), field, "the field is not replaced");
+  assert.deepEqual(form.children.map((c) => c.className), ["property-entry", "perror"], "the line goes after the entry, not inside it");
+  field.blur();
+  range.fire("focusout");
+  timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+  assert.match(card.innerHTML, /data-prop="Mode"/);
+});
+
+test("Apply with the field focused leaves it, so the push it brings redraws the card", () => {
+  const { Kit, document } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  const range = new Element("div");
+  Kit.initPropertiesCard(card, { sections: [{ el: range, names: ["Limit"], apply: "Apply" }] });
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Limit", value: "2700" }] });
+  const form = range.appendChild(new Element("form", { "data-property-apply": "" }));
+  const field = cardField(document, form, "prop-0", "Limit", "07");
+  field.focus();
+  range.fire("submit", { target: form });
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Limit", value: "7" }] });
+  assert.match(range.innerHTML, /value="7"/);
+});
+
+test("a change after a held push waits for the push it brings, and a page's afterRender that throws stops nothing", () => {
+  const { Kit, document, timers } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  let fail = false;
+  let thrown = 0;
+  Kit.initPropertiesCard(card, {
+    afterRender: () => {
+      if (fail) {
+        thrown++;
+        throw new Error("page bug");
+      }
+    },
+  });
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Mode", value: "Off", choices: ["Off", "Auto"] }] });
+  const mode = cardField(document, card.appendChild(new Element("div")), "prop-0", "Mode", "Off", "select");
+  mode.focus();
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Mode", value: "Off", choices: ["Off", "Auto"] }, { name: "Speed", value: "1" }] });
+  mode.value = "Auto";
+  card.fire("change", { target: mode });
+  card.fire("focusout");
+  timers.filter((t) => t.ms === 0).forEach((t) => t.fn());
+  assert.doesNotMatch(card.innerHTML, /Speed/, "no redraw from the list that predates the change");
+  fail = true;
+  const heard = [];
+  Kit.listen("PROPERTIES", (data) => heard.push(data.properties.length));
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Mode", value: "Auto", choices: ["Off", "Auto"] }, { name: "Speed", value: "1" }] });
+  assert.match(card.innerHTML, /<option selected>Auto<\/option>/);
+  assert.deepEqual(heard, [2]);
+  assert.equal(thrown, 1, "the page's afterRender ran");
+});
+
+test("a refusal after a held push draws the held push, and keeps what was typed", () => {
+  const { Kit, document } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  Kit.initPropertiesCard(card);
+  Kit.deliver("PROPERTIES", { properties: [{ name: "A", value: "x" }, { name: "B", value: "1" }] });
+  const a = cardField(document, card.appendChild(new Element("div")), "prop-0", "A", "x");
+  a.focus();
+  Kit.deliver("PROPERTIES", { properties: [{ name: "A", value: "x" }, { name: "B", value: "2" }] });
+  assert.match(card.innerHTML, /data-prop="B" value="1"/, "held while A is focused");
+  a.value = "bad";
+  card.fire("change", { target: a });
+  Kit.deliver("PROPERTY_ERROR", { property: "A", error: "No." });
+  assert.match(card.innerHTML, /data-prop="B" value="2"/);
+  assert.equal(a.value, "bad");
+  assert.match(a.className, /input-error/);
+});
+
+test("a section with no data-property-section hides only itself, and null options are ignored", () => {
+  let { Kit } = load(ON_CONTROLLER);
+  const buttons = new Element("div");
+  buttons.className = "card";
+  const section = buttons.appendChild(new Element("div"));
+  Kit.initPropertiesCard(new Element("div"), { sections: [{ el: section, names: ["Behavior"] }] });
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Other", value: "x" }] });
+  assert.equal(section.hidden, true);
+  assert.notEqual(buttons.hidden, true, "the page's card stays");
+  for (const options of [{ sections: null }, { labels: null }]) {
+    ({ Kit } = load(ON_CONTROLLER));
+    const card = new Element("div");
+    Kit.initPropertiesCard(card, options);
+    Kit.deliver("PROPERTIES", { properties: [{ name: "A", value: "x" }] });
+    assert.match(card.innerHTML, /data-prop="A"/, JSON.stringify(options));
+  }
+});
+
 test("the live-link banner shows when no push comes within 10 s of a connect and on a drop, and the next push clears it", async () => {
   const { Kit, socket, timers, body } = load(ON_CONTROLLER);
   await Kit.connectDriver({});

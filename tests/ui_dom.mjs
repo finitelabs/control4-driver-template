@@ -17,7 +17,9 @@ class Event {
 }
 
 const matches = (el, selector) =>
-  selector.startsWith("#")
+  /^\w+\[/.test(selector)
+    ? matches(el, selector.slice(0, selector.indexOf("["))) && matches(el, selector.slice(selector.indexOf("[")))
+    : selector.startsWith("#")
     ? el.attrs.id === selector.slice(1)
     : selector.startsWith("[")
       ? selector.slice(1, -1) in el.attrs
@@ -69,6 +71,16 @@ export class Element {
     for (; node; node = node.parentNode) if (node === this) return true;
     return false;
   }
+  matches(selector) {
+    return matches(this, selector);
+  }
+  querySelector(selector) {
+    for (const child of this.children) {
+      const found = matches(child, selector) ? child : child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
+  }
   closest(selector) {
     for (let el = this; el && el.attrs; el = el.parentNode) if (matches(el, selector)) return el;
     return null;
@@ -95,6 +107,19 @@ export class Element {
     if (event.bubbles && this.ownerDocument) this.ownerDocument.fire(event);
     return true;
   }
+  get id() {
+    return this.attrs.id || "";
+  }
+  set id(value) {
+    this.attrs.id = String(value);
+  }
+  get nextSibling() {
+    const siblings = this.parentNode ? this.parentNode.children : [];
+    return siblings[siblings.indexOf(this) + 1] || null;
+  }
+  blur() {
+    if (this.ownerDocument && this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = null;
+  }
   focus() {
     if (!this.ownerDocument) return;
     this.ownerDocument.activeElement = this;
@@ -119,7 +144,15 @@ function stubDocument() {
       (listeners[type] = listeners[type] || []).push(fn);
     },
     fire: (event) => (listeners[event.type] || []).slice().forEach((fn) => fn(event)),
-    getElementById: (id) => inPage.find((el) => el.attrs.id === id) || null,
+    getElementById: (id) => {
+      for (const el of inPage) {
+        let root = el;
+        while (root.parentNode) root = root.parentNode;
+        const found = root.attrs.id === id ? root : root.querySelector("#" + id);
+        if (found) return found;
+      }
+      return null;
+    },
     querySelector: (selector) => inPage.find((el) => matches(el, selector)) || null,
     querySelectorAll: (selector) => inPage.filter((el) => matches(el, selector)),
     contains: (el) => inPage.includes(el),
