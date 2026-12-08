@@ -209,9 +209,11 @@ function Thermostat:_load()
       known = function(name)
         return self.presets:get(name) ~= nil
       end,
-      -- A device that doesn't run the schedule applies none of its presets; one chosen by hand still applies.
       ready = function(name)
-        return self:_ready(name) and self.device.schedule
+        return self:_ready(name)
+      end,
+      runs = function()
+        return self.device ~= nil and self.device.schedule == true
       end,
       changed = function()
         self:_followUp({})
