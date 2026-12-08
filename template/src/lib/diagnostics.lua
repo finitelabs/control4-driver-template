@@ -58,6 +58,8 @@ local POST_TIMEOUT_SECONDS = 10
 local POST_RETRY_DELAY = 30 * ONE_SECOND
 --- InfluxDB keeps a string field of up to 64 KB; a report goes in parts of at most this many bytes.
 local REPORT_PART_BYTES = 32 * 1024
+--- Longest line a report keeps, so one oversized value cannot take a part to itself.
+local REPORT_LINE_BYTES = 4 * 1024
 local REPORT_ID_CHARS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 local REPORT_ID_LENGTH = 6
 --- Most points a driver's onReport callback adds to one report, and the longest string value it may send.
@@ -1067,24 +1069,21 @@ function Diagnostics:_writeErrorLog(message, traceback, source, timestamp)
   self:_post(line, self._server.logsDb)
 end
 
---- The text in parts of at most `max` bytes, each cut after a line. No line is longer than `max`: sendReport's
---- scrub caps each one.
+--- The text in parts of at most `max` bytes, each cut after a line's newline, so the parts joined with nothing
+--- between them are the text. No line is `max` bytes or longer: sendReport's scrub caps each one.
 --- @param text string
 --- @param max number
 --- @return string[]
 local function splitReport(text, max)
   local parts, current = {}, ""
-  for line in (text:gsub("\n?$", "\n")):gmatch("([^\n]*)\n") do
-    local joined = current == "" and line or current .. "\n" .. line
-    if #joined > max then
+  for line in (text:gsub("\n?$", "\n")):gmatch("([^\n]*\n)") do
+    if current ~= "" and #current + #line > max then
       table.insert(parts, current)
-      joined = line
+      current = ""
     end
-    current = joined
+    current = current .. line
   end
-  if current ~= "" or #parts == 0 then
-    table.insert(parts, current)
-  end
+  table.insert(parts, (current:gsub("\n$", "")))
   return parts
 end
 
@@ -1103,9 +1102,10 @@ local function reportId()
 end
 
 --- Sends a report a person asked for to the logs database, enabled or not, as a device_report point per part,
---- tagged with `kind`, the report's ID and the part's place. It is scrubbed as an error is, except that long runs of
---- letters and digits are kept, so a bare token never belongs in one. A build without the server prints the report
---- in the Lua output instead.
+--- tagged with `kind`, the report's ID and the part's place; the parts in order, joined with nothing between them,
+--- are the report. It is scrubbed as an error is, except that long runs of letters and digits are kept, so a bare
+--- token never belongs in one, and each line is capped at REPORT_LINE_BYTES. A build without the server prints the
+--- report in the Lua output instead.
 --- @param kind string What the report is: letters, digits and underscores.
 --- @param text string
 --- @return Deferred<string|nil, string> The report's ID, or nil when it was printed; why it was not sent.
@@ -1126,7 +1126,7 @@ function Diagnostics:sendReport(kind, text)
   end
   local scrubbed = {}
   for line in (text:gsub("\n?$", "\n")):gmatch("([^\n]*)\n") do
-    table.insert(scrubbed, scrub(line, REPORT_PART_BYTES, true))
+    table.insert(scrubbed, scrub(line, REPORT_LINE_BYTES, true))
   end
   local id, timestamp = reportId(), os.time()
   local parts = splitReport(table.concat(scrubbed, "\n"), REPORT_PART_BYTES)
