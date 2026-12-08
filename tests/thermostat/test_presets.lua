@@ -291,6 +291,27 @@ do
   T.eq("once per minute", #adapter.sent, n + 1)
 end
 
+T.section("a device that doesn't run the schedule applies none of it; a preset chosen by hand still applies")
+do
+  local t, adapter = fresh()
+  local device = {}
+  for k, v in pairs(DEVICE) do
+    device[k] = v
+  end
+  device.schedule = false
+  t:declare(device)
+  local n = #adapter.sent
+  local at = os.date("*t", now + 60)
+  ReceivedFromProxy(PROXY, "SET_EVENTS", events({ { "Eco", at.wday - 1, at.hour, at.min } }))
+  ReceivedFromProxy(PROXY, "SET_EVENT", { PRESET = "Eco" })
+  T.eq("a schedule event applies nothing", #adapter.sent, n)
+  now = now + 60
+  clock.run(60000)
+  T.eq("nor does a boundary", #adapter.sent, n)
+  ReceivedFromProxy(PROXY, "SET_PRESET", { NAME = "Away" })
+  T.eq("a preset chosen by hand applies", adapter.sent[#adapter.sent].preset, "Away")
+end
+
 T.section(
   "a rename keeps the scheduled preset, the hold and the schedule; an edit to the preset in force re-applies it"
 )
