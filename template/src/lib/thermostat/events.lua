@@ -361,7 +361,7 @@ function Events:reconcile()
     return
   end
   if self.hold.mode == Holds.NEXT and not self:_runs() then
-    self.hold.user, self.hold.preset = false, nil
+    self.hold.user = false
     self:_setHold(Holds.OFF)
     return
   end

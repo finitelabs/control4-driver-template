@@ -341,6 +341,9 @@ do
   T.eq("turning the schedule off releases it", last("HOLD_MODE_CHANGED"), { MODE = "Off" })
   T.eq("to the one mode offered", last("ALLOWED_HOLD_MODES_CHANGED"), { MODES = "Off" })
   T.eq("and applies nothing", #adapter.sent, n)
+  ReceivedFromProxy(PROXY, "SET_PRESETS", presets({ preset("Home", HOME), preset("Away", HOME), preset("Eco", HOME) }))
+  T.eq("the preset chosen by hand stays in force: an edit to it re-applies it", #adapter.sent, n + 1)
+  T.eq("as Away", adapter.sent[#adapter.sent].preset, "Away")
 end
 
 T.section(
