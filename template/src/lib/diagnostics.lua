@@ -690,6 +690,29 @@ local function maskIpv4(text)
   return "<ip>"
 end
 
+--- An IPv6 address, or the text unchanged when it is not one (a setting key such as report:FCC0:0142:115F).
+--- @param text string
+--- @return string
+local function maskIpv6(text)
+  local _, colons = text:gsub(":", "")
+  local _, gaps = text:gsub("::", "")
+  if colons < 3 or colons > 7 or gaps > 1 or text:find(":::") then
+    return text
+  elseif gaps == 0 and colons < 7 then
+    return text
+  elseif gaps == 1 and not (text:find("%x::") or text:find("::%x")) then
+    return text
+  elseif text:find("^:[^:]") or text:find("[^:]:$") then
+    return text
+  end
+  for group in text:gmatch("%x+") do
+    if #group > 4 then
+      return text
+    end
+  end
+  return "<ip>"
+end
+
 --- JSON.lua's decode errors that end with the whole text after a colon, with no byte position to cut at.
 --- @type string[]
 local JSON_QUOTING_ERRORS = {
@@ -717,10 +740,7 @@ local function scrub(text, max, keepWords)
   text = text:gsub("[%w._%%+-]+@[%w-]+%.[%w.-]+", "<email>")
   text = text:gsub("%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[%x:-]*", "<id>")
   text = text:gsub("%d+%.%d+%.%d+%.%d+", maskIpv4)
-  text = text:gsub("[%x:]+", function(run)
-    local _, colons = run:gsub(":", "")
-    return (colons >= 3 and run:find("%x")) and "<ip>" or run
-  end)
+  text = text:gsub("[%x:]+", maskIpv6)
   text = text:gsub("[%w+/=_-]+", function(run)
     local hex = run:match("^0[xX](%x+)$") or run:match("^%x+$")
     if not keepWords and #run >= 20 and run:find("%d") and run:find("%a") then
