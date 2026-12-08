@@ -281,15 +281,17 @@ function C.run(T, rig)
       local h = fresh(rig)
       local p = h.proxy
       local kind = Caps.humidityKinds(device)[1]
-      local current = device.humidity ~= nil and device.humidity.current == true
+      local onDial = probe.profile.humidityOnDial and device.humidity ~= nil and device.humidity.current == true
       T.eq(
-        name .. ": a humidity-only proxy shows its current humidity on the temperature dial",
+        name .. ": a temperature only with its current humidity on the dial (humidityOnDial)",
         p.caps.HAS_TEMPERATURE,
-        tostring(current)
+        tostring(onDial)
       )
       T.eq(name .. ": no scale control", p.caps.CAN_CHANGE_SCALE, "false")
       local dial = p:last("TEMPERATURE_CHANGED")
-      if current and dial then
+      if not onDial then
+        T.eq(name .. ": no temperature told", dial, nil)
+      elseif dial then
         T.eq(
           name .. ": the proxy's scale is the one the humidity is told in",
           p:last("SCALE_CHANGED"),
@@ -300,8 +302,11 @@ function C.run(T, rig)
       if kind then
         notify = kind:upper() .. "_SETPOINT_CHANGED"
         local initial = h.device.state()[kind]
-        local step = device.humidity.step
-        target = initial + step <= device.humidityRanges[kind].max and initial + step or initial - step
+        -- The library's grid: whole steps from the range's least whole percent.
+        local r, step = device.humidityRanges[kind], device.humidity.step
+        local lo = math.ceil(r.min)
+        local base = lo + math.floor((initial - lo) / step + 0.5) * step
+        target = base + step <= math.floor(r.max) and base + step or base - step
         p:send("SET_SETPOINT_" .. kind:upper(), { SETPOINT = tostring(target) })
         h.clock.run(ms)
         T.eq(name .. ": the target reaches the device", h.device.state()[kind], target)

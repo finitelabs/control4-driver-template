@@ -257,9 +257,10 @@ function ThermostatProxy:sync(view, force)
   if device.humidity and device.humidity.current and view.humidity ~= nil then
     local humidity = tostring(math.floor(view.humidity + 0.5))
     tell("HUMIDITY_CHANGED", { HUMIDITY = humidity })
-    if view.online and self.profile.humidityOnly then
-      -- Navigator opens on a temperature dial it cannot hide, so a humidity-only proxy shows humidity there. Tag the
-      -- mirrored number in the project's scale so it is displayed without conversion.
+    if view.online and self.profile.humidityOnDial then
+      -- Navigator opens on a temperature dial it cannot hide, so humidityOnDial shows the humidity there, with
+      -- HAS_TEMPERATURE (Caps.dynamic). Tag the mirrored number in the project's scale so it is displayed without
+      -- conversion; the proxy's other-scale temperature variable holds it converted.
       tell("TEMPERATURE_CHANGED", { TEMPERATURE = humidity, SCALE = D })
     end
   end

@@ -60,10 +60,12 @@ do
     holds = "device",
     humidity = false,
     humidityOnly = false,
+    humidityOnDial = false,
     outdoor = false,
     presets = false,
     extras = false,
     customFanModes = false,
+    customHumidityModes = false,
   })
 end
 
@@ -424,10 +426,10 @@ do
   local noAuto = Caps.dynamic(deviceOf(p, { setpoints = "dual", hvacModes = { "Off", "Heat", "Cool" } }), p)
   T.eq("dual without Auto", noAuto.CAN_AUTO, false)
   local h = Caps.dynamic(
-    deviceOf(
-      p,
-      { humidity = { current = true, setpoints = "both" }, humidityRanges = { humidify = { min = 20, max = 60 } } }
-    ),
+    deviceOf(p, {
+      humidity = { current = true, setpoints = "both" },
+      humidityRanges = { humidify = { min = 20, max = 60 } },
+    }),
     p
   )
   T.eq("humidity", { h.HAS_HUMIDITY, h.CAN_HUMIDIFY, h.CAN_DEHUMIDIFY }, { true, true, true })
@@ -645,8 +647,13 @@ do
   T.eq("humidity-only, from has_temperature", p and p.humidityOnly, true)
   T.eq("its model is none", p and p.setpoints, { "none" })
   T.eq("it needs no HVAC modes or states", p and { p.hvacModes, p.hvacStates }, {})
-  local whole =
-    { api = 2, setpoints = { "heat" }, hvacModes = { "Off", "Heat" }, hvacStates = { "Off", "Heat" }, humidity = true }
+  local whole = {
+    api = 2,
+    setpoints = { "heat" },
+    hvacModes = { "Off", "Heat" },
+    hvacStates = { "Off", "Heat" },
+    humidity = true,
+  }
   p, errors = Caps.load(Fixture.given(whole), reader(Fixture.capabilities(whole)))
   T.eq("has_temperature True with has_humidity: no errors", errors, {})
   T.eq("is a thermostat with humidity, not humidity-only", p and p.humidityOnly, false)
@@ -700,9 +707,26 @@ do
   T.check("a humidity output is not", p ~= nil and #errors == 0, errors)
 end
 
-T.section("a humidity-only device: no temperature setpoint or scale, humidity on the temperature dial")
+--- HUMIDIFIER with humidityOnDial.
+local DIAL = {}
+for k, v in pairs(HUMIDIFIER) do
+  DIAL[k] = v
+end
+DIAL.humidityOnDial = true
+
+T.section("a humidity-only device without humidityOnDial: no temperature at all")
 do
   local p = Caps.profile(HUMIDIFIER)
+  T.eq("off by default", p.humidityOnDial, false)
+  local d = Caps.device({ humidity = { current = true, setpoints = "humidify" } }, p)
+  local c = Caps.dynamic(d, p)
+  T.eq("no temperature, though it has a current humidity", { c.HAS_TEMPERATURE, c.HAS_HUMIDITY }, { false, true })
+  T.eq("no scale control", c.CAN_CHANGE_SCALE, false)
+end
+
+T.section("a humidity-only device: no temperature setpoint or scale, humidity on the temperature dial")
+do
+  local p = Caps.profile(DIAL)
   local d, errors = Caps.device({
     humidity = { current = true, setpoints = "humidify" },
     humidityRanges = { humidify = { min = 20, max = 80 } },
@@ -760,20 +784,55 @@ do
   end
 end
 
-T.section("a device's own humidity modes replace driver.xml's, as the proxy allows")
+T.section("customHumidityModes: a device's own humidity modes replace driver.xml's")
 do
-  local p = profileOf({ humidity = true, humidityModes = { "Off", "Humidify" } })
-  local d, errors = deviceOf(p, { humidityModes = { "Off", "Auto", "Sleep" } })
-  T.eq("each is kept, in order", d.humidityModes, { "Off", "Auto", "Sleep" })
+  local fixed = profileOf({ humidity = true, humidityModes = { "Off", "Humidify" } })
+  local d, errors = deviceOf(fixed, { humidityModes = { "Off", "Auto" } })
+  T.eq("without it, a mode beyond driver.xml's is dropped", d.humidityModes, { "Off" })
+  T.check("logged", hasError(errors, '"Auto", beyond the profile'), errors)
+  local p = profileOf({ humidity = true, humidityModes = { "Off", "Humidify" }, customHumidityModes = true })
+  d, errors = deviceOf(p, { humidityModes = { "Off", "Auto", "Sleep" } })
+  T.eq("with it, each is kept, in order", d.humidityModes, { "Off", "Auto", "Sleep" })
   T.eq("nothing logged", errors, {})
   T.eq("without its own, the device takes driver.xml's", deviceOf(p).humidityModes, { "Off", "Humidify" })
   T.eq("driver.xml lists the profile's", rows(p).humidity_modes, "Off,Humidify")
   _, errors = deviceOf(p, { humidityModes = "Auto" })
   T.check("a list that is not one is still refused", hasError(errors, "humidityModes"), errors)
-  local dry = profileOf({ humidityModes = { "Off" } })
+  local dry = profileOf({ humidityModes = { "Off" }, customHumidityModes = true })
   d, errors = deviceOf(dry, { humidityModes = { "Off", "Auto" } })
-  T.eq("without has_humidity, a mode beyond driver.xml's is dropped", d.humidityModes, { "Off" })
+  T.eq("without has_humidity, a mode beyond driver.xml's is still dropped", d.humidityModes, { "Off" })
   T.check("and logged", hasError(errors, '"Auto", beyond the profile'), errors)
+  _, errors = Caps.given({ api = 2, customHumidityModes = "yes" })
+  T.check("given, it is true or false", hasError(errors, "profile.customHumidityModes must be true or false"), errors)
+end
+
+T.section("humidityOnDial is for a humidity-only proxy: elsewhere it is logged and ignored")
+do
+  local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
+  local p, errors = Caps.load(Fixture.given(DIAL), reader(Fixture.capabilities(HUMIDIFIER)))
+  T.eq("on a humidity-only proxy: no errors", errors, {})
+  T.eq("and on", p and p.humidityOnDial, true)
+  local whole = {
+    api = 2,
+    setpoints = { "heat" },
+    hvacModes = { "Off", "Heat" },
+    hvacStates = { "Off", "Heat" },
+    humidity = true,
+    humidityOnDial = true,
+  }
+  p, errors = Caps.load(Fixture.given(whole), reader(Fixture.capabilities(whole)))
+  T.check("a thermostat with temperature still loads", p ~= nil, errors)
+  T.check(
+    "logged",
+    hasError(errors, "profile.humidityOnDial is for a humidity-only proxy, so driver.xml's has_temperature must be"),
+    errors
+  )
+  T.eq("and off", p and p.humidityOnDial, false)
+  local c = Caps.dynamic(deviceOf(p, { humidity = { current = true } }), p)
+  T.eq("its temperature as before", c.HAS_TEMPERATURE, true)
+  T.eq("a profile that is not humidity-only holds it off", profileOf({ humidityOnDial = true }).humidityOnDial, false)
+  _, errors = Caps.given({ api = 2, humidityOnDial = 1 })
+  T.check("given, it is true or false", hasError(errors, "profile.humidityOnDial must be true or false"), errors)
 end
 
 T.finish()

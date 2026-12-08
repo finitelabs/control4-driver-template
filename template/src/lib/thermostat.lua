@@ -972,11 +972,9 @@ function Thermostat:_view()
   local presets = d and d.presets and self.presets ~= nil
   local r = self.readings
   local sections = Extras.compose(self.profile.extras, d)
-  -- A humidity-only proxy hears, once connected, the scale its mirrored humidity is tagged in, so it shows the
-  -- number as told.
   local tellScale = self.display.letter ~= nil
   if self.profile.humidityOnly then
-    tellScale = self.online
+    tellScale = self.profile.humidityOnDial and self.online
   end
   return {
     online = self.online,

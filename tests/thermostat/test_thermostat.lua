@@ -513,7 +513,9 @@ do
   t:show({ extras = { nope = "x" } })
   T.check("an id of no profile section is dropped", not last("EXTRAS_STATE_CHANGED").XML:find("nope", 1, true))
   t:declare(dual({
-    extras = { { label = "Swing", objects = { { type = "list", id = "swing", label = "Swing", items = { "Off" } } } } },
+    extras = {
+      { label = "Swing", objects = { { type = "list", id = "swing", label = "Swing", items = { "Off" } } } },
+    },
   }))
   t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", fanMode = "Auto" })
   xml = last("EXTRAS_SETUP_CHANGED").XML
@@ -624,9 +626,14 @@ do
   T.eq("the least whole percent in the range", adapter.sent[#adapter.sent].humidify, 31)
 end
 
-T.section("a device's own humidity mode, beyond driver.xml's, is offered and taken")
+T.section("with customHumidityModes, a device's own humidity mode, beyond driver.xml's, is offered and taken")
 do
-  local t, adapter = fresh({ record = { letter = "C", chosen = true } })
+  local open = {}
+  for k, v in pairs(PROFILE) do
+    open[k] = v
+  end
+  open.customHumidityModes = true
+  local t, adapter = fresh({ profile = open, record = { letter = "C", chosen = true } })
   t:start()
   t:declare(dual({ humidity = { current = true }, humidityModes = { "Off", "Sleep" } }))
   t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", humidityMode = "Off" })
@@ -664,7 +671,14 @@ local HUMIDIFIER = {
   humidityOnly = true,
   humidityModes = { "Off", "Auto" },
   humidityStates = { "Off", "Humidifying" },
+  customHumidityModes = true,
 }
+
+--- HUMIDIFIER with its humidity on the temperature dial.
+local DIAL = { humidityOnDial = true }
+for k, v in pairs(HUMIDIFIER) do
+  DIAL[k] = v
+end
 
 local function humidifier()
   return {
@@ -676,7 +690,7 @@ end
 
 T.section("a humidity-only proxy starts with no scale and its humidity controls withdrawn")
 do
-  local t = fresh({ profile = HUMIDIFIER, record = { letter = "C", chosen = true }, var = "CELSIUS" })
+  local t = fresh({ profile = DIAL, record = { letter = "C", chosen = true }, var = "CELSIUS" })
   t:start()
   T.eq("CONNECTION false first", sent[1] and sent[1].params, { CONNECTED = "false" })
   T.eq(
@@ -688,9 +702,25 @@ do
   T.eq("no temperature told", #told("TEMPERATURE_CHANGED"), 0)
 end
 
+T.section("without humidityOnDial, a humidity-only proxy holds no temperature and hears no scale")
+do
+  local t = fresh({ profile = HUMIDIFIER })
+  t:start()
+  t:declare(humidifier())
+  t:report({ kind = "push", humidity = 41.6, humidify = 40, humidityMode = "Auto" })
+  T.eq("connected", last("CONNECTION"), { CONNECTED = "true" })
+  T.eq("the humidity", last("HUMIDITY_CHANGED"), { HUMIDITY = "42" })
+  local caps = last("DYNAMIC_CAPABILITIES_CHANGED")
+  T.eq("no temperature, no scale control", { caps.HAS_TEMPERATURE, caps.CAN_CHANGE_SCALE }, { "false", "false" })
+  T.eq("humidity controls", { caps.HAS_HUMIDITY, caps.CAN_HUMIDIFY }, { "true", "true" })
+  t:report({ kind = "push", humidity = 50, temperature = 21 })
+  T.eq("no temperature told", #told("TEMPERATURE_CHANGED"), 0)
+  T.eq("no scale told", #told("SCALE_CHANGED"), 0)
+end
+
 T.section("online, a humidity-only proxy hears no HVAC or hold list, and its humidity on the temperature dial")
 do
-  local t, adapter = fresh({ profile = HUMIDIFIER })
+  local t, adapter = fresh({ profile = DIAL })
   t:start()
   t:declare(humidifier())
   sent = {}
@@ -748,7 +778,7 @@ end
 
 T.section("on a Celsius project, a humidity-only proxy that holds F is told C, the scale of its humidity")
 do
-  local t = fresh({ profile = HUMIDIFIER, scale = "CELSIUS", var = "FAHRENHEIT" })
+  local t = fresh({ profile = DIAL, scale = "CELSIUS", var = "FAHRENHEIT" })
   t:start()
   t:declare(humidifier())
   t:report({ kind = "push", humidity = 40 })
@@ -759,7 +789,7 @@ end
 
 T.section("a humidity-only device that reports a temperature: the dial shows only its humidity")
 do
-  local t = fresh({ profile = HUMIDIFIER })
+  local t = fresh({ profile = DIAL })
   t:start()
   t:declare(humidifier())
   t:report({ kind = "push", temperature = 21, humidity = 40, humidify = 40 })
@@ -804,7 +834,7 @@ end
 
 T.section("offline, a humidity-only proxy's humidity is not mirrored onto the temperature dial")
 do
-  local t = fresh({ profile = HUMIDIFIER })
+  local t = fresh({ profile = DIAL })
   t:start()
   t:declare(humidifier())
   t:report({ kind = "push", humidity = 40, humidify = 40 })
