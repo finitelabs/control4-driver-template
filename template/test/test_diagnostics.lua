@@ -335,11 +335,24 @@ do
   T.falsy("monitoring stays off", reporter:isEnabled())
 
   T.section("A long report goes in parts, each cut after a line")
-  local split = Diagnostics._splitReport("aaaa\nbbbb\ncc", 9)
-  T.eq("lines kept whole", split, { "aaaa\nbbbb", "cc" })
+  local split = Diagnostics._splitReport("aaaa\nbbbb\ncc", 10)
+  T.eq("lines kept whole, each part but the last ending in its newline", split, { "aaaa\nbbbb\n", "cc" })
+  T.eq("a part never goes over", Diagnostics._splitReport("aaaa\nbbbb\ncc", 9), { "aaaa\n", "bbbb\ncc" })
+  T.eq("an empty report is one empty part", Diagnostics._splitReport("", 10), { "" })
+  T.eq(
+    "a report ending in a newline adds no empty part",
+    Diagnostics._splitReport("aaaa\nbbbb\n", 5),
+    { "aaaa\n", "bbbb\n" }
+  )
   local long = {}
   for i = 1, 3000 do
     long[i] = string.format("line %04d of the report, padded out to a fair length", i)
+  end
+  local parts = Diagnostics._splitReport(table.concat(long, "\n"), 32 * 1024)
+  T.truthy("several parts", #parts > 1, #parts)
+  T.eq("joined with nothing between them, the parts are the report", table.concat(parts), table.concat(long, "\n"))
+  for _, part in ipairs(parts) do
+    T.truthy("no part over the size", #part <= 32 * 1024, #part)
   end
   sent = posted(function()
     result = settled(reporter:sendReport("zigbee_device", table.concat(long, "\n")))
@@ -351,6 +364,14 @@ do
   for line in sent[1].body:gmatch("[^\n]+") do
     T.truthy("no part over 32 KB", #line < 33 * 1024, #line)
   end
+  sent = posted(function()
+    settled(reporter:sendReport("zigbee_device", "head\n" .. string.rep("v", 40000) .. " tail\nnext"))
+  end)
+  T.contains(
+    "an oversized line is capped, and the next line stays its own",
+    sent[1].body,
+    ',parts=1 text="head\\n' .. string.rep("v", 4093) .. '...\\nnext"'
+  )
 
   T.section("A report that does not land says why")
   answers = { { code = 401 } }
