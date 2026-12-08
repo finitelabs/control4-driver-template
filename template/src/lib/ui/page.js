@@ -13,9 +13,9 @@
 //   Kit.initPropertiesCard(el, options)  the properties card, for a driver whose lib.ui.tab-properties serves it;
 //                                     options.exclude leaves out properties the page shows elsewhere,
 //                                     options.sections ([{ el, names, apply }]) draws the named properties in
-//                                     the page's own elements instead, each in its own card or an element
-//                                     marked data-property-section, which hides while it is empty; a page that
-//                                     rebuilds them passes sections again (apply: a button label, to set the
+//                                     the page's own elements instead, each in an element marked
+//                                     data-property-section (its card, say), which hides while it is empty; a
+//                                     page that rebuilds them passes sections again (apply: a button label, to set the
 //                                     value when its form is submitted, not on each change),
 //                                     options.labels ({ name: label }) shows a property under another label,
 //                                     options.readouts (true) shows every read-only property as text, and
@@ -557,9 +557,7 @@ var Kit = (function () {
   // The properties card: a page gives it an element inside a card, and the card hides until there is something to
   // show. It asks the driver for the properties on each connect and after each change, a change sends _SET_PROPERTY,
   // a refusal (PROPERTY_ERROR) shows under its field, and a change made in Composer redraws the card at once. A page that redraws the
-  // card's element calls initPropertiesCard again with the new one. A section's element sits in its own card, or in an
-  // element marked data-property-section, which hides while the section is empty. A list property whose driver adds
-  // choice_labels ({ choice: label }) shows each label and sets the choice.
+  // card's element calls initPropertiesCard again with the new one.
   var props = { el: null, list: [], errors: {}, exclude: [], sections: [], labels: {}, regions: [] };
   var linked = false; // the driver's pushes are subscribed
 
@@ -568,8 +566,7 @@ var Kit = (function () {
     // Each option stays as the last call gave it, so a page that redraws the card's element passes only the element.
     options = options || {};
     ["exclude", "sections", "labels", "readouts", "afterRender"].forEach(function (name) {
-      // exclude is taken only when set, as it always was.
-      if (name === "exclude" ? options.exclude : options[name] !== undefined) props[name] = options[name];
+      if (name === "exclude" ? options.exclude : options[name] != null) props[name] = options[name];
     });
     props.regions = [el].concat(props.sections.map(function (section) { return section.el; }));
     // A card set up after the connect (a page that draws it with its first state) asks for itself.
@@ -581,27 +578,25 @@ var Kit = (function () {
     renderProperties();
   }
 
-  // Once per element, so a page that sets the card up again with the same element sends one _SET_PROPERTY a change.
   function listenTo(el) {
     if (el.kitPropertiesListening) return;
     el.kitPropertiesListening = true;
     el.addEventListener("change", function (e) {
       if (!e.target.dataset.prop || e.target.closest("form[data-property-apply]")) return;
-      // A push held while the field was focused waits for the push this change brings, as before.
+      // Cleared before the blur, so focusout doesn't redraw the old value before this change's push.
+      props.heldForChange = props.pendingRender;
       props.pendingRender = false;
       e.target.blur();
       setProperty(e.target);
     });
-    // A section given apply sets its value when its form is submitted, not on each change.
     el.addEventListener("submit", function (e) {
       if (!e.target.matches("form[data-property-apply]")) return;
       e.preventDefault();
-      // As a change does: the field is left, and a held push waits for the one this brings.
+      props.heldForChange = props.pendingRender;
       props.pendingRender = false;
       if (e.target.contains(document.activeElement)) document.activeElement.blur();
       setProperty(e.target.querySelector("[data-prop]"));
     });
-    // A push that came while a field was being edited redraws once the field is left.
     el.addEventListener("focusout", function () {
       if (props.pendingRender) setTimeout(renderProperties, 0);
     });
@@ -659,7 +654,6 @@ var Kit = (function () {
     if (p.readonly) apply = null;
     if (apply) control = '<div class="property-entry">' + control + '<button type="submit" class="btn btn-outline">' + esc(apply) + "</button></div>";
     var cell = '<label for="' + id + '">' + esc(label) + "</label>" + control + (failed ? errorLine(id, failed) : "") + description;
-    // novalidate: the driver, not the browser, refuses a value, as a change's refusal does.
     return apply ? "<form data-property-apply novalidate>" + cell + "</form>" : "<div>" + cell + "</div>";
   }
 
@@ -668,6 +662,7 @@ var Kit = (function () {
     // A push must not swap a control out from under the one being edited; it redraws once the field is left.
     props.pendingRender = props.regions.some(function (region) { return region.contains(document.activeElement); });
     if (props.pendingRender) return;
+    props.heldForChange = false;
     var buckets = props.regions.map(function () { return []; });
     props.list.forEach(function (p, i) {
       if (props.exclude.indexOf(p.name) >= 0) return;
@@ -678,7 +673,7 @@ var Kit = (function () {
       g.html.push(propertyCell(p, i, section >= 0 && props.sections[section].apply));
     });
     props.regions.forEach(function (region, i) {
-      (region.closest("[data-property-section]") || region.closest(".card") || region).hidden = buckets[i].length === 0;
+      (region.closest("[data-property-section]") || (region === props.el && region.closest(".card")) || region).hidden = buckets[i].length === 0;
       region.innerHTML = buckets[i]
         .map(function (g) {
           return (g.name ? '<div class="pgroup">' + esc(g.name) + "</div>" : "") + '<div class="pfields">' + g.html.join("") + "</div>";
@@ -727,7 +722,14 @@ var Kit = (function () {
     props.list.forEach(function (p, i) {
       var control = document.getElementById("prop-" + i);
       if (p.name !== name || !control) return;
-      // A list goes back to its value, so the refused choice can be picked again; a typed value stays to correct.
+      // A refusal brings no push, so a push held for the change is drawn now, keeping what was typed.
+      if (props.heldForChange) {
+        var typed = control.value;
+        renderProperties();
+        control = document.getElementById("prop-" + i) || control;
+        control.value = typed;
+      }
+      // A select left on the refused choice would fire no change if it were picked again.
       if (control.tagName === "SELECT") control.value = p.value;
       control.classList.add("input-error");
       var shown = document.getElementById(control.id + "-error");

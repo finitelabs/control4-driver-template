@@ -403,6 +403,41 @@ test("a change after a held push waits for the push it brings, and a page's afte
   assert.equal(thrown, 1, "the page's afterRender ran");
 });
 
+test("a refusal after a held push draws the held push, and keeps what was typed", () => {
+  const { Kit, document } = load(ON_CONTROLLER);
+  const card = new Element("div");
+  Kit.initPropertiesCard(card);
+  Kit.deliver("PROPERTIES", { properties: [{ name: "A", value: "x" }, { name: "B", value: "1" }] });
+  const a = cardField(document, card.appendChild(new Element("div")), "prop-0", "A", "x");
+  a.focus();
+  Kit.deliver("PROPERTIES", { properties: [{ name: "A", value: "x" }, { name: "B", value: "2" }] });
+  assert.match(card.innerHTML, /data-prop="B" value="1"/, "held while A is focused");
+  a.value = "bad";
+  card.fire("change", { target: a });
+  Kit.deliver("PROPERTY_ERROR", { property: "A", error: "No." });
+  assert.match(card.innerHTML, /data-prop="B" value="2"/);
+  assert.equal(a.value, "bad");
+  assert.match(a.className, /input-error/);
+});
+
+test("a section with no data-property-section hides only itself, and null options are ignored", () => {
+  let { Kit } = load(ON_CONTROLLER);
+  const buttons = new Element("div");
+  buttons.className = "card";
+  const section = buttons.appendChild(new Element("div"));
+  Kit.initPropertiesCard(new Element("div"), { sections: [{ el: section, names: ["Behavior"] }] });
+  Kit.deliver("PROPERTIES", { properties: [{ name: "Other", value: "x" }] });
+  assert.equal(section.hidden, true);
+  assert.notEqual(buttons.hidden, true, "the page's card stays");
+  for (const options of [{ sections: null }, { labels: null }]) {
+    ({ Kit } = load(ON_CONTROLLER));
+    const card = new Element("div");
+    Kit.initPropertiesCard(card, options);
+    Kit.deliver("PROPERTIES", { properties: [{ name: "A", value: "x" }] });
+    assert.match(card.innerHTML, /data-prop="A"/, JSON.stringify(options));
+  }
+});
+
 test("the live-link banner shows when no push comes within 10 s of a connect and on a drop, and the next push clears it", async () => {
   const { Kit, socket, timers, body } = load(ON_CONTROLLER);
   await Kit.connectDriver({});

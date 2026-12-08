@@ -144,7 +144,6 @@ function stubDocument() {
       (listeners[type] = listeners[type] || []).push(fn);
     },
     fire: (event) => (listeners[event.type] || []).slice().forEach((fn) => fn(event)),
-    // In a page's field's tree too, so a node the kit adds beside a field is found as a page finds it.
     getElementById: (id) => {
       for (const el of inPage) {
         let root = el;
