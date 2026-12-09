@@ -72,7 +72,7 @@ end
 --- @param url string The WebSocket URL.
 --- @param additionalHeaders? string[] Additional headers.
 --- @param wssOptions? table WSS options.
---- @param keepAliveOptions? { sendPings?: boolean, pingInterval?: number, pongResponseTimeout?: number, missedPongsTrigger?: number } Pings default on, every 30 s (at least 15), 10 s to answer (at least 5), closing after 1 miss.
+--- @param keepAliveOptions? { sendPings?: boolean, pingInterval?: number, pongResponseTimeout?: number, missedPongsTrigger?: number } Pings default on, every 30 s (at least 15), 10 s to answer (at least 5, and under the interval), closing after 1 miss.
 --- @return WebSocket|nil ws The WebSocket instance or nil on error.
 --- @return string? error Error message if creation failed.
 function WebSocket:new(url, additionalHeaders, wssOptions, keepAliveOptions)
