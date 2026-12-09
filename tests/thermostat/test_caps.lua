@@ -152,6 +152,22 @@ do
   })
 end
 
+T.section("reportScale: C or F is kept; anything else is dropped and logged")
+do
+  local p = profileOf()
+  for _, scale in ipairs({ "C", "F" }) do
+    local d, errors = deviceOf(p, { reportScale = scale })
+    T.eq(scale .. " kept", d.reportScale, scale)
+    T.eq(scale .. ": a field this version knows", errors, {})
+  end
+  for _, bad in ipairs({ "K", "f", "FAHRENHEIT", 1, true }) do
+    local d, errors = deviceOf(p, { reportScale = bad })
+    T.eq(tostring(bad) .. " dropped", d.reportScale, nil)
+    T.eq(tostring(bad) .. " logged", errors, { 'reportScale must be "C" or "F"; ignored' })
+  end
+  T.eq("absent: none", deviceOf(p).reportScale, nil)
+end
+
 T.section("a device never exceeds the profile")
 do
   local p = profileOf({ setpoints = { "single", "dual" }, hvacModes = { "Off", "Heat", "Cool", "Auto" } })

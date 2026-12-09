@@ -79,6 +79,7 @@ local DEVICE_FIELDS = {
   ranges = true,
   step = true,
   temperatureStep = true,
+  reportScale = true,
   deadband = true,
   hvacModes = true,
   fanModes = true,
@@ -875,6 +876,10 @@ function Caps.device(d, profile)
       string.format("setpoints %q is not one of the profile's; taken as %q", tostring(d.setpoints), out.setpoints)
   end
   out.step = step(errors, d.step, "step", Caps.STEP)
+  out.reportScale = (d.reportScale == "F" or d.reportScale == "C") and d.reportScale or nil
+  if d.reportScale ~= nil and out.reportScale == nil then
+    errors[#errors + 1] = 'reportScale must be "C" or "F"; ignored'
+  end
   out.temperatureStep = step(errors, d.temperatureStep, "temperatureStep", Caps.STEP)
   out.ranges = {}
   local given = type(d.ranges) == "table" and d.ranges or {}

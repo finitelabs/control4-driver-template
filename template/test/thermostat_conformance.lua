@@ -134,6 +134,22 @@ function C.case(T, name, fn)
   end
 end
 
+--- A device with reportScale has its setpoints told in that unit, to two decimals: check one against Celsius `c`.
+--- @param T table
+--- @param label string
+--- @param params table<string, string>|nil
+--- @param c number|nil
+--- @param device ThermostatDevice
+local function toldInUnit(T, label, params, c, device)
+  T.eq(label .. ", in the device's unit", params and params.SCALE, device.reportScale)
+  local told = params and tonumber(params.SETPOINT)
+  T.check(
+    label .. ", in the device's unit",
+    told ~= nil and c ~= nil and math.abs(told - Scale.toScale(c, device.reportScale)) <= 0.005 + 1e-9,
+    params
+  )
+end
+
 --- The setpoint kinds the device has, in a fixed order.
 --- @param device ThermostatDevice
 --- @return ThermostatSetpointKind[]
@@ -386,7 +402,11 @@ function C.run(T, rig)
     )
     for _, kind in ipairs(setpointKinds) do
       local params = h.proxy:last(kind:upper() .. "_SETPOINT_CHANGED")
-      T.eq(name .. ": the " .. kind .. " setpoint is told in Celsius", params and params.SCALE, "C")
+      if device.reportScale then
+        toldInUnit(T, name .. ": the " .. kind .. " setpoint", params, h.device.state()[kind], device)
+      else
+        T.eq(name .. ": the " .. kind .. " setpoint is told in Celsius", params and params.SCALE, "C")
+      end
     end
     finish(h)
   end)
@@ -407,7 +427,11 @@ function C.run(T, rig)
           local after = h.device.state()[kind]
           T.eq(name .. ": the device holds " .. Scale.format(value) .. " " .. D, shown(after, D, device), value)
           local params = h.proxy:last(kind:upper() .. "_SETPOINT_CHANGED")
-          T.eq(name .. ": and the proxy shows it", params, { SETPOINT = Scale.format(value), SCALE = D })
+          if device.reportScale then
+            toldInUnit(T, name .. ": and the proxy is told it", params, after, device)
+          else
+            T.eq(name .. ": and the proxy shows it", params, { SETPOINT = Scale.format(value), SCALE = D })
+          end
         end
       end
       finish(h)
@@ -489,7 +513,10 @@ function C.run(T, rig)
     h.device.back()
     h.clock.run(ms)
     T.eq(name .. ": CONNECTION true again", p.connected, true)
-    if kind and state[kind] ~= nil then
+    if kind and state[kind] ~= nil and device.reportScale then
+      local params = p:last(kind:upper() .. "_SETPOINT_CHANGED")
+      toldInUnit(T, name .. ": the proxy is told the device's setpoint", params, h.device.state()[kind], device)
+    elseif kind and state[kind] ~= nil then
       T.eq(
         name .. ": the proxy shows the device's setpoint",
         p:last(kind:upper() .. "_SETPOINT_CHANGED").SETPOINT,
@@ -522,11 +549,22 @@ function C.run(T, rig)
       local target = Scale.fromScale(another(c, kind, D, device), D)
       h.device.set({ [kind] = target })
       h.clock.run(ms)
-      T.eq(
-        name .. ": the proxy shows the device's " .. kind .. " setpoint",
-        h.proxy:last(kind:upper() .. "_SETPOINT_CHANGED").SETPOINT,
-        Scale.format(shown(h.device.state()[kind], D, device))
-      )
+      local params = h.proxy:last(kind:upper() .. "_SETPOINT_CHANGED")
+      if device.reportScale then
+        toldInUnit(
+          T,
+          name .. ": the proxy is told the device's " .. kind .. " setpoint",
+          params,
+          h.device.state()[kind],
+          device
+        )
+      else
+        T.eq(
+          name .. ": the proxy shows the device's " .. kind .. " setpoint",
+          params.SETPOINT,
+          Scale.format(shown(h.device.state()[kind], D, device))
+        )
+      end
     end
     finish(h)
   end)

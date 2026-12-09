@@ -212,6 +212,9 @@ function Thermostat:_load()
       ready = function(name)
         return self:_ready(name)
       end,
+      runs = function()
+        return self.device ~= nil and self.device.schedule == true
+      end,
       changed = function()
         self:_followUp({})
       end,
