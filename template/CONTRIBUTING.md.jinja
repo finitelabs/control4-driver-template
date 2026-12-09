@@ -751,12 +751,12 @@ tagged in the project's scale, and tells the proxy that scale.
 
 Turning it on misreports the humidity as a temperature everywhere the proxy
 keeps one. The proxy's temperature variables carry it: the project scale's
-carries the percent, and the other scale's carries that number converted, so
-40% is 40 F and 4.4 C on a Fahrenheit project. The proxy's temperature events
-fire on it, its temperature conditions test it, and any driver reading those
+carries the percent, and the other scale's carries that number converted, so 40%
+is 40 F and 4.4 C on a Fahrenheit project. The proxy's temperature events fire
+on it, its temperature conditions test it, and any driver reading those
 variables gets it. The humidity still reaches the proxy as `HUMIDITY_CHANGED`,
-so its humidity variables, events and conditions stay correct: write
-programming and other drivers against those, not the temperature ones.
+so its humidity variables, events and conditions stay correct: write programming
+and other drivers against those, not the temperature ones.
 `misreportHumidityAsTemperature` is ignored, and logged, on any other proxy.
 
 With `customHumidityModes` true, a device's own `humidityModes` replace
