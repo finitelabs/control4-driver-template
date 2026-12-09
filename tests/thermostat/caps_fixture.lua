@@ -10,7 +10,15 @@ local Types = require("lib.thermostat.types")
 local Fixture = {}
 
 --- What a driver gives Thermostat.new.
-local GIVEN = { proxy = true, outputs = true, remoteSensor = true, holds = true, customFanModes = true }
+local GIVEN = {
+  proxy = true,
+  outputs = true,
+  remoteSensor = true,
+  holds = true,
+  customFanModes = true,
+  customHumidityModes = true,
+  misreportHumidityAsTemperature = true,
+}
 
 --- @param c number
 --- @return string

@@ -434,6 +434,37 @@ do
   T.eq("Off", last("HOLD_MODE_CHANGED"), { MODE = "Off" })
 end
 
+T.section("a humidity setpoint's preset field is on the device's humidity step")
+do
+  local Caps = require("lib.thermostat.caps")
+  local Presets = require("lib.thermostat.presets")
+  local whole = {}
+  for k, v in pairs(PROFILE) do
+    whole[k] = v
+  end
+  whole.humidity = true
+  local p = assert(Caps.profile(whole))
+  local function field(step)
+    local d = Caps.device({
+      setpoints = "dual",
+      hvacModes = DEVICE.hvacModes,
+      humidity = { setpoints = "humidify", step = step },
+      humidityRanges = { humidify = { min = 20, max = 80 } },
+    }, p)
+    return Presets.fieldsXml(d):match('<field id="humidify_setpoint"[^>]*/>')
+  end
+  T.eq(
+    "a step of 5",
+    field(5),
+    '<field id="humidify_setpoint" type="number" label="Humidify Setpoint" min="20" max="80" res="5"/>'
+  )
+  T.eq(
+    "the default, 1",
+    field(nil),
+    '<field id="humidify_setpoint" type="number" label="Humidify Setpoint" min="20" max="80" res="1"/>'
+  )
+end
+
 os.date = realDate
 clock.restore()
 T.finish()

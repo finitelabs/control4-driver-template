@@ -132,6 +132,14 @@ end
 --- Not connected: told every time, so the Connected variable exists even after the driver's values were reset.
 function ThermostatProxy:offline()
   self:_connection(false)
+  if self.profile.humidityOnly then
+    self:_tell("DYNAMIC_CAPABILITIES_CHANGED", {
+      CAN_HUMIDIFY = "false",
+      CAN_DEHUMIDIFY = "false",
+      HAS_HUMIDITY = "false",
+      HAS_TEMPERATURE = "false",
+    })
+  end
 end
 
 --- A new connection: everything is told again.
@@ -174,12 +182,14 @@ function ThermostatProxy:sync(view, force)
       caps[k] = capValue(v)
     end
     self:_tell("DYNAMIC_CAPABILITIES_CHANGED", caps)
-    self:_tell("ALLOWED_HVAC_MODES_CHANGED", {
-      MODES = table.concat(device.hvacModes, ","),
-      CAN_HEAT = caps.CAN_HEAT,
-      CAN_COOL = caps.CAN_COOL,
-      CAN_AUTO = caps.CAN_AUTO,
-    })
+    if not self.profile.humidityOnly then
+      self:_tell("ALLOWED_HVAC_MODES_CHANGED", {
+        MODES = table.concat(device.hvacModes, ","),
+        CAN_HEAT = caps.CAN_HEAT,
+        CAN_COOL = caps.CAN_COOL,
+        CAN_AUTO = caps.CAN_AUTO,
+      })
+    end
     if #device.fanModes > 0 then
       self:_tell("ALLOWED_FAN_MODES_CHANGED", { MODES = table.concat(device.fanModes, ",") })
     end
@@ -187,7 +197,10 @@ function ThermostatProxy:sync(view, force)
       self:_tell("ALLOWED_HUMIDITY_MODES_CHANGED", { MODES = table.concat(device.humidityModes, ",") })
     end
     -- The proxy takes no hold mode beyond Off until it hears the list, and shows Off once it does.
-    if self:_tell("ALLOWED_HOLD_MODES_CHANGED", { MODES = table.concat(view.holdModes or {}, ",") }) then
+    if
+      not self.profile.humidityOnly
+      and self:_tell("ALLOWED_HOLD_MODES_CHANGED", { MODES = table.concat(view.holdModes or {}, ",") })
+    then
       force.HOLD_MODE_CHANGED = true
     end
     if view.presetFields ~= nil then
@@ -247,7 +260,14 @@ function ThermostatProxy:sync(view, force)
     tell("PRESET_CHANGED", { NAME = view.preset })
   end
   if device.humidity and device.humidity.current and view.humidity ~= nil then
-    tell("HUMIDITY_CHANGED", { HUMIDITY = tostring(math.floor(view.humidity + 0.5)) })
+    local humidity = tostring(math.floor(view.humidity + 0.5))
+    tell("HUMIDITY_CHANGED", { HUMIDITY = humidity })
+    if view.online and self.profile.misreportHumidityAsTemperature then
+      -- Navigator opens on a temperature dial it cannot hide, so misreportHumidityAsTemperature shows the humidity
+      -- there, with HAS_TEMPERATURE (Caps.dynamic). Tag the mirrored number in the project's scale so it is displayed
+      -- without conversion; the proxy's other-scale temperature variable holds it converted.
+      tell("TEMPERATURE_CHANGED", { TEMPERATURE = humidity, SCALE = D })
+    end
   end
   if #device.humidityModes > 0 and v.humidityMode ~= nil then
     tell("HUMIDITY_MODE_CHANGED", { MODE = v.humidityMode })
