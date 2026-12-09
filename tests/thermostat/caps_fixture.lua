@@ -17,7 +17,7 @@ local GIVEN = {
   holds = true,
   customFanModes = true,
   customHumidityModes = true,
-  humidityOnDial = true,
+  misreportHumidityAsTemperature = true,
 }
 
 --- @param c number

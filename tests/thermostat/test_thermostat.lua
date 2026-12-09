@@ -761,7 +761,7 @@ local HUMIDIFIER = {
 }
 
 --- HUMIDIFIER with its humidity on the temperature dial.
-local DIAL = { humidityOnDial = true }
+local DIAL = { misreportHumidityAsTemperature = true }
 for k, v in pairs(HUMIDIFIER) do
   DIAL[k] = v
 end
@@ -788,7 +788,7 @@ do
   T.eq("no temperature told", #told("TEMPERATURE_CHANGED"), 0)
 end
 
-T.section("without humidityOnDial, a humidity-only proxy holds no temperature and hears no scale")
+T.section("without misreportHumidityAsTemperature, a humidity-only proxy holds no temperature and hears no scale")
 do
   local t = fresh({ profile = HUMIDIFIER })
   t:start()

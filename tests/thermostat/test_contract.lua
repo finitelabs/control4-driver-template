@@ -1,7 +1,7 @@
 local T = require("testlib")
 local Types = require("lib.thermostat.types")
 
-local CONTRACT = { api = 2, hash = 1393462379 }
+local CONTRACT = { api = 2, hash = 2125729043 }
 
 --- @return string
 local function source()

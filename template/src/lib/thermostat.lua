@@ -977,7 +977,7 @@ function Thermostat:_view()
   local sections = Extras.compose(self.profile.extras, d)
   local tellScale = self.display.letter ~= nil
   if self.profile.humidityOnly then
-    tellScale = self.profile.humidityOnDial and self.online
+    tellScale = self.profile.misreportHumidityAsTemperature and self.online
   end
   return {
     online = self.online,

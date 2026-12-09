@@ -60,7 +60,7 @@ do
     holds = "device",
     humidity = false,
     humidityOnly = false,
-    humidityOnDial = false,
+    misreportHumidityAsTemperature = false,
     outdoor = false,
     presets = false,
     extras = false,
@@ -723,17 +723,17 @@ do
   T.check("a humidity output is not", p ~= nil and #errors == 0, errors)
 end
 
---- HUMIDIFIER with humidityOnDial.
+--- HUMIDIFIER with misreportHumidityAsTemperature.
 local DIAL = {}
 for k, v in pairs(HUMIDIFIER) do
   DIAL[k] = v
 end
-DIAL.humidityOnDial = true
+DIAL.misreportHumidityAsTemperature = true
 
-T.section("a humidity-only device without humidityOnDial: no temperature at all")
+T.section("a humidity-only device without misreportHumidityAsTemperature: no temperature at all")
 do
   local p = Caps.profile(HUMIDIFIER)
-  T.eq("off by default", p.humidityOnDial, false)
+  T.eq("off by default", p.misreportHumidityAsTemperature, false)
   local d = Caps.device({ humidity = { current = true, setpoints = "humidify" } }, p)
   local c = Caps.dynamic(d, p)
   T.eq("no temperature, though it has a current humidity", { c.HAS_TEMPERATURE, c.HAS_HUMIDITY }, { false, true })
@@ -822,33 +822,44 @@ do
   T.check("given, it is true or false", hasError(errors, "profile.customHumidityModes must be true or false"), errors)
 end
 
-T.section("humidityOnDial is for a humidity-only proxy: elsewhere it is logged and ignored")
+T.section("misreportHumidityAsTemperature is for a humidity-only proxy: elsewhere it is logged and ignored")
 do
   local Fixture = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "caps_fixture.lua")
   local p, errors = Caps.load(Fixture.given(DIAL), reader(Fixture.capabilities(HUMIDIFIER)))
   T.eq("on a humidity-only proxy: no errors", errors, {})
-  T.eq("and on", p and p.humidityOnDial, true)
+  T.eq("and on", p and p.misreportHumidityAsTemperature, true)
   local whole = {
     api = 2,
     setpoints = { "heat" },
     hvacModes = { "Off", "Heat" },
     hvacStates = { "Off", "Heat" },
     humidity = true,
-    humidityOnDial = true,
+    misreportHumidityAsTemperature = true,
   }
   p, errors = Caps.load(Fixture.given(whole), reader(Fixture.capabilities(whole)))
   T.check("a thermostat with temperature still loads", p ~= nil, errors)
   T.check(
     "logged",
-    hasError(errors, "profile.humidityOnDial is for a humidity-only proxy, so driver.xml's has_temperature must be"),
+    hasError(
+      errors,
+      "profile.misreportHumidityAsTemperature is for a humidity-only proxy, so driver.xml's has_temperature must be"
+    ),
     errors
   )
-  T.eq("and off", p and p.humidityOnDial, false)
+  T.eq("and off", p and p.misreportHumidityAsTemperature, false)
   local c = Caps.dynamic(deviceOf(p, { humidity = { current = true } }), p)
   T.eq("its temperature as before", c.HAS_TEMPERATURE, true)
-  T.eq("a profile that is not humidity-only holds it off", profileOf({ humidityOnDial = true }).humidityOnDial, false)
-  _, errors = Caps.given({ api = 2, humidityOnDial = 1 })
-  T.check("given, it is true or false", hasError(errors, "profile.humidityOnDial must be true or false"), errors)
+  T.eq(
+    "a profile that is not humidity-only holds it off",
+    profileOf({ misreportHumidityAsTemperature = true }).misreportHumidityAsTemperature,
+    false
+  )
+  _, errors = Caps.given({ api = 2, misreportHumidityAsTemperature = 1 })
+  T.check(
+    "given, it is true or false",
+    hasError(errors, "profile.misreportHumidityAsTemperature must be true or false"),
+    errors
+  )
 end
 
 T.finish()

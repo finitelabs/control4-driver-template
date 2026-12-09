@@ -297,9 +297,11 @@ function C.run(T, rig)
       local h = fresh(rig)
       local p = h.proxy
       local kind = Caps.humidityKinds(device)[1]
-      local onDial = probe.profile.humidityOnDial and device.humidity ~= nil and device.humidity.current == true
+      local onDial = probe.profile.misreportHumidityAsTemperature
+        and device.humidity ~= nil
+        and device.humidity.current == true
       T.eq(
-        name .. ": a temperature only with its current humidity on the dial (humidityOnDial)",
+        name .. ": a temperature only with its current humidity on the dial (misreportHumidityAsTemperature)",
         p.caps.HAS_TEMPERATURE,
         tostring(onDial)
       )

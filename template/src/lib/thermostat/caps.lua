@@ -50,7 +50,7 @@ local PROFILE_BOOLEANS = {
   customFanModes = true,
   customHumidityModes = true,
   humidityOnly = true,
-  humidityOnDial = true,
+  misreportHumidityAsTemperature = true,
 }
 local PROFILE_LISTS = {
   hvacModes = true,
@@ -317,7 +317,7 @@ function Caps.profile(p)
     out[k] = p[k] == true
   end
   -- Only a humidity-only proxy has a dial free for its humidity.
-  out.humidityOnDial = out.humidityOnly and out.humidityOnDial
+  out.misreportHumidityAsTemperature = out.humidityOnly and out.misreportHumidityAsTemperature
   if p.proxy ~= nil then
     if whole(p.proxy) and p.proxy > 0 then
       out.proxy = p.proxy
@@ -476,7 +476,7 @@ local GIVEN_FIELDS = {
   extras = true,
   customFanModes = true,
   customHumidityModes = true,
-  humidityOnDial = true,
+  misreportHumidityAsTemperature = true,
 }
 
 --- The profile fields driver.xml holds, each by the capability that holds it.
@@ -542,7 +542,7 @@ function Caps.given(p)
   if p.holds ~= nil and p.holds ~= "device" and p.holds ~= "library" then
     errors[#errors + 1] = 'profile.holds must be "device" or "library"'
   end
-  for _, k in ipairs({ "customFanModes", "customHumidityModes", "humidityOnDial" }) do
+  for _, k in ipairs({ "customFanModes", "customHumidityModes", "misreportHumidityAsTemperature" }) do
     if p[k] ~= nil and type(p[k]) ~= "boolean" then
       errors[#errors + 1] = string.format("profile.%s must be true or false", k)
     end
@@ -648,10 +648,10 @@ function Caps.fromDriverXml(given, read)
   end
   p.humidity = flag("has_humidity")
   p.humidityOnly = not flag("has_temperature") and p.humidity
-  if given.humidityOnDial and not p.humidityOnly then
-    errors[#errors + 1] = "profile.humidityOnDial is for a humidity-only proxy, so driver.xml's has_temperature must be"
-      .. " False and has_humidity True; ignored"
-    p.humidityOnDial = nil
+  if given.misreportHumidityAsTemperature and not p.humidityOnly then
+    errors[#errors + 1] = "profile.misreportHumidityAsTemperature is for a humidity-only proxy, so driver.xml's"
+      .. " has_temperature must be False and has_humidity True; ignored"
+    p.misreportHumidityAsTemperature = nil
   end
   p.outdoor = flag("has_outdoor_temperature")
   p.presets = flag("can_preset")
@@ -1243,7 +1243,7 @@ function Caps.dynamic(device, profile)
     CAN_AUTO = canAuto,
     HAS_SINGLE_SETPOINT = single,
     CAN_CHANGE_SCALE = not profile.humidityOnly,
-    HAS_TEMPERATURE = not profile.humidityOnly or (profile.humidityOnDial and hasHumidity),
+    HAS_TEMPERATURE = not profile.humidityOnly or (profile.misreportHumidityAsTemperature and hasHumidity),
     HAS_OUTDOOR_TEMPERATURE = device.outdoor,
     HAS_HUMIDITY = hasHumidity,
     CAN_HUMIDIFY = humidityKinds.humidify == true,

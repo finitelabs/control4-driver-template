@@ -70,8 +70,9 @@ Types.API = 2
 ---   name.
 --- @field customHumidityModes boolean|nil A device may offer humidity modes beyond driver.xml's humidity_modes, each
 ---   under its own name. Without has_humidity True it does nothing.
---- @field humidityOnDial boolean|nil A humidity-only proxy shows its current humidity on Navigator's temperature dial:
----   the proxy holds it as its temperature, tagged in the project's scale. Ignored, and logged, on any other proxy.
+--- @field misreportHumidityAsTemperature boolean|nil A humidity-only proxy shows its current humidity on Navigator's
+---   temperature dial, held as its temperature in the project's scale. The proxy's temperature variables, events and
+---   conditions then carry the humidity, not a temperature: see CONTRIBUTING. Ignored, and logged, on any other proxy.
 --- @field holds ThermostatHolds|nil "device": the hold is a device aspect, reported and commanded like a mode.
 ---   "library": the library raises and releases holds over the proxy's preset schedule, which needs
 ---   can_preset_schedule. Default "device".
