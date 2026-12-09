@@ -316,8 +316,6 @@ function Caps.profile(p)
   for k in pairs(PROFILE_BOOLEANS) do
     out[k] = p[k] == true
   end
-  -- Only a humidity-only proxy has a dial free for its humidity.
-  out.misreportHumidityAsTemperature = out.humidityOnly and out.misreportHumidityAsTemperature
   if p.proxy ~= nil then
     if whole(p.proxy) and p.proxy > 0 then
       out.proxy = p.proxy

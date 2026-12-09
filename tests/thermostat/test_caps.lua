@@ -849,11 +849,6 @@ do
   T.eq("and off", p and p.misreportHumidityAsTemperature, false)
   local c = Caps.dynamic(deviceOf(p, { humidity = { current = true } }), p)
   T.eq("its temperature as before", c.HAS_TEMPERATURE, true)
-  T.eq(
-    "a profile that is not humidity-only holds it off",
-    profileOf({ misreportHumidityAsTemperature = true }).misreportHumidityAsTemperature,
-    false
-  )
   _, errors = Caps.given({ api = 2, misreportHumidityAsTemperature = 1 })
   T.check(
     "given, it is true or false",
