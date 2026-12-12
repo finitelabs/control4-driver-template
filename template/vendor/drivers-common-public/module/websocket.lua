@@ -19,8 +19,10 @@
 --   5. Metrics are removed, and the module prints only when DEBUG_WEBSOCKET is set.
 --   6. The class is named WebSocket (upstream: wsObject) and carries LuaDoc; string.unpack
 --      is aliased as sunpack for the type checker, and the unused rsv flags are _-prefixed.
+--   7. Send takes a third argument, secret, for a frame that carries a secret: the
+--      DEBUG_WEBSOCKET dump shows the frame's length in place of its payload.
 --
--- test/test_websocket.lua covers 1 and 2, and the upstream fixes the fork once carried as
+-- test/test_websocket.lua covers 1, 2 and 7, and the upstream fixes the fork once carried as
 -- its own: the zero-padded 64-bit length (v17), the pong echo and the split frame header
 -- (v18), Send's opcode and the Host header's default port, and the reconnect resets (v19,
 -- v20).
@@ -268,7 +270,8 @@ end
 --- Sends data through the WebSocket.
 --- @param s string The data to send.
 --- @param opcode? number Frame opcode. Default 0x81 (FIN + text). Pass 0x82 for FIN + binary (e.g. MQTT over WebSocket).
-function WebSocket:Send(s, opcode)
+--- @param secret? boolean True for a frame that carries a secret, such as a key or a password: the DEBUG_WEBSOCKET dump shows its length and never its payload. Defaults to false.
+function WebSocket:Send(s, opcode, secret)
   opcode = opcode or 0x81
   if self.connected then
     local len = string.len(s)
@@ -303,7 +306,7 @@ function WebSocket:Send(s, opcode)
       local d = { "", "TX" }
 
       table.insert(d, "")
-      table.insert(d, s)
+      table.insert(d, secret and ("***REDACTED*** (" .. len .. " bytes)") or s)
       table.insert(d, "")
 
       local d = table.concat(d, "\r\n")

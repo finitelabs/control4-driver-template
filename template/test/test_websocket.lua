@@ -1,6 +1,7 @@
 -- Tests for the local fork deltas in vendor/drivers-common-public/module/websocket.lua:
 --   1. per-endpoint network binding reuse
 --   2. delete(onComplete), with a second delete() chaining its callback
+--   7. Send(s, opcode, secret), which keeps a secret frame's payload out of the dump
 --
 -- And for upstream fixes the fork carried before upstream took them: the zero-padded
 -- 64-bit length (v17), the pong echo and the split frame header (v18), the missed-pong
@@ -38,7 +39,22 @@ local fireTimers = ShimFireTimers
 ONE_SECOND = 1000
 OCS, RFN = {}, {}
 
+-- websocket.lua keeps the print it loaded with, so T.capture's swap of the global never reaches its dump.
+-- It loads with this one, which collects into `dump` while a case sets it.
+local dump
+local plainPrint = print
+print = function(...) -- luacheck: ignore
+  if not dump then
+    return plainPrint(...)
+  end
+  local parts = {}
+  for i = 1, select("#", ...) do
+    parts[i] = tostring((select(i, ...)))
+  end
+  dump[#dump + 1] = table.concat(parts, " ")
+end
 local WebSocket = require("drivers-common-public.module.websocket")
+print = plainPrint -- luacheck: ignore
 
 --- Close a socket the way the module does, without driving the timer. Used by
 --- the cases that only care about the registry state; the reuse cases below go
@@ -108,6 +124,53 @@ do
   end
   T.check("length field decodes to payload size", decoded == 70000, decoded)
   T.check("no space padding in length field", not data:sub(3, 10):find(" ", 1, true), "contains 0x20")
+  simulateClose(ws)
+end
+
+--------------------------------------------------------------------------------
+T.section("A secret Send() writes the same frame and dumps its length, not its payload (delta 7)")
+--------------------------------------------------------------------------------
+do
+  -- An obviously fake secret: a dump that shows it has leaked it.
+  local KEY = "FAKE-KEY-0000"
+  local payload = '{"method":"SetKey","params":{"key":"' .. KEY .. '"}}'
+  local ws = WebSocket:new("wss://secret.example.com/ws")
+  ws.connected = true
+
+  --- One Send of the payload with the dump on: the frame it wrote and what it printed. The seed gives every
+  --- call the same mask.
+  local function send(...)
+    ShimResetSentFrames()
+    math.randomseed(7)
+    dump, DEBUG_WEBSOCKET = {}, true
+    ws:Send(payload, ...)
+    local output = table.concat(dump, "\n")
+    dump, DEBUG_WEBSOCKET = nil, false
+    return sentFrames[1] and sentFrames[1].data or "", output
+  end
+
+  --- The payload of a short masked frame: two header bytes, four of mask, then the masked payload.
+  local function unmasked(frame)
+    local out = {}
+    for i = 7, #frame do
+      out[#out + 1] = string.char(bit.bxor(frame:byte(i), frame:byte(3 + (i - 7) % 4)))
+    end
+    return table.concat(out)
+  end
+
+  local plainFrame, plainDump = send()
+  local secretFrame, secretDump = send(nil, true)
+  T.contains("a normal Send dumps its payload", plainDump, payload)
+  T.contains("a secret Send dumps the frame's length in the payload's place", secretDump, "TX")
+  T.contains("marked as redacted", secretDump, "***REDACTED*** (" .. #payload .. " bytes)")
+  T.excludes("and never the secret", secretDump, KEY)
+  T.excludes("nor the rest of the payload", secretDump, "SetKey")
+  T.eq("the socket is written the payload whole", unmasked(secretFrame), payload)
+  T.eq("in the same bytes as a normal Send's", secretFrame, plainFrame)
+
+  local binaryFrame, binaryDump = send(0x82, true)
+  T.eq("a secret binary frame keeps its opcode", binaryFrame:byte(1), 0x82)
+  T.excludes("and dumps no payload either", binaryDump, KEY)
   simulateClose(ws)
 end
 

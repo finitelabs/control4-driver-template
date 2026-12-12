@@ -1124,6 +1124,10 @@ dumps do. Anything that leaves the controller masks through `redact.value` at
 every level. What `SendSecretToDevice` and `SendSecretToProxy` send stays out of
 the log at every level.
 {%- endif %}
+
+A websocket frame that carries a secret is sent with `Send`'s third argument,
+`socket:Send(text, nil, true)`: the dump shows the frame's length in place of
+its payload. A driver never sets `DEBUG_WEBSOCKET` itself to hide a frame.
 {%- if cloud_diagnostics %}
 
 ### Cloud Monitoring
