@@ -26,8 +26,7 @@ exercise the full build. It carries only the properties and handlers common to
 every driver and implements no device-specific behavior.
 
 > [!NOTE]
-> The example driver is never installed on a controller. Its documentation
-> carries one of each GitHub alert so CI can check how they render.
+> The example driver is never installed on a controller.
 
 # <span style="color:#17BCF2">Index</span>
 
@@ -65,11 +64,7 @@ every driver and implements no device-specific behavior.
 
 #### Cloud Status (read-only)
 
-Displays the DriverCentral cloud license status. To refresh it, select the
-"DriverCentral Cloud" driver in the "System Design" tab and perform the "Check
-Drivers" action.
-
-<img alt="Check Drivers" src="./images/check-drivers.png" width="300"/>
+Displays the DriverCentral cloud license status.
 
 #### Automatic Updates \[ Off | **_On_** \]
 
@@ -86,17 +81,7 @@ Displays the current status of the driver.
 
 #### Driver Version (read-only)
 
-Displays the current version of the driver. To read it from Composer's Lua tab:
-
-```lua
-print(Properties["Driver Version"])
-```
-
-The Lua tab prints the build date it was stamped with:
-
-```
-20261014
-```
+Displays the current version of the driver.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -105,37 +90,17 @@ The Lua tab prints the build date it was stamped with:
 Sets the logging level. Default is `3 - Info`. While a Support Code has
 Composer's Lua tab open, it also offers `5 - Trace` and `6 - Ultra`.
 
-> [!TIP]
-> To capture a log for a support request:
->
-> 1. Set **Log Level** to `4 - Debug`.
-> 1. Set **Log Mode** to `Print`.
-> 1. Send the output from Composer's Lua tab as described under
->    [Support](#support).
-
 <!-- #else -->
 
 #### Log Level \[ 0 - Fatal | 1 - Error | 2 - Warning | **_3 - Info_** | 4 - Debug | 5 - Trace | 6 - Ultra \]
 
 Sets the logging level. Default is `3 - Info`.
 
-> [!TIP]
-> To capture a log for a support request:
->
-> 1. Set **Log Level** to `5 - Trace`.
-> 1. Set **Log Mode** to `Print`.
-> 1. Send the output from Composer's Lua tab as described under
->    [Support](#support).
-
 <!-- #endif -->
 
 #### Log Mode \[ **_Off_** | Print | Log | Print and Log \]
 
 Sets the logging mode. Default is `Off`.
-
-> [!WARNING]
-> `Log` and `Print and Log` write to the controller's log files. Set it back to
-> `Off` when you are done.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
@@ -151,17 +116,16 @@ Log Level.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
-If you have any questions or issues, you can contact us at
-[%%SUPPORT_EMAIL%%](mailto:__SUPPORT_EMAIL__) or call/text us at
-[%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
+If you have any questions or issues integrating this driver with Control4, you
+can contact us at [%%SUPPORT_EMAIL%%](mailto:__SUPPORT_EMAIL__) or call/text us
+at [%%SUPPORT_PHONE%%](tel:__SUPPORT_PHONE__).
 
 <!-- #else -->
 
-If you have any questions or issues, you can file an issue on GitHub:
+If you have any questions or issues integrating this driver with Control4, you
+can file an issue on GitHub:
 
 https://github.com/finitelabs/control4-driver-template/issues/new
-
-> Include the driver version and the controller's OS version in the issue.
 
 <!-- #endif -->
 
