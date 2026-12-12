@@ -200,9 +200,14 @@ def check_upload_retention(data, directory):
             f"every actions/upload-artifact step in build.yml needs {want} in a {visibility} repo "
             f"({uploads} uploads, {matching} of {len(retention)} retention lines match)"
         ]
-    skipped = text.count("if: always() && hashFiles('drivers/*/driver.xml') != ''")
+    if "        id: build\n" not in text:
+        return ["build.yml's Build step needs id: build, which the upload steps check"]
+    skipped = text.count("if: always() && steps.build.outcome == 'success' && hashFiles('drivers/*/driver.xml') != ''")
     if skipped != uploads:
-        return [f"every upload step in build.yml must skip a repo with no driver yet ({skipped} of {uploads} do)"]
+        return [
+            f"every upload step in build.yml must upload only a finished build and skip a repo with no driver yet"
+            f" ({skipped} of {uploads} do)"
+        ]
     built = (["drivercentral"] if data["drivercentral"] else []) + ["oss"]
     unbuilt = [d for d in built if f"hashFiles('dist/{d}/**') != ''" not in text]
     if unbuilt:
@@ -291,11 +296,15 @@ def check_named_secrets(data, directory):
     )
     want += [name for name in str(data.get("extra_build_secrets", "")).split() if name not in want]
     workflow = (Path(directory) / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
-    passed = re.findall(r"\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}", workflow)
+    passed = re.findall(r"\$\{\{[^}]*?\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)[^}]*\}\}", workflow)
     declared = re.findall(r"^([A-Z_][A-Z0-9_]*)=", (Path(directory) / ".env.default").read_text(encoding="utf-8"), re.M)
     problems = []
     if "toJSON(secrets)" in workflow:
         problems.append("build.yml hands toJSON(secrets) to a step")
+    gate = "github.event.pull_request.user.login != 'dependabot[bot]' && secrets."
+    ungated = [line.strip() for line in workflow.splitlines() if "secrets." in line and gate not in line]
+    if ungated:
+        problems.append(f"build.yml passes a secret to a Dependabot PR build: {ungated[0]}")
     if sorted(passed) != sorted(want):
         problems.append(f"build.yml passes {sorted(passed)}, want {sorted(want)}")
     if sorted(declared) != sorted(want):
