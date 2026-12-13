@@ -48,13 +48,7 @@ every driver and implements no device-specific behavior.
 
 - Control4 OS 3.3+
 
-> [!IMPORTANT]
-> Update the controller to a supported OS before adding the driver.
-
 # <span style="color:#17BCF2">Installer Setup</span>
-
-> [!CAUTION]
-> Deleting the driver from a project also deletes its bindings and programming.
 
 ## Driver Properties
 
