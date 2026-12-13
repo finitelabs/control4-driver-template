@@ -199,7 +199,7 @@ Copier will show diffs for any files that changed in the template and let you re
 | `distributions` | The editions the repo builds, each a distribution: `oss` (open source, released on GitHub; always one) and `drivercentral` (encrypted and licensed, sold on DriverCentral). With `oss` alone the repo has no DriverCentral secrets, listing, artifact or Finite Labs logo, and a tag build needs no secret its code doesn't read | `drivercentral oss` for `github_org` `finitelabs`, otherwise `oss` |
 | `dc_pid` | DriverCentral product id; 0 until the product exists (asked with the `drivercentral` distribution) | `0` |
 | `readme_driver_slug` | Driver slug for README generation (`root` for a suite README) | (required) |
-| `primary_color` | Accent color for generated docs | `#109EFF` |
+| `primary_color` | Accent color for generated docs | `#17BCF2` |
 | `icon_style` | Control4 icon artboard `make icons` exports: `shaped` (Shadow Shaped) or `square` (Shadow Square) | `shaped` |
 | `vendor_modules` | Space-separated *optional* `vendor` modules (bitn crypto bthome noiseprotocol protobuf oauth), `expressions` for the `src/lib` expression engine, `ui` for the custom Composer tab kit, `light` for the Light V2 library, and `blind` for the blind proxy library | (empty) |
 | `cloud_diagnostics` | Ship `lib.diagnostics` (Cloud Monitoring), which reports a DriverCentral build's memory use and errors to InfluxDB; needs four build secrets (asked with the `drivercentral` distribution) | `false` |
