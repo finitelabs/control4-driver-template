@@ -134,6 +134,11 @@ do
   T.eq("two whites in one 10 K step", Color.alike(cool, white(3009)), true)
   T.eq("not two whites 30 K apart, inside the xy tolerance", Color.alike(warm, cool), false)
   T.eq(
+    "two whites half a mired apart at 6500 K, as a light in mireds rounds",
+    Color.alike(white(6470), white(6500)),
+    true
+  )
+  T.eq(
     "which as full colors are alike",
     Color.alike({ x = warm.x, y = warm.y, mode = "xy" }, { x = cool.x, y = cool.y, mode = "xy" }),
     true

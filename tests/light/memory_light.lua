@@ -97,6 +97,7 @@ end
 --- @field on boolean|nil Whether the device is on at the start.
 --- @field startColor LightColor|nil The device's color at the start.
 --- @field kelvinWhites boolean|nil A white on the locus is reported as a Kelvin, whatever form it was sent in.
+--- @field mireds boolean|nil A white is taken in whole mireds, so it rests and reports at the Kelvin they round to.
 --- @field writeMs integer|nil Ms each send takes, as C4:GetTime reads it on a controller. The clock's timers stay put.
 
 --- @class MemoryDevice
@@ -290,6 +291,11 @@ function Device:take(cmd, now, rest)
   local ms = self:_ms(cmd)
   local level = rest and rest.level or cmd.level
   local color = rest and rest.color or cmd.color
+  if o.mireds and color and color.mode == "cct" then
+    local kelvin = 1e6 / math.floor(1e6 / (color.kelvin or Color.kelvin(color.x, color.y)) + 0.5)
+    local x, y = Color.kelvinToXY(kelvin)
+    color = { x = x, y = y, mode = "cct", kelvin = math.floor(kelvin + 0.5) }
+  end
   if o.retimes then
     self:_retime(cmd, ms, now)
   end

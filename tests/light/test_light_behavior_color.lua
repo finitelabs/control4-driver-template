@@ -1300,9 +1300,13 @@ local function toldKelvin(w)
   return c.x and Color.kelvin(c.x, c.y) or nil
 end
 
+-- A bulb behind a device driver that takes its whites in whole mireds.
+local MIREDS = K.copy(K.ZB)
+MIREDS.mireds = true
+
 T.section("a white another hand moves a few Kelvin is told")
 case(function()
-  for _, o in ipairs({ K.ES, K.ZB, K.WALK }) do
+  for _, o in ipairs({ K.ES, K.ZB, K.WALK, MIREDS }) do
     for _, pair in ipairs({ { 2970, 3000 }, { 4000, 4030 } }) do
       local w = K.world(o, {}, 50)
       local fx, fy = Color.kelvinToXY(pair[1])
@@ -1321,7 +1325,7 @@ end)
 
 T.section("a Kelvin command a few Kelvin from the white the proxy shows is told")
 case(function()
-  for _, o in ipairs({ K.ES, K.ZB, K.WALK }) do
+  for _, o in ipairs({ K.ES, K.ZB, K.WALK, MIREDS }) do
     for _, pair in ipairs({ { 2970, 3000 }, { 4000, 4030 } }) do
       for _, rate in ipairs({ 0, 1000 }) do
         local w = K.world(o, {}, 50)
@@ -1340,6 +1344,23 @@ case(function()
         T.eq("at the Kelvin asked", toldKelvin(w), pair[2])
         w.restore()
       end
+    end
+  end
+end)
+T.section("a light that takes whole mireds keeps the Kelvin asked: its own rounding is no news")
+case(function()
+  for _, kelvin in ipairs({ 2010, 2820, 4500, 6500 }) do
+    for _, rate in ipairs({ 0, 1000 }) do
+      local w = K.world(MIREDS, {}, 50)
+      w.proxy:mark()
+      local x, y = Color.kelvinToXY(kelvin)
+      K.color(w, x, y, rate, K.CCT)
+      w.run(5000)
+      local name = kelvin .. " K over " .. rate .. " ms"
+      T.check(name .. ": the bulb rounds it", K.device(w).color.kelvin ~= kelvin, K.device(w).color)
+      T.eq("told once, as a white", toldModes(w), { K.CCT })
+      T.eq("at the Kelvin asked", toldKelvin(w), kelvin)
+      w.restore()
     end
   end
 end)
