@@ -46,6 +46,37 @@ do
   T.eq("each record keeps its id", { blob.A.id, blob.B.id, blob.C.id }, { 1001, 1002, 1003 })
   T.eq("a plain value has none", blob.Json.id, nil)
 
+  -- Composer lists a variable under the name Director announces when it is added, and not under a later rename
+  T.section("a new name is added by name, so Composer lists it under its name")
+  values = fresh()
+  values:update("A", "1", "STRING")
+  values:update("B", "2", "STRING")
+  T.eq("each takes the id Director gives it", H.calls, { "Add A->1001", "Add B->1002" })
+  holds("and keeps it", { A = 1001, B = 1002 })
+
+  T.section("a name that keeps an id is added at it and then named")
+  values = fresh()
+  values:update("A", "1", "STRING")
+  values:update("B", "2", "STRING")
+  values:delete("A")
+  values = H.load("restart")
+  values:update("A", "1", "STRING")
+  T.eq("B at its id by restore, then A at its own", H.calls, { "Add #1002->1002", "Add #1001->1001" })
+  T.eq("each named", H.visible(), { A = 1001, B = 1002 })
+
+  T.section("a new name Director gives an id a deleted name keeps is added at the next id")
+  values = fresh()
+  values:update("A", "1", "STRING")
+  values:update("B", "2", "STRING")
+  values:update("C", "3", "STRING")
+  values:delete("B")
+  values = H.load("restart")
+  H.calls = {}
+  values:update("D", "4", "STRING")
+  T.eq("its variable at B's id is deleted", H.calls, { "Add D->1002", "Delete #1002", "Add #1004->1004" })
+  values:update("B", "2", "STRING")
+  holds("so B comes back at its id", { A = 1001, B = 1002, C = 1003, D = 1004 })
+
   T.section("a load that changes no id does not write the values")
   values = fresh()
   values:update("A", "1", "STRING")
@@ -143,13 +174,16 @@ do
 
   T.section("a name Director will not give a variable is not tried again in that load")
   values = fresh()
-  local rename = C4.SetVariableName
+  local rename, addVariable = C4.SetVariableName, C4.AddVariable
   C4.SetVariableName = function(self, id, name)
     return name ~= "Bad" and rename(self, id, name)
   end
+  C4.AddVariable = function(self, identifier, ...)
+    return identifier ~= "Bad" and addVariable(self, identifier, ...)
+  end
   values:update("Bad", "1", "STRING")
   values:update("Bad", "2", "STRING")
-  C4.SetVariableName = rename
+  C4.SetVariableName, C4.AddVariable = rename, addVariable
   T.eq("its variable is deleted, and the second update adds none", H.calls, { "Add #1001->1001", "Delete #1001" })
 
   T.section("an empty name is never a variable")

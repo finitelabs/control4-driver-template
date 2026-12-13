@@ -43,6 +43,16 @@ local function isVariable(record)
   return record ~= nil and record.varType ~= nil and not record.deleted
 end
 
+--- Whether a record other than `record` keeps the id, deleted ones included.
+local function keptByAnother(values, id, record)
+  for _, value in pairs(values) do
+    if value.id == id and value ~= record then
+      return true
+    end
+  end
+  return false
+end
+
 --- What C4:SetVariable and C4:DeleteVariable take for a value's variable: the name
 --- Director knows it by, so a stale id cannot reach another variable, or else its id,
 --- as Director reads a name like "1001" as an id.
@@ -488,8 +498,10 @@ function Values:_getNextVariableId(values)
 end
 
 --- Adds the variable for a value. With ids, it is added at the id its record
---- keeps, or at the next variable id, and then named, and the record takes the
---- id. Without, it is added by name.
+--- keeps and then named. A record with no id, or whose id is taken, is added by
+--- name and takes the id Director gives it, unless another record keeps that id;
+--- then it is added at the next variable id and named. Without ids, it is added
+--- by name.
 --- @private
 --- @param values table<string, Value> The values table the record is in.
 --- @param name string The name of the value.
@@ -516,6 +528,19 @@ function Values:_addVariable(values, name, value, strValue)
   if id ~= nil and not C4:AddVariable(id, strValue, value.varType, readOnly, false) then
     log:warn("Variable id %d of %s is taken; it gets a new one", id, name)
     id = nil
+  end
+  -- Composer lists a variable under the name it is added with and misses a rename, so a new one is
+  -- added by name. Director's id can be one a deleted record keeps for when its name comes back.
+  if id == nil and tonumber(name) == nil then
+    local added, given = C4:AddVariable(name, strValue, value.varType, readOnly, false)
+    if added and not keptByAnother(values, given, value) then
+      local changed = value.id ~= given
+      value.id = given
+      return changed
+    elseif added then
+      C4:DeleteVariable(given)
+      Variables[name] = nil
+    end
   end
   if id == nil then
     local first = self:_getNextVariableId(values)
