@@ -205,7 +205,9 @@ function Color.same(x1, y1, mode1, x2, y2, mode2, tolerance)
   return mode1 == mode2 and math.abs(x1 - x2) <= tolerance and math.abs(y1 - y2) <= tolerance
 end
 
---- Color.same for two LightColors, either of which may be nil: two nils are alike, one is not.
+--- Color.same for two LightColors, either of which may be nil: two nils are alike, one is not. Two whites must also
+--- read as one color temperature in the controller's 10 K steps: a few Kelvin is inside the xy tolerance, but a
+--- device takes it and the proxy shows it.
 --- @param a LightColor|nil
 --- @param b LightColor|nil
 --- @param tolerance number|nil Defaults to Color.TOLERANCE.
@@ -214,7 +216,13 @@ function Color.alike(a, b, tolerance)
   if a == nil or b == nil then
     return a == b
   end
-  return Color.same(a.x, a.y, a.mode, b.x, b.y, b.mode, tolerance)
+  if not Color.same(a.x, a.y, a.mode, b.x, b.y, b.mode, tolerance) then
+    return false
+  end
+  if a.mode ~= Color.CCT then
+    return true
+  end
+  return Color.kelvin(a.x, a.y) == Color.kelvin(b.x, b.y)
 end
 
 --- A color as a light takes it, by whether it has color and CCT, and so as its reports read. A white goes
