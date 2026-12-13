@@ -13,6 +13,7 @@ require("lib.utils")
 --- @field _byId boolean Whether variables are added at their ids in this load.
 --- @field _rejected table<string, boolean> Names Director would not give a variable in this load.
 --- @field _placeholders table<integer, string> The name of each hidden variable Director listed in this load, by id.
+--- @field _restoring boolean Whether restore is adding variables, which must delete none.
 --- A class representing a collection of named values with optional variable/property support.
 local Values = {}
 Values.__index = Values
@@ -156,6 +157,7 @@ function Values:new()
   instance._byId = false
   instance._rejected = {}
   instance._placeholders = {}
+  instance._restoring = false
   return instance
 end
 
@@ -434,6 +436,7 @@ function Values:restoreValues()
   end)
 
   -- Restore in index order to preserve variable IDs
+  self._restoring = true
   for _, entry in ipairs(sorted) do
     local ok, err = pcall(function()
       if entry.data.deleted then
@@ -450,6 +453,7 @@ function Values:restoreValues()
       log:error("Failed to restore value %s: %s", entry.name, err)
     end
   end
+  self._restoring = false
 end
 
 --- Saves the values to persistent storage.
@@ -530,8 +534,9 @@ function Values:_addVariable(values, name, value, strValue)
     id = nil
   end
   -- Composer lists a variable under the name it is added with and misses a rename, so a new one is
-  -- added by name. Director's id can be one a deleted record keeps for when its name comes back.
-  if id == nil and tonumber(name) == nil then
+  -- added by name. Director's id can be one a deleted record keeps for when its name comes back, and
+  -- restore, in OnDriverInit, must not delete the variable that would leave.
+  if id == nil and tonumber(name) == nil and not self._restoring then
     local added, given = C4:AddVariable(name, strValue, value.varType, readOnly, false)
     if added and not keptByAnother(values, given, value) then
       local changed = value.id ~= given

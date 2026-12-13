@@ -46,7 +46,6 @@ do
   T.eq("each record keeps its id", { blob.A.id, blob.B.id, blob.C.id }, { 1001, 1002, 1003 })
   T.eq("a plain value has none", blob.Json.id, nil)
 
-  -- Composer lists a variable under the name Director announces when it is added, and not under a later rename
   T.section("a new name is added by name, so Composer lists it under its name")
   values = fresh()
   values:update("A", "1", "STRING")
@@ -254,6 +253,16 @@ do
     end
     return out
   end
+
+  T.section("restore adds a record with no id at an id, so it deletes no variable")
+  -- Q takes no id at the switch, as P holds its slot, and R, deleted, keeps 1001
+  stored({
+    P = { index = 1, id = 1002, varType = "STRING", value = "p", writable = false },
+    Q = { index = 2, varType = "STRING", value = "q", writable = false },
+    R = { index = 3, id = 1001, varType = "STRING", writable = false, deleted = true },
+  })
+  H.load("restart")
+  T.eq("so Q is added at the next id", H.calls, { "Add #1002->1002", "Add #1003->1003" })
 
   T.section("the switch from an older build at a driver update keeps every id Director has")
   older()
