@@ -225,7 +225,7 @@ function Color.alike(a, b, tolerance)
   end
   local ka, kb = Color.kelvin(a.x, a.y), Color.kelvin(b.x, b.y)
   if not (ka and kb) then
-    return true
+    return ka == kb
   end
   local k = math.max(ka, kb)
   return math.abs(ka - kb) <= 10 + k * k / 2e6
