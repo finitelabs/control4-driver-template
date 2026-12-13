@@ -129,7 +129,7 @@ readme_driver_slug:
 primary_color:
   type: str
   help: "Primary hex color for documentation headings (e.g., '#17BCF2')"
-  default: "#109EFF"
+  default: "#17BCF2"
 
 icon_style:
   type: str
