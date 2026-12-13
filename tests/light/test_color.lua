@@ -126,6 +126,18 @@ do
     Color.alike({ x = 0.3, y = 0.3, mode = "xy" }, { x = 0.302, y = 0.299, mode = "xy", kelvin = nil }),
     true
   )
+  local function white(k)
+    local x, y = Color.kelvinToXY(k)
+    return { x = x, y = y, mode = "cct" }
+  end
+  local warm, cool = white(2970), white(3000)
+  T.eq("two whites in one 10 K step", Color.alike(cool, white(3009)), true)
+  T.eq("not two whites 30 K apart, inside the xy tolerance", Color.alike(warm, cool), false)
+  T.eq(
+    "which as full colors are alike",
+    Color.alike({ x = warm.x, y = warm.y, mode = "xy" }, { x = cool.x, y = cool.y, mode = "xy" }),
+    true
+  )
 end
 
 T.section("taken: a white by what the light has")

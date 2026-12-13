@@ -1268,7 +1268,7 @@ case(function()
   end
 end)
 
-T.section("a light fading itself, reporting a white as a full color on its way: a mix that barely moves is no news")
+T.section("a light fading itself, reporting a white as a full color on its way: the mix is told once at most")
 for _, hold in ipairs({ false, true }) do
   case(function()
     local name = hold and "an On from off on a hold device" or "a level on a lit light"
@@ -1288,8 +1288,59 @@ for _, hold in ipairs({ false, true }) do
     w.proxy:mark()
     w.proxy:send("SET_LEVEL", { LEVEL = 100 })
     w.run(5000)
-    T.eq(name .. ": the mix is told once at most, as a white", toldModes(w), hold and { K.CCT } or {})
+    T.eq(name .. ": the mix is told once at most, as a white", toldModes(w), { K.CCT })
     w.restore()
   end)
 end
+--- The color temperature of the color the proxy was last told, as the controller reads it.
+--- @param w MemoryWorld
+--- @return number|nil
+local function toldKelvin(w)
+  local c = w.proxy.color or {}
+  return c.x and Color.kelvin(c.x, c.y) or nil
+end
+
+T.section("a white another hand moves a few Kelvin is told")
+case(function()
+  for _, o in ipairs({ K.ES, K.ZB, K.WALK }) do
+    for _, pair in ipairs({ { 2970, 3000 }, { 4000, 4030 } }) do
+      local w = K.world(o, {}, 50)
+      local fx, fy = Color.kelvinToXY(pair[1])
+      K.color(w, fx, fy, 0, K.CCT)
+      w.run(3000)
+      w.proxy:mark()
+      local x, y = Color.kelvinToXY(pair[2])
+      w.m:other({ color = { x = x, y = y, mode = "cct", kelvin = pair[2] } })
+      w.run(3000)
+      T.eq(pair[1] .. " K to " .. pair[2] .. " K: told once, as a white", toldModes(w), { K.CCT })
+      T.eq("at the device's Kelvin", toldKelvin(w), pair[2])
+      w.restore()
+    end
+  end
+end)
+
+T.section("a Kelvin command a few Kelvin from the white the proxy shows is told")
+case(function()
+  for _, o in ipairs({ K.ES, K.ZB, K.WALK }) do
+    for _, pair in ipairs({ { 2970, 3000 }, { 4000, 4030 } }) do
+      for _, rate in ipairs({ 0, 1000 }) do
+        local w = K.world(o, {}, 50)
+        local fx, fy = Color.kelvinToXY(pair[1])
+        K.color(w, fx, fy, 0, K.CCT)
+        w.run(3000)
+        w.proxy:mark()
+        w.m.sent = {}
+        local x, y = Color.kelvinToXY(pair[2])
+        K.color(w, x, y, rate, K.CCT)
+        w.run(5000)
+        local name = pair[1] .. " K to " .. pair[2] .. " K over " .. rate .. " ms"
+        local sent = colored(w)
+        T.eq(name .. ": sent at the Kelvin asked", ((sent[#sent] or {}).color or {}).kelvin, pair[2])
+        T.eq("told once, as a white", toldModes(w), { K.CCT })
+        T.eq("at the Kelvin asked", toldKelvin(w), pair[2])
+        w.restore()
+      end
+    end
+  end
+end)
 T.finish()
