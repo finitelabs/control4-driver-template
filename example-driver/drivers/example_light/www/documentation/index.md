@@ -64,7 +64,7 @@ Displays the DriverCentral cloud license status.
 #### Automatic Updates \[ Off | **_On_** \]
 
 Enables or disables automatic driver updates via DriverCentral. Changing it on
-any item of this driver changes it on all of them.
+any Example driver changes it on all of them.
 
 <!-- #endif -->
 
@@ -95,7 +95,7 @@ Sets the logging level. Default is `3 - Info`.
 
 #### Log Mode \[ **_Off_** | Print | Log | Print and Log \]
 
-Sets the logging mode. Default is `Off`.
+Sets the logging mode. Default is `Off`. It goes back to `Off` after 3 hours.
 
 <!-- #ifdef DRIVERCENTRAL -->
 
