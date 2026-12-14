@@ -317,6 +317,46 @@ function ShimSentFrames()
   return sent_frames
 end
 
+-- A driver's own servers (DriverWorks 15_networking: CreateServer, ServerSend, ServerCloseClient, DestroyServer).
+local servers, server_sent = {}, {}
+
+function C4:CreateServer(port, _delimiter, _isUdp)
+  if servers[port] then
+    return false
+  end
+  servers[port] = true
+  return true
+end
+
+function C4:DestroyServer(port)
+  servers[port] = nil
+end
+
+function C4:ServerSend(handle, data)
+  server_sent[#server_sent + 1] = { handle = handle, data = data }
+end
+
+function C4:ServerCloseClient(handle)
+  server_sent[#server_sent + 1] = { handle = handle, closed = true }
+end
+
+--- Harness, not a controller API: the ports a driver listens on, and what it sent its clients.
+--- @return table<integer, boolean> servers
+--- @return table sent
+function ShimServers()
+  return servers, server_sent
+end
+
+--- Close every server and forget what was sent to clients, in place, so a table a test already holds stays live.
+function ShimResetServers()
+  for k in pairs(servers) do
+    servers[k] = nil
+  end
+  for i = #server_sent, 1, -1 do
+    server_sent[i] = nil
+  end
+end
+
 --- @return table addresses, table ports Keyed by binding id.
 function ShimNetworkBindings()
   return binding_address, binding_port
@@ -1730,7 +1770,8 @@ end
 -- Driver events
 -- C4:AddEvent declares an event a driver can fire and Programming can bind to.
 -- Declaration is the half worth recording: firing is one-way on a controller,
--- with nothing readable afterwards, so FireEventByID accepts and drops. On a
+-- with nothing readable afterwards, so FireEventByID accepts and drops. C4:FireEvent,
+-- which fires by name, is recorded, so a test can see which a driver fired. On a
 -- controller AddEvent is unavailable before OnDriverLateInit; the shim does not
 -- model that, so a test cannot lean on it to prove ordering.
 ---------------------------------------------------------------------------
@@ -1758,6 +1799,19 @@ end
 
 function C4:FireEventByID(idEvent) end
 
+--- @type string[]
+local fired = {}
+
+function C4:FireEvent(strEvent)
+  fired[#fired + 1] = strEvent
+end
+
+--- The names passed to C4:FireEvent, in order.
+--- @return string[] fired
+function ShimFiredEvents()
+  return fired
+end
+
 --- The events the driver has declared, keyed by event id.
 --- @return table<integer, { name: string, description: string }> events
 function ShimEvents()
@@ -1768,6 +1822,9 @@ end
 --- every later test in the same process.
 function ShimResetEvents()
   events = {}
+  for i = #fired, 1, -1 do
+    fired[i] = nil
+  end
 end
 
 ---------------------------------------------------------------------------
