@@ -317,12 +317,43 @@ function ShimSentFrames()
   return sent_frames
 end
 
--- A driver's own servers (DriverWorks 15_networking: CreateServer, ServerSend, ServerCloseClient, DestroyServer).
+--- @return table addresses, table ports Keyed by binding id.
+function ShimNetworkBindings()
+  return binding_address, binding_port
+end
+
+local function clear(t)
+  for k in pairs(t) do
+    t[k] = nil
+  end
+end
+
+--- Clear the recorded bindings, leaving the frame log alone. Separate from
+--- ShimResetSentFrames because a test that frees bindings mid-run is usually
+--- still counting frames across that point. Cleared in place so a table a test
+--- already holds stays the live one.
+function ShimResetBindings()
+  clear(binding_address)
+  clear(binding_port)
+end
+
+--- Clear the recorded frames.
+function ShimResetSentFrames()
+  clear(sent_frames)
+end
+
+---------------------------------------------------------------------------
+-- A driver's own servers
+-- The ports it listens on and what it sends its clients are recorded, as sends to
+-- the network are. A port already open is refused with false and a reason, as a
+-- controller refuses it.
+---------------------------------------------------------------------------
+
 local servers, server_sent = {}, {}
 
 function C4:CreateServer(port, _delimiter, _isUdp)
   if servers[port] then
-    return false
+    return false, "Address already in use"
   end
   servers[port] = true
   return true
@@ -347,39 +378,11 @@ function ShimServers()
   return servers, server_sent
 end
 
---- Close every server and forget what was sent to clients, in place, so a table a test already holds stays live.
-function ShimResetServers()
-  for k in pairs(servers) do
-    servers[k] = nil
-  end
-  for i = #server_sent, 1, -1 do
-    server_sent[i] = nil
-  end
-end
-
---- @return table addresses, table ports Keyed by binding id.
-function ShimNetworkBindings()
-  return binding_address, binding_port
-end
-
-local function clear(t)
-  for k in pairs(t) do
-    t[k] = nil
-  end
-end
-
---- Clear the recorded bindings, leaving the frame log alone. Separate from
---- ShimResetSentFrames because a test that frees bindings mid-run is usually
---- still counting frames across that point. Cleared in place so a table a test
+--- Close every server and forget what was sent to clients. Cleared in place so a table a test
 --- already holds stays the live one.
-function ShimResetBindings()
-  clear(binding_address)
-  clear(binding_port)
-end
-
---- Clear the recorded frames.
-function ShimResetSentFrames()
-  clear(sent_frames)
+function ShimResetServers()
+  clear(servers)
+  clear(server_sent)
 end
 
 ---------------------------------------------------------------------------
@@ -1769,11 +1772,10 @@ end
 ---------------------------------------------------------------------------
 -- Driver events
 -- C4:AddEvent declares an event a driver can fire and Programming can bind to.
--- Declaration is the half worth recording: firing is one-way on a controller,
--- with nothing readable afterwards, so FireEventByID accepts and drops. C4:FireEvent,
--- which fires by name, is recorded, so a test can see which a driver fired. On a
--- controller AddEvent is unavailable before OnDriverLateInit; the shim does not
--- model that, so a test cannot lean on it to prove ordering.
+-- AddEvent declarations and the names passed to C4:FireEvent are recorded;
+-- FireEventByID accepts and drops. On a controller AddEvent is unavailable
+-- before OnDriverLateInit; the shim does not model that, so a test cannot lean
+-- on it to prove ordering.
 ---------------------------------------------------------------------------
 
 --- @type table<integer, { name: string, description: string }>
@@ -1822,9 +1824,7 @@ end
 --- every later test in the same process.
 function ShimResetEvents()
   events = {}
-  for i = #fired, 1, -1 do
-    fired[i] = nil
-  end
+  clear(fired)
 end
 
 ---------------------------------------------------------------------------

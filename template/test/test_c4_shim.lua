@@ -1912,7 +1912,11 @@ T.eq("any argument is ignored", C4:GetControllerNetworkAddress("x"), C4:GetContr
 T.section("C4:CreateServer and its clients")
 T.eq("a port is opened", C4:CreateServer(8080, "", false), true)
 T.eq("and listed", ShimServers()[8080], true)
-T.eq("a port already open is refused", C4:CreateServer(8080, "", false), false)
+T.eq(
+  "a port already open is refused, with why",
+  { C4:CreateServer(8080, "", false) },
+  { false, "Address already in use" }
+)
 C4:ServerSend(3, "hello")
 C4:ServerCloseClient(3)
 local _, toClients = ShimServers()
