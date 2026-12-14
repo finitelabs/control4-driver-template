@@ -361,7 +361,7 @@ end
 function Log:_log(level, sLogText, numArgs, args)
   if level == self.LogLevel.PRINT or (self:isEnabled() and self._logLevel >= level) then
     args = fixFormatArgs(numArgs, args)
-    if type(sLogText) == "string" then
+    if type(sLogText) == "string" and numArgs > 0 then
       sLogText = string.format(sLogText, unpack(args, 1, numArgs))
     end
 
