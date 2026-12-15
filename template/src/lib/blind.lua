@@ -67,7 +67,7 @@ local P_TRAVEL = "Blind Travel"
 --- @field level number|nil Where the model has the blind, nil while not known.
 --- @field stale boolean Whether the blind may have moved since it was last heard: a read of it went unanswered.
 --- @field run table|nil The travel under way, { target, from, last, at, id, progress, heard, gap, settling, probe,
---- stopping, begun, reads }: `last` is the last level heard on the way, `id` the command of ours it carries
+--- stopping, turned, begun, reads }: `last` is the last level heard on the way, `id` the command of ours it carries
 --- out, and `begun` whether the device has said it is on its way for it.
 --- @field told table What the proxy shows, { level, moving, target } on its own scale.
 --- @field shownRead boolean Whether what the proxy shows was read since the load or bind.
@@ -258,11 +258,14 @@ local function quiet(run)
   return gap and math.min(QUIET_MAX_MS, math.max(QUIET_MS, math.floor(gap * QUIET_GAPS))) or QUIET_MS
 end
 
--- Whether `level` is on from the last level the travel heard towards its target, and not past it.
+-- Whether `level` is on from the last level the travel heard towards its target, and not past it. The first level
+-- of a travel from a level not known is.
 local function towards(run, level)
   local last = run.last or run.from
-  if run.target == nil or last == nil or level == last then
+  if run.target == nil or level == last then
     return false
+  elseif last == nil then
+    return true
   end
   return (run.target > last) == (level > last) and (run.target > last) == (run.target > level)
 end
@@ -414,18 +417,21 @@ function BlindProxy:go(target)
   -- From where the blind is not known, or may have moved since it was heard, the first report says.
   local from = not self.stale and self.level or nil
   local run = self.run
-  if from and run and run.target and run.from == from and not run.last then
-    -- Turned about with no level heard on the way, it is no longer where it set off from.
-    from = (target - from) * (run.target - from) > 0 and from or nil
+  local back, turned = from == target, false
+  if from and run and run.from == from and not run.last and self.told.moving then
+    -- Under way with no level heard yet, it is no longer where it set off from: only a target further on is sure to
+    -- be ahead of it.
+    local went = run.target
+    turned = not went or (target - went) * (went - from) < 0
+    from = not turned and from or nil
   end
-  self.run = { target = target, from = from ~= target and from or nil, at = C4:GetTime(), id = id }
-  if from == target then
-    settleAfter(self, STOP_READ_MS)
-    return
+  self.run = { target = target, from = from ~= target and from or nil, at = C4:GetTime(), id = id, turned = turned }
+  if from ~= target then
+    tellMoving(self, from, target)
   end
-  tellMoving(self, from, target)
-  -- A blind that is not heard in travel is read once its travel should be over.
-  settleAfter(self, self:travelMs(from, target) + QUIET_MS)
+  -- A blind that is not heard in travel is read once its travel should be over, and one sent to where it was last
+  -- heard soon, as it may not have left.
+  settleAfter(self, back and STOP_READ_MS or self:travelMs(from, target) + QUIET_MS)
 end
 
 --- Stop the blind where it is.
@@ -630,17 +636,21 @@ function BlindProxy:report(state)
     finish(self, level)
     return
   end
+  -- A blind that says it stopped is read once it is at rest, and one that says nothing once it is quiet.
+  local settle = moving == "stopped" and STOP_READ_MS or quiet(run)
   if run.from == nil then
     -- Set off from where it is first heard: its travel is timed from here.
     run.from, run.at = level, now
-    run.progress, run.heard, run.settling, run.last = true, now, nil, level
+    run.heard, run.settling, run.last = now, nil, level
+    -- A blind turned about may still be finishing the travel it turned from.
+    run.progress = not run.turned
     tellMoving(self, level, run.target)
-    settleAfter(self, quiet(run))
+    settleAfter(self, settle)
     return
   end
   if level == (run.last or run.from) then
     if moving == "stopped" then
-      settleAfter(self, STOP_READ_MS)
+      settleAfter(self, settle)
     end
     return
   end
@@ -653,11 +663,7 @@ function BlindProxy:report(state)
   if toward then
     run.progress, run.heard, run.settling, run.last = true, now, nil, level
     tellMoving(self, level, run.target)
-    if moving == "stopped" then
-      settleAfter(self, STOP_READ_MS)
-    else
-      settleAfter(self, quiet(run))
-    end
+    settleAfter(self, settle)
     return
   end
   -- Away from the travel's target, or past it: a hand other than ours.

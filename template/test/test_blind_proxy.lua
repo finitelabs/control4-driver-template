@@ -465,21 +465,138 @@ do
   T.eq("and ends where it was sent", heard(), { "stopped 80" })
 end
 
-T.section("a second command before the first travel is heard: only a turn about leaves the level not known")
+T.section("a second command before the first travel is heard: only one further on is told from where the blind set off")
 do
   start(101, 0)
   heard()
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "80" })
-  T.eq("one further on is told from where the blind set off", heard(), { "moving 0>50", "moving 0>80" })
+  T.eq("one further on is", heard(), { "moving 0>50", "moving 0>80" })
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
-  T.eq("a turn about back to there is a move", heard(), { "moving nil>0" })
+  T.eq("a turn about back to there is a move from a level not known", heard(), { "moving nil>0" })
   clock = clock + 1000
   at(5)
   T.eq("the blind is heard on its way back", heard(), { "moving 5>0" })
   clock = clock + 1000
   at(0)
   T.eq("and arrives", heard(), { "stopped 0" })
+
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "80" })
+  clock = clock + 20000
+  heard()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "20" })
+  T.eq("and so is one nearer, which it may have passed", heard(), { "moving nil>20" })
+  readFinds({ key = 1, level = 0, moving = "closing" })
+  T.eq("a device that says it is on its way back to there tells of no other hand", heard(), {})
+  push({ key = 1, level = 20, moving = "stopped" })
+  T.eq("and it arrives where it was sent", heard(), { "stopped 20" })
+end
+
+T.section("a blind turned about goes on the old way for a moment: still the travel it was sent on")
+do
+  start(50, 50)
+  heard()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "44" })
+  clock = clock + 1300
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "58" })
+  heard()
+  for _, level in ipairs({ 48, 46, 48, 51, 55, 58 }) do
+    clock = clock + 1000
+    at(level)
+  end
+  T.eq("a blind that only gives its level", heard(), {
+    "moving 48>58",
+    "moving 51>58",
+    "moving 55>58",
+    "stopped 58",
+  })
+
+  start(50, 50)
+  heard()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  clock = clock + 700
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "20" })
+  heard()
+  for _, on in ipairs({ { 52, "opening" }, { 55, "opening" }, { 53, "closing" }, { 45, "closing" }, { 20, "stopped" } }) do
+    clock = clock + 1000
+    push({ key = 1, level = on[1], moving = on[2] })
+  end
+  T.eq("and one that says which way it is moving", heard(), { "moving 53>20", "moving 45>20", "stopped 20" })
+end
+
+T.section("a blind turned about that stops short is shown stopped once it is at rest")
+do
+  start(101, 0)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  clock = clock + 15000
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
+  heard()
+  clock = clock + 12000
+  push({ key = 1, level = 18, moving = "stopped" })
+  T.eq("it is heard where it stopped", heard(), { "moving 18>0" })
+  check("and read soon", delays[QUIET] == 1500, delays[QUIET])
+  readFinds({ key = 1, level = 18, moving = "stopped" })
+  T.eq("which shows it stopped there", heard(), { "stopped 18" })
+end
+
+T.section("a blind sent back at once may not have left: it is read soon")
+do
+  local function sentBack()
+    start(100, 100)
+    ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
+    clock = clock + 400
+    heard()
+    ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+    T.eq("it is moving back from a level not known", heard(), { "moving nil>100" })
+    check("and read once a motor would be at rest", delays[QUIET] == 1500, delays[QUIET])
+  end
+
+  sentBack()
+  readFinds({ key = 1, level = 100 })
+  T.eq("found where it was, it is shown stopped there", heard(), { "stopped 100" })
+
+  sentBack()
+  readFinds({ key = 1, level = 80 })
+  T.eq("found on its way, it is read again", heard(), {})
+  readFinds({ key = 1, level = 90 })
+  T.eq("and shown moving", heard(), { "moving 90>100" })
+
+  sentBack()
+  readFinds({ key = 1, level = 100, moving = "closing" })
+  T.eq("one that has not turned yet is in no other hand", heard(), {})
+  push({ key = 1, level = 99, moving = "closing" })
+  T.eq("nor has it arrived a percent off", heard(), {})
+  push({ key = 1, level = 98, moving = "opening" })
+  T.eq("and it is heard once it has turned", heard(), { "moving 98>100" })
+end
+
+T.section("a blind stopped and then sent back before it is heard at rest is moving back")
+for _, case in ipairs({
+  { "a blind with a level", LIFT, "100", "0", { "moving nil>0" }, "stopped 0" },
+  {
+    "a blind with none",
+    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true },
+    "2",
+    "0",
+    { "stopped 1", "moving 1>0" },
+    "stopped 0",
+  },
+}) do
+  local name, e, open, close, back, rest = unpack(case)
+  start(0, nil, e)
+  push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = open })
+  clock = clock + 5000
+  ask("STOP")
+  clock = clock + 1000
+  heard()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = close })
+  T.eq(name .. ": told so", heard(), back)
+  readFinds({ key = 1, moving = "closing" })
+  readFinds({ key = 1, moving = "closing" })
+  T.eq(name .. ": and on its way until it stops", heard(), {})
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq(name .. ": at that end", heard(), { rest })
 end
 
 T.section("offline mid-travel: shown stopped where last heard, and a command while offline goes nowhere")
