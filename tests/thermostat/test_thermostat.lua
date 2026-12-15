@@ -651,11 +651,16 @@ do
   T.eq("its window closed", t.ledger:open(), false)
 end
 
-T.section("GET_SENSOR_VALUE tells the output its reading again")
+T.section("GET_SENSOR_VALUE tells the output its reading again, while connected")
 do
-  online("C")
+  local t = online("C")
   ReceivedFromProxy(OUTPUT, "GET_SENSOR_VALUE", {})
   T.eq("told", last("VALUE_CHANGED", OUTPUT).CELSIUS, 21)
+  t:lost()
+  T.eq("a lost connection makes it unavailable", #told("VALUE_UNAVAILABLE", OUTPUT), 1)
+  sent = {}
+  ReceivedFromProxy(OUTPUT, "GET_SENSOR_VALUE", {})
+  T.eq("and it stays so when asked", #sent, 0)
 end
 
 T.section("another device bound: nothing the last one reported is told as its own")

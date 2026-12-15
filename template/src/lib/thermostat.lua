@@ -555,10 +555,13 @@ function Thermostat:remoteReading(celsius)
   self:_followUp({})
 end
 
---- GET_SENSOR_VALUE on an output.
+--- GET_SENSOR_VALUE on an output: nothing while offline, when the output is told unavailable and the last reading
+--- is old.
 --- @param binding integer
 function Thermostat:asked(binding)
-  self.sensors:asked(binding, self.readings.temperature, self.readings.humidity)
+  if self.online then
+    self.sensors:asked(binding, self.readings.temperature, self.readings.humidity)
+  end
 end
 
 --- Tell the proxy an aspect again: a command that changed nothing hears the value it changed nothing from.
