@@ -776,10 +776,13 @@ at any time, and never makes the thermostat connected.
 
 `Thermostat.new(adapter, profile)` runs once, at the driver chunk's top level.
 `thermostat:start()` runs in `OnDriverLateInit`, and `thermostat:reset()` from
-Reset Driver. Every temperature the library takes or gives is in degrees
-Celsius. A device whose own unit is Fahrenheit declares `reportScale = "F"`, so
-the proxy is told its readings and setpoints in Fahrenheit, to two decimals
-rather than the display's resolution, and converts them once.
+Reset Driver. A driver that gets its device over a connection calls
+`thermostat:bound()` when that is bound, so nothing the last device reported is
+told as the new one's. Every temperature the library takes or gives is in
+degrees Celsius. A device whose own unit is Fahrenheit declares
+`reportScale = "F"`, so the proxy is told its readings and setpoints in
+Fahrenheit, to two decimals rather than the display's resolution, and converts
+them once.
 
 The library reads `driver.xml`'s capabilities from its proxy the first time it
 needs them, and holds them to its checks: each capability the thermostat needs

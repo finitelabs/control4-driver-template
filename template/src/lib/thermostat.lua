@@ -10,6 +10,7 @@
 ---   made      --start-->                        offline (CONNECTION false, the display scale, the device asked)
 ---   offline   --a report, after declare-->      online (everything told, then CONNECTION true)
 ---   online    --lost(), reset-->                offline (the windows end)
+---   any       --bound()-->                      as reset, with what the last device reported forgotten
 ---   offline   --declare-->                      offline, with the facts stored for the next report
 --- Commands reach the adapter only while online, except an action on the driver's own Extras sections. A report
 --- before start, or one made inside send or refresh, waits and is taken in order once the library is free.
@@ -509,6 +510,13 @@ function Thermostat:reset()
   end
   self.proxy:offline()
   self:_refresh()
+end
+
+--- At a bind: another device may follow, so what the last one reported is forgotten, and the rest is as reset.
+function Thermostat:bound()
+  self.readings = {}
+  self.ledger:forget()
+  self:reset()
 end
 
 -----------------------------------------------------------------------------------------------------
