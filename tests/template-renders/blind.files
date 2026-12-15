@@ -75,6 +75,7 @@ test/test_sensor_params.lua
 test/test_shim_bindings.lua
 test/test_show_only_in_room.lua
 test/test_support_code.lua
+test/test_table_merge.lua
 test/test_update_settings.lua
 test/test_url_json.lua
 test/test_values.lua
