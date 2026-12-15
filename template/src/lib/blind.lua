@@ -29,7 +29,8 @@ local LEVEL_UNKNOWN = 101
 local PROXY_LEVEL_VARIABLE, PROXY_STOPPED_VARIABLE = 1004, 1002
 -- A blind with no level shows closed 0, open 2, and 1 where a stop left it part way.
 local NO_LEVEL_OPEN, NO_LEVEL_PART = 2, 1
-local LOUVER = 3
+-- A tilt's type, and the type picked for the blind in Composer.
+local LOUVER, PICKED = 3, -1
 
 -- A blind still for this long since its last report is read, and is shown where that read finds it.
 local QUIET_MS = 6000
@@ -61,7 +62,7 @@ local P_TRAVEL = "Blind Travel"
 --- @field shownRead boolean Whether what the proxy shows was read since the load or bind.
 --- @field caps string|nil The capabilities last told, as a key.
 --- @field noStop boolean|nil Whether the proxy was told this load that the blind has no stop.
---- @field noGo boolean|nil Whether the blind refused a level as unsupported this load.
+--- @field noGo boolean|nil Whether the blind refused a level as unsupported since the load or bind.
 --- @field direction string "normal"; "reversed", open and closed swapped and the level turned about; or
 --- "level", the level alone turned about.
 --- @field online boolean Whether the transport has a device that takes commands.
@@ -356,8 +357,9 @@ function BlindProxy:command(strCommand, tParams)
   return true
 end
 
--- Tell the proxy what this blind has: its level where it reports or takes one, its stop, and a tilt is a
--- louver. A Director restart puts back driver.xml's, so they are told at the first declaration of each load.
+-- Tell the proxy what this blind has: its level where it reports or takes one, its stop, and its type. A
+-- Director restart puts back driver.xml's and a bind brings another blind, so they are told at the first
+-- declaration after each.
 local function tellCapabilities(self)
   local f = self.features
   local key = table.concat({ tostring(leveled(self)), tostring(f.go), tostring(f.stop), f.aspect or "" }, ":")
@@ -387,8 +389,9 @@ local function tellCapabilities(self)
     self.noStop = not f.stop or nil
     SendToProxy(self.binding, "SET_CAN_STOP", { CAN_STOP = f.stop == true }, "NOTIFY")
   end
-  if first and f.aspect == "tilt" then
-    SendToProxy(self.binding, "SET_TYPE", { TYPE = LOUVER }, "NOTIFY")
+  -- The proxy keeps a type through a restart and an update, so a lift is told to drop a tilt's.
+  if first then
+    SendToProxy(self.binding, "SET_TYPE", { TYPE = f.aspect == "tilt" and LOUVER or PICKED }, "NOTIFY")
   end
 end
 
@@ -577,9 +580,11 @@ function BlindProxy:load()
   self.shownRead, self.caps, self.noStop, self.noGo = false, nil, nil, nil
 end
 
---- At a bind or an unbind: what the proxy shows is the last blind's, read again at the first state.
+--- At a bind or an unbind: what the proxy shows is the last blind's, read again at the first state, and
+--- what it has is told again.
 function BlindProxy:bound()
-  self.shownRead = false
+  -- noStop stays: it is what the proxy was told, which a blind with a stop has to undo.
+  self.shownRead, self.caps, self.noGo = false, nil, nil
   self.level = nil
   self.stale = false
   self.run = nil

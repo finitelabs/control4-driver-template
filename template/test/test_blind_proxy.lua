@@ -171,16 +171,18 @@ do
     "online false",
     "online true",
     "has level true, discrete true",
+    "type -1",
     "stopped 40",
   })
   T.eq("which fires what any first level does", saw(), { "Stopped", "Target", "Level" })
   T.eq("and the device is asked for its state", sent(), { "read" })
 
   start(40, 40)
-  T.eq("a driver update leaves the proxy at the level, so nothing of it is told", heard(), {
+  T.eq("a driver update leaves the proxy at the level, so only what the blind has is told", heard(), {
     "online false",
     "online true",
     "has level true, discrete true",
+    "type -1",
   })
   T.eq("and nothing fires", saw(), {})
   at(40, "answer")
@@ -488,6 +490,7 @@ do
     "online false",
     "online true",
     "has level false, discrete false",
+    "type -1",
     "stopped 1",
   })
   sent()
@@ -637,6 +640,13 @@ do
   saw()
 end
 
+--- Unbind the blind's device and bind another, `e`.
+local function rebind(e)
+  OBC[DEVICE_BINDING](DEVICE_BINDING, "BLIND_DEVICE", false)
+  OBC[DEVICE_BINDING](DEVICE_BINDING, "BLIND_DEVICE", true)
+  entity = e
+end
+
 T.section("unbind and bind: the proxy is read again, and the device asked for its state")
 do
   start(101, 50)
@@ -648,7 +658,45 @@ do
   T.eq("a bind asks for the state", sent(), { "read" })
   showing(35)
   at(35, "snapshot")
-  T.eq("and a proxy showing the new blind's level is told none", heard(), { "online true" })
+  T.eq("and a proxy showing the new blind's level is told only what that blind has", heard(), {
+    "online true",
+    "has level true, discrete true",
+    "type -1",
+  })
+end
+
+T.section("another blind bound: the proxy is told its type, stop and level control, not the last one's")
+do
+  local tilt = { key = 2, name = "Blind Tilt", aspect = "tilt", position = true, go = true, stop = true }
+  start(101, 50)
+  heard()
+  rebind(tilt)
+  heard()
+  at(50, "snapshot")
+  T.contains("a tilt bound after a lift is a louver", table.concat(heard(), "|"), "type 3")
+  rebind(LIFT)
+  heard()
+  at(50, "snapshot")
+  T.contains("a lift bound after a tilt is its own type again", table.concat(heard(), "|"), "type -1")
+
+  start(101, 50, { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = false, ends = true })
+  heard()
+  rebind(LIFT)
+  heard()
+  at(50, "snapshot")
+  T.contains("a blind with a stop bound after one with none is told so", table.concat(heard(), "|"), "can stop true")
+
+  start(100, 100)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
+  push({ key = 1, level = 100 }, "report", { refused = tostring(lastCommand()), unsupported = "true" })
+  heard()
+  rebind({ key = 2, name = "Blind", aspect = "lift", position = true, go = true, stop = true, ends = true })
+  heard()
+  at(100, "snapshot")
+  T.contains("a blind bound after one that refused a level", table.concat(heard(), "|"), "discrete true")
+  sent()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
+  T.eq("is sent a level as one", sent(), { "go 50" })
 end
 
 T.finish()
