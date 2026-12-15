@@ -59,6 +59,8 @@ local ARRIVED = 1
 local LEARN_SPAN = 20
 
 local P_TRAVEL = "Blind Travel"
+-- Whether the proxy was told that the blind has no stop. Kept, as the proxy keeps that through a driver update.
+local P_NO_STOP = "Blind No Stop"
 
 --- @class BlindProxy
 --- @field binding integer The proxy's binding.
@@ -72,7 +74,6 @@ local P_TRAVEL = "Blind Travel"
 --- @field told table What the proxy shows, { level, moving, target } on its own scale.
 --- @field shownRead boolean Whether what the proxy shows was read since the load or bind.
 --- @field caps string|nil The capabilities last told, as a key.
---- @field noStop boolean|nil Whether the proxy was told this load that the blind has no stop.
 --- @field noGo boolean|nil Whether the blind refused a level as unsupported since the load or bind.
 --- @field direction string "normal"; "reversed", open and closed swapped and the level turned about; or
 --- "level", the level alone turned about.
@@ -508,8 +509,8 @@ local function tellCapabilities(self)
     }, "NOTIFY")
   end
   -- Only a blind with no stop is told so: it deletes the proxy's Stopped, Opening and Closing variables.
-  if not f.stop or self.noStop then
-    self.noStop = not f.stop or nil
+  if not f.stop or persist:get(P_NO_STOP) then
+    persist:set(P_NO_STOP, not f.stop or nil)
     SendToProxy(self.binding, "SET_CAN_STOP", { CAN_STOP = f.stop == true }, "NOTIFY")
   end
   -- The proxy keeps a type through a restart and an update, so a lift is told to drop a tilt's.
@@ -707,13 +708,12 @@ end
 
 --- At late init: what the proxy shows is read at the first state, and the capabilities told again.
 function BlindProxy:load()
-  self.shownRead, self.caps, self.noStop, self.noGo = false, nil, nil, nil
+  self.shownRead, self.caps, self.noGo = false, nil, nil
 end
 
 --- At a bind or an unbind: what the proxy shows is the last blind's, read again at the first state, and
 --- what it has is told again.
 function BlindProxy:bound()
-  -- noStop stays: it is what the proxy was told, which a blind with a stop has to undo.
   self.shownRead, self.caps, self.noGo = false, nil, nil
   self.level = nil
   self.stale = false

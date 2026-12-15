@@ -155,18 +155,25 @@ local function ask(cmd, params)
   ReceivedFromProxy(PROXY_BINDING, cmd, params or {})
 end
 
+--- The driver loaded, or updated: its proxy and what it persists stay.
+local function reload()
+  timers, delays, mail, told = {}, {}, {}, {}
+  dofile(HERE .. "blind_rig.lua")
+  OnDriverInit()
+  ShimLateInit()
+end
+
 --- The driver, loaded with its proxy showing `shows` (101 after a restart), and the device's first state.
 --- @param shows number|nil
 --- @param level number|nil The level the device's first state names, none to send none.
 --- @param e? table The entity.
 local function start(shows, level, e)
-  clock, timers, delays, mail, told = 1000000, {}, {}, {}, {}
+  clock = 1000000
   entity = e or LIFT
   showing(shows or 101)
   persist:delete("Blind Travel")
-  dofile(HERE .. "blind_rig.lua")
-  OnDriverInit()
-  ShimLateInit()
+  persist:delete("Blind No Stop")
+  reload()
   if level ~= nil then
     at(level, "snapshot")
   end
@@ -1105,6 +1112,18 @@ do
   heard()
   at(50, "snapshot")
   T.contains("a blind with a stop bound after one with none is told so", table.concat(heard(), "|"), "can stop true")
+  rebind(LIFT)
+  heard()
+  at(50, "snapshot")
+  T.excludes("once", table.concat(heard(), "|"), "can stop")
+
+  start(101, 50, { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = false, ends = true })
+  OBC[DEVICE_BINDING](DEVICE_BINDING, "BLIND_DEVICE", false)
+  reload()
+  rebind(LIFT)
+  heard()
+  at(50, "snapshot")
+  T.contains("and so after a driver update", table.concat(heard(), "|"), "can stop true")
 
   start(100, 100)
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
