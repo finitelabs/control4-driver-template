@@ -457,6 +457,23 @@ do
   T.eq("and ends where it was sent", heard(), { "stopped 80" })
 end
 
+T.section("a second command before the first travel is heard: only a turn about leaves the level not known")
+do
+  start(101, 0)
+  heard()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "80" })
+  T.eq("one further on is told from where the blind set off", heard(), { "moving 0>50", "moving 0>80" })
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
+  T.eq("a turn about back to there is a move", heard(), { "moving nil>0" })
+  clock = clock + 1000
+  at(5)
+  T.eq("the blind is heard on its way back", heard(), { "moving 5>0" })
+  clock = clock + 1000
+  at(0)
+  T.eq("and arrives", heard(), { "stopped 0" })
+end
+
 T.section("offline mid-travel: shown stopped where last heard, and a command while offline goes nowhere")
 do
   start(100, 100)
@@ -620,6 +637,121 @@ do
   push({ key = 1, level = 0, moving = "stopped" })
   T.eq("and a word that it stopped where it was waits for the read", heard(), {})
   check("which goes once it is at rest", delays[QUIET] == 1500, delays[QUIET])
+end
+
+T.section("a device that gives a new level only once it stops: on its way while it says so, whatever a read finds")
+for _, case in ipairs({ { "the level it set off from", 0 }, { "no level" } }) do
+  local name, onWay = case[1], case[2]
+  --- The device moving: it gives `onWay` until it stops.
+  local function going(moving, change)
+    push({ key = 1, level = onWay, moving = moving }, change)
+  end
+  --- The read that is due, answered as the device is moving.
+  local function readGoing(moving)
+    clock = clock + delays[QUIET]
+    fire(QUIET)
+    T.eq(name .. ": it is read", sent(), { "read" })
+    going(moving, "answer")
+  end
+
+  start(101, 0)
+  heard()
+  saw()
+  sent()
+  going("opening")
+  T.eq(name .. ": a wall switch opens it", heard(), { "moving 0>100" })
+  for _ = 1, 4 do
+    clock = clock + 1000
+    going("opening")
+    readGoing("opening")
+    T.eq(name .. ": and it is on its way until it says it stopped", heard(), {})
+  end
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq(name .. ": then it is shown where it is", heard(), { "stopped 100" })
+  T.eq(
+    name .. ": one move fires each event once",
+    saw(),
+    { "Target", "Moving", "Opening", "Stopped", "Level", "Opened" }
+  )
+  check(name .. ": and no read is left armed", timers[QUIET] == nil and timers[ANSWER] == nil)
+
+  start(101, 0)
+  heard()
+  sent()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  T.eq(name .. ": our own open", heard(), { "moving 0>100" })
+  sent()
+  readGoing("opening")
+  readGoing("opening")
+  T.eq(name .. ": a travel longer than expected is still under way", heard(), {})
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq(name .. ": and ends where it was sent", heard(), { "stopped 100" })
+
+  start(101, 0)
+  heard()
+  saw()
+  sent()
+  going("opening")
+  clock = clock + 15000
+  going("opening")
+  heard()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
+  T.eq(name .. ": closed on its way open, it goes to the device", sent(), { "close" })
+  T.eq(name .. ": and is moving there from a level not known", heard(), { "moving nil>0" })
+  going("closing")
+  readGoing("closing")
+  T.eq(name .. ": the end it set off from is not where it is yet", heard(), {})
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq(name .. ": until it stops there", heard(), { "stopped 0" })
+
+  start(101, 0)
+  heard()
+  sent()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  clock = clock + 5000
+  ask("STOP")
+  heard()
+  sent()
+  readGoing("opening")
+  T.eq(name .. ": a stop waits for the blind to come to rest", heard(), {})
+  check(name .. ": which is read for soon", delays[QUIET] == 1500, delays[QUIET])
+  push({ key = 1, level = 54, moving = "stopped" })
+  T.eq(name .. ": and shows where it did", heard(), { "stopped 54" })
+
+  start(101, 0)
+  heard()
+  sent()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  heard()
+  sent()
+  clock = clock + 5000
+  push({ key = 1, level = 40, moving = "stopped" })
+  onWay = onWay and 40
+  going("closing")
+  heard()
+  readGoing("closing")
+  T.eq(name .. ": a read that finds it going the other way shows another hand's move", heard(), {
+    "stopped 40",
+    "moving 40>0",
+  })
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq(name .. ": which ends where it stops", heard(), { "stopped 0" })
+end
+
+T.section("a device stuck saying it is on its way is not read for ever")
+do
+  start(101, 0)
+  heard()
+  sent()
+  push({ key = 1, level = 0, moving = "opening" })
+  heard()
+  local reads = 0
+  while fire(QUIET) and reads < 100 do
+    reads = reads + 1
+    push({ key = 1, level = 0, moving = "opening" }, "answer")
+  end
+  T.eq("it is read for two minutes, then shown stopped where it was last heard", reads, 21)
+  T.eq("once", heard(), { "stopped 0" })
 end
 
 T.section("another hand's move first heard at the end it heads for: the blind is at rest there")
