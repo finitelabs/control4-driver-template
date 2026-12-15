@@ -531,6 +531,69 @@ do
   T.eq("part way is no level it can be sent to", sent(), {})
 end
 
+T.section("a blind with no level that says where it stopped: at an end, or part way")
+do
+  local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true }
+  local PART = { key = 1, moving = "stopped", partWay = true }
+  --- The read that is due, answered with `state`.
+  local function readFinds(state)
+    clock = clock + delays[QUIET]
+    fire(QUIET)
+    sent()
+    push(state, "answer")
+  end
+  --- The blind closed, and then opened by a wall switch.
+  local function opening()
+    start(0, nil, bare)
+    push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
+    heard()
+    push({ key = 1, moving = "opening" })
+    T.eq("a wall switch opens it", heard(), { "moving 0>2" })
+  end
+
+  opening()
+  clock = clock + 3000
+  push(PART)
+  readFinds(PART)
+  T.eq("and stops it part way", heard(), { "stopped 1" })
+  push({ key = 1, moving = "closing" })
+  T.eq("from where it is closed", heard(), { "moving 1>0" })
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq("and it stops at that end", heard(), { "stopped 0" })
+
+  opening()
+  readFinds({ key = 1, moving = "opening" })
+  T.eq("a read on the way doesn't show it open", heard(), {})
+  push(PART)
+  readFinds(PART)
+  T.eq("so a later stop is part way too", heard(), { "stopped 1" })
+
+  opening()
+  push(PART)
+  push({ key = 1, moving = "closing" })
+  readFinds({ key = 1, moving = "closing" })
+  T.eq("one stopped and sent back is shown going back", heard(), { "stopped 1", "moving 1>0" })
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq("until it stops there", heard(), { "stopped 0" })
+
+  sent()
+  ask("UP")
+  heard()
+  clock = clock + 5000
+  push(PART)
+  readFinds(PART)
+  T.eq("our own open stopped by a wall switch is part way", heard(), { "stopped 1" })
+  ask("UP")
+  heard()
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("and one that runs to the end is open", heard(), { "stopped 2" })
+
+  push(PART, "snapshot")
+  T.eq("a blind found part way after a move not heard is shown so", heard(), { "stopped 1" })
+  push(PART)
+  T.eq("once", heard(), {})
+end
+
 T.section("a blind with no stop is told so, and a tilt is a louver")
 do
   start(101, 20, { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = false, ends = true })

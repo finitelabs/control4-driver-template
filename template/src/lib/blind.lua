@@ -10,8 +10,10 @@
 --- The transport calls :declare(features), :report(state), :refused(id, unsupported) and :offline().
 ---   features = { aspect = "lift" | "tilt", position, go, stop, ends }: whether the device reports its
 ---              level, takes one, takes a stop, and takes open and close of their own
----   state    = { level, target, moving = "opening" | "closing" | "stopped", answer }; a device that gives a
----              new level only once it stops may go on giving the last one, or none, while `moving` says it moves
+---   state    = { level, target, moving = "opening" | "closing" | "stopped", partWay, answer }; a device that
+---              gives a new level only once it stops may go on giving the last one, or none, while `moving` says
+---              it moves. partWay = true: one that reports no level says it is at rest at neither end. Without it
+---              such a blind is taken to have reached the end it went for.
 --- The driver calls :command(strCommand, tParams) with each proxy command, :load() at late init and
 --- :bound() at a bind. Levels are Control4's: 0 closed, 100 open.
 ---
@@ -210,11 +212,15 @@ local function finish(self, level)
   tellStopped(self, level)
 end
 
--- Where a settled travel left the blind: where it was last heard, or for a blind that reports no level,
--- the end it went for (not known after a stop).
-local function rest(self)
+-- Where the blind is at rest: where it was last heard, or for a blind that reports no level, the end its
+-- travel went for (not known after a stop, or where the device says it is part way).
+local function rest(self, partWay)
   local run = self.run
-  if self.features and self.features.position or not run then
+  if self.features and self.features.position then
+    return self.level
+  elseif partWay then
+    return nil
+  elseif not run then
     return self.level
   end
   return not run.stopping and run.target or nil
@@ -449,7 +455,7 @@ function BlindProxy:refused(id, unsupported)
 end
 
 --- Take the device's state: a report of its own, or the answer to a read.
---- @param state table { level, target, moving, answer }
+--- @param state table { level, target, moving, partWay, answer }
 function BlindProxy:report(state)
   if not self.shownRead then
     self:readShown()
@@ -478,7 +484,7 @@ function BlindProxy:report(state)
       stillMoving(self, heads)
       return
     elseif level == nil or not towards(run, level) then
-      finish(self, rest(self))
+      finish(self, rest(self, state.partWay))
       return
     elseif run.probe == nil and math.abs(level - run.target) > ARRIVED then
       -- Further on than last heard: a blind still on its way, or one at rest past its last report. Read again.
@@ -491,9 +497,10 @@ function BlindProxy:report(state)
   if level == nil then
     if moving == "stopped" and run then
       settleAfter(self, STOP_READ_MS)
-    elseif heads and not run and was ~= nil then
+    elseif heads and not run and (was ~= nil or not leveled(self)) then
       another(self, was, was, heads)
-    elseif not run and was == nil then
+    elseif not run and rest(self, state.partWay) == nil then
+      self.level = nil
       tellStopped(self, nil)
     end
     return
