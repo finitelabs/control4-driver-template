@@ -143,6 +143,14 @@ local function at(level, change)
   push({ key = 1, level = level }, change)
 end
 
+--- The read that is due, answered with `state`.
+local function readFinds(state)
+  clock = clock + delays[QUIET]
+  fire(QUIET)
+  sent()
+  push(state, "answer")
+end
+
 local function ask(cmd, params)
   ReceivedFromProxy(PROXY_BINDING, cmd, params or {})
 end
@@ -535,13 +543,6 @@ T.section("a blind with no level that says where it stopped: at an end, or part 
 do
   local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true }
   local PART = { key = 1, moving = "stopped", partWay = true }
-  --- The read that is due, answered with `state`.
-  local function readFinds(state)
-    clock = clock + delays[QUIET]
-    fire(QUIET)
-    sent()
-    push(state, "answer")
-  end
   --- The blind closed, and then opened by a wall switch.
   local function opening()
     start(0, nil, bare)
@@ -592,6 +593,30 @@ do
   T.eq("a blind found part way after a move not heard is shown so", heard(), { "stopped 1" })
   push(PART)
   T.eq("once", heard(), {})
+
+  start(0, nil, bare)
+  push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
+  ask("UP")
+  heard()
+  readFinds({ key = 1, level = 0, moving = "stopped" })
+  T.eq("one whose motor didn't run is shown at the end it says, not the one it was sent to", heard(), { "stopped 0" })
+end
+
+T.section("a stop for a blind with no level that is at rest leaves it shown as it was")
+for _, case in ipairs({ { "one that names its ends", 100 }, { "one that never does" } }) do
+  local name, rest = case[1], { key = 1, level = case[2], moving = "stopped" }
+  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true })
+  push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
+  ask("UP")
+  heard()
+  push(rest)
+  if timers[QUIET] then
+    readFinds(rest)
+  end
+  T.eq(name .. ": opened", heard(), { "stopped 2" })
+  ask("STOP")
+  readFinds(rest)
+  T.eq(name .. ": and still open after a stop", heard(), {})
 end
 
 T.section("a blind with no stop is told so, and a tilt is a louver")

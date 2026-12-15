@@ -220,7 +220,8 @@ local function rest(self, partWay)
     return self.level
   elseif partWay then
     return nil
-  elseif not run then
+  elseif not run or run.stopping and not self.told.moving then
+    -- A stop leaves a blind at rest where it is.
     return self.level
   end
   return not run.stopping and run.target or nil
@@ -484,7 +485,7 @@ function BlindProxy:report(state)
       stillMoving(self, heads)
       return
     elseif level == nil or not towards(run, level) then
-      finish(self, rest(self, state.partWay))
+      finish(self, level or rest(self, state.partWay))
       return
     elseif run.probe == nil and math.abs(level - run.target) > ARRIVED then
       -- Further on than last heard: a blind still on its way, or one at rest past its last report. Read again.
