@@ -814,16 +814,99 @@ for _, case in ipairs({ { "the level it set off from", 0 }, { "no level" } }) do
   sent()
   clock = clock + 5000
   push({ key = 1, level = 40, moving = "stopped" })
+  heard()
   onWay = onWay and 40
   going("closing")
-  heard()
-  readGoing("closing")
-  T.eq(name .. ": a read that finds it going the other way shows another hand's move", heard(), {
+  T.eq(name .. ": one that says it is going the other way is in another hand", heard(), {
     "stopped 40",
     "moving 40>0",
   })
+  readGoing("closing")
+  T.eq(name .. ": once", heard(), {})
   push({ key = 1, level = 0, moving = "stopped" })
   T.eq(name .. ": which ends where it stops", heard(), { "stopped 0" })
+end
+
+T.section("a device that says which way it is moving: its word, whatever its levels suggest")
+do
+  start(101, 0)
+  push({ key = 1, level = 0, moving = "opening" })
+  push({ key = 1, level = 17, moving = "opening" })
+  heard()
+  push({ key = 1, level = 22, moving = "closing" })
+  T.eq("turned by another hand above the last level heard, it is closing", heard(), { "stopped 22", "moving 22>0" })
+  readFinds({ key = 1, level = 9, moving = "closing" })
+  T.eq("a read that finds it further on is its level on the way", heard(), { "moving 9>0" })
+  check("and another read is due", timers[QUIET] ~= nil and delays[QUIET] == 6000, delays[QUIET])
+  push({ key = 1, level = 9, moving = "opening" })
+  T.eq("turned again where it was last heard, it is opening", heard(), { "stopped 9", "moving 9>100" })
+
+  start(60, 60)
+  push({ key = 1, level = 60, target = 0, moving = "closing" })
+  heard()
+  readFinds({ key = 1, level = 48, target = 0, moving = "closing" })
+  readFinds({ key = 1, level = 45, target = 0, moving = "closing" })
+  T.eq("a device that gives its level only to a read", heard(), { "moving 48>0", "moving 45>0" })
+  clock = clock + 600
+  push({ key = 1, level = 60, target = 0, moving = "closing" })
+  T.eq("and an older one in a report: it has not turned", heard(), {})
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq("until it stops", heard(), { "stopped 0" })
+
+  start(101, 0)
+  push({ key = 1, level = 0, moving = "opening" })
+  heard()
+  push({ key = 1, level = 0, moving = "closing" })
+  T.eq("one turned with no level heard on the way is closing from a level not known", heard(), { "moving nil>0" })
+
+  start(101, 0)
+  push({ key = 1, level = 0, target = 100, moving = "opening" })
+  heard()
+  push({ key = 1, level = 0, target = 50, moving = "opening" })
+  T.eq("another target named on the way is told at once", heard(), { "moving nil>50" })
+
+  start(101, 50)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  heard()
+  clock = clock + 1000
+  push({ key = 1, level = 50, moving = "closing" })
+  T.eq("just after our command it may still tell of the travel before", heard(), {})
+  check("so it is read soon", delays[QUIET] == 3000, delays[QUIET])
+  readFinds({ key = 1, level = 50, moving = "closing" })
+  T.eq("and a read that says the same shows another hand's move", heard(), { "moving nil>0" })
+end
+
+T.section("a stopped blind that its device says is moving on is in another hand")
+do
+  start(101, 100)
+  heard()
+  ask("STOP")
+  clock = clock + 1000
+  push({ key = 1, level = 100, moving = "closing" })
+  T.eq("a blind at rest when it was stopped waits for the read", heard(), {})
+  readFinds({ key = 1, level = 100, moving = "closing" })
+  T.eq("which shows it moving", heard(), { "moving 100>0" })
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq("and it is heard where it stops", heard(), { "stopped 0" })
+
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  clock = clock + 5000
+  for _ = 1, 4 do
+    readFinds({ key = 1, level = 0, moving = "opening" })
+  end
+  ask("STOP")
+  heard()
+  readFinds({ key = 1, level = 0, moving = "opening" })
+  readFinds({ key = 1, level = 0, moving = "opening" })
+  check("one stopped on its way is given a few reads to come to rest", delays[QUIET] == 1500, delays[QUIET])
+  readFinds({ key = 1, level = 0, moving = "opening" })
+  check("and is then moving on", delays[QUIET] == 6000, delays[QUIET])
+  for _ = 1, 6 do
+    readFinds({ key = 1, level = 0, moving = "opening" })
+  end
+  T.excludes("never shown stopped on the way", table.concat(heard(), "|"), "stopped")
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("until it stops", heard(), { "stopped 100" })
 end
 
 T.section("a device stuck saying it is on its way is not read for ever")
