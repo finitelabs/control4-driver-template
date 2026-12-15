@@ -973,6 +973,9 @@ and the gate at the end of `OnDriverLateInit`:
 ```lua
 --#ifdef DRIVERCENTRAL
 local drivercentral = require("lib.drivercentral")
+{%- if cloud_diagnostics %}
+local diagnostics = require("lib.diagnostics")
+{%- endif %}
 --#endif
 
 function OnDriverInit()
@@ -985,12 +988,24 @@ end
 
 function OnDriverLateInit()
   --#ifdef DRIVERCENTRAL
+{%- if cloud_diagnostics %}
+  drivercentral:startGate(diagnostics:wrap(function(licensed)
+    -- Stop or start the connection, and show why in Driver Status.
+  end, "LicenseGate"))
+{%- else %}
   drivercentral:startGate(function(licensed)
     -- Stop or start the connection, and show why in Driver Status.
   end)
+{%- endif %}
   --#endif
 end
 ```
+{%- if cloud_diagnostics %}
+
+The cloud client runs that function when a license comes back, and reports no
+error in it, so it goes through `diagnostics:wrap` (see
+[Cloud Monitoring](#cloud-monitoring)).
+{%- endif %}
 
 A driver that talks to a device or a cloud checks `drivercentral:licensed()` at
 the one place every command passes on its way out, and shows
