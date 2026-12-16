@@ -160,4 +160,20 @@ T.falsy("offline", lock.online)
 T.eq("ONLINE_CHANGED false, and no true after it", R.told("ONLINE_CHANGED"), { { STATE = "false" } })
 T.eq("the command failed, Offline fired, and no Online", R.fired, { "failed", "offline" })
 
+T.section("start again, as Director does on an update: offline until the next report, which initializes")
+lock = R.lock()
+lock:report({ status = "locked" })
+R.clear()
+lock:start()
+T.falsy("offline", lock.online)
+T.eq("ONLINE_CHANGED false", R.told("ONLINE_CHANGED"), { { STATE = "false" } })
+T.eq("the capabilities told again", #R.told("CAPABILITY_CHANGED"), 5)
+lock:report({ status = "locked" })
+T.eq(
+  "INITIALIZE locked",
+  R.last("LOCK_STATUS_INITIALIZE"),
+  { LOCK_STATUS = "locked", LAST_ACTION_DESCRIPTION = "Locked" }
+)
+T.eq("no Offline or Online event", R.fired, {})
+
 T.finish()

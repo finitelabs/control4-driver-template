@@ -211,8 +211,13 @@ end
 -- Lifecycle, from lib.lock
 -----------------------------------------------------------------------------------------------------
 
---- From lock:start(): Users is off until a read says the backend has them.
+--- From lock:start(): Users is off until a read says the backend has them. A start again, as on a driver update,
+--- forgets what the last run read.
 function Manage:start()
+  self.users, self.listed = {}, {}
+  self.known, self.unread, self.unreadReason = false, false, nil
+  self.available, self.writable, self.forbidden = false, false, false
+  self.reading = nil
   self.limit, self.controls = nil, nil
   self:_capabilities()
   self:_status()
