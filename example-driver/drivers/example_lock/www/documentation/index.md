@@ -41,6 +41,7 @@ the shortest whole adapter over the library.
     <!-- #endif -->
     - [Driver Settings](#driver-settings)
     - [Lock Settings](#lock-settings)
+- [Manage Lock](#manage-lock)
 - [Programming](#programming)
 - [Support](#support)
 - [Changelog](#changelog)
@@ -136,6 +137,22 @@ Where the last lock or unlock from Control4 got to: pending, confirmed, failed
 
 Optional. The code the lock needs to lock or unlock. It is sent with each
 command and never logged or shown.
+
+#### User Codes (read-only)
+
+Whether this lock's users can be seen and changed from Control4, and how many
+there are.
+
+#### Last Command Result (read-only)
+
+What the last user change from Manage Lock did, or why it was refused.
+
+# <span style="color:#17BCF2">Manage Lock</span>
+
+A long press on the lock opens Manage Lock. Users lists the keypad's users with
+their codes, and adds, edits and deletes them; each change shows only once the
+lock has it. History lists the last week's changes, each named by the code used
+for it, and any refused user change of the last day with its reason.
 
 # <span style="color:#17BCF2">Programming</span>
 

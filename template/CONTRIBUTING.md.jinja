@@ -908,12 +908,23 @@ library and what it gets back. A lock driver gives it three things:
 - `lock:report(report)` for every state the lock reports, `lock:used(user, op)`
   for each code used at the door, and `lock:lost()` when the connection goes.
 
+With the adapter's `users` hooks (`read` and `change`) the library runs Manage
+Lock's Users: it reads the users each time the screen opens, numbers them for
+Navigator, holds names and PINs to `profile.users`, sends the backend `desired`
+and `diff` for each change, and tells Navigator a change was made only once the
+backend returns the record or a fresh read shows it. A refused change says why
+in Last Command Result and in History for a day. With the `history` hook it
+reads the last week for History, naming each change by the code used for it.
+PINs reach only Users and the change they belong to: never a log line, a
+property or a saved value. Settings answer at once, empty.
+
 `driver.xml` embeds the library's fragments rather than copying them, so a
 change to one reaches every lock at its next `copier update`:
 
 ```xml
 <!-- #embed ../../src/lib/lock/xml/properties.xml -->
 <!-- #embed ../../src/lib/lock/xml/lock-code.xml -->   (with commandCode)
+<!-- #embed ../../src/lib/lock/xml/manage.xml -->      (with users)
 <!-- #embed ../../src/lib/lock/xml/capabilities.xml -->
 <!-- #embed ../../src/lib/lock/xml/connection.xml -->
 <!-- #embed ../../src/lib/lock/xml/relay.xml -->       (with relay = 10)
@@ -938,11 +949,11 @@ never carries out fails, or expires after `windowMs`, and fires Command failed.
 `test/lock_rigs.lua`, written to the rig interface in `test/lock_rig.lua`. It
 holds each lock `driver.xml` to what its lock needs: the proxy and relay
 connections, the standard properties, a password Lock Code with `commandCode`,
-and no history or user capability the adapter can't serve. Each rig loads its
-driver as it ships and fakes only its transport, and the cases in
-`test/lock_conformance.lua` judge what a fake proxy (`test/lock_proxy_fake.lua`)
-is told and where the device ends. A repo with no lock driver and no rigs passes
-with a note.
+Manage Lock's properties with `users`, and no history or user capability the
+adapter can't serve. Each rig loads its driver as it ships and fakes only its
+transport, and the cases in `test/lock_conformance.lua` judge what a fake proxy
+(`test/lock_proxy_fake.lua`) is told and where the device ends. A repo with no
+lock driver and no rigs passes with a note.
 
 The library, its kit and its cases are the template's: a change to them goes to
 the template, where its own tests run, and reaches each repo at its next

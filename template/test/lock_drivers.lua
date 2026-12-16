@@ -147,6 +147,13 @@ function D.problems(lock, xml)
       problems[#problems + 1] = string.format("no %s property (embed src/lib/lock/xml/properties.xml)", name)
     end
   end
+  if adapter.users ~= nil then
+    for _, name in ipairs({ "User Codes", "Last Command Result" }) do
+      if not property(xml, name) then
+        problems[#problems + 1] = string.format("users, but no %s property (embed src/lib/lock/xml/manage.xml)", name)
+      end
+    end
+  end
   if (capability(xml, "has_internal_history") or ""):lower() == "true" and adapter.history == nil then
     problems[#problems + 1] = "has_internal_history is True, but the adapter gives no history"
   end

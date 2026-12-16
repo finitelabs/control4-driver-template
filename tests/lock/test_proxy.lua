@@ -11,7 +11,13 @@ T.eq("refresh asked once", adapter.refreshes, 1)
 T.falsy("offline", lock.online)
 T.eq("Lock State", Properties["Lock State"], "Unknown")
 T.eq("ONLINE", R.var("ONLINE"), false)
-T.eq("no history offered", R.last("CAPABILITY_CHANGED", nil), { NAME = "max_users", VALUE = "0" })
+T.eq("no history, no users, no changes offered", R.told("CAPABILITY_CHANGED"), {
+  { NAME = "has_internal_history", VALUE = "False" },
+  { NAME = "max_users", VALUE = "0" },
+  { NAME = "can_add_remove_user", VALUE = "False" },
+  { NAME = "can_edit_user", VALUE = "False" },
+  { NAME = "can_edit_user_pin", VALUE = "False" },
+})
 
 T.section("first report after start: INITIALIZE, online, no Locked event")
 R.clear()

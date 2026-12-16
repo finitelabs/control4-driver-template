@@ -47,17 +47,6 @@ end, "adapter.users needs read() and change()")
 T.raises("history not a function", function()
   Lock.new({ send = function() end, refresh = function() end, history = {} }, PROFILE)
 end, "adapter.history must be a function")
--- lib.lock.manage, which serves users and history, comes in a later release: until then they fail at Lock.new.
-T.raises("users, until they are served", function()
-  Lock.new({
-    send = function() end,
-    refresh = function() end,
-    users = { read = function() end, change = function() end },
-  }, PROFILE)
-end, "not served yet")
-T.raises("history, until it is served", function()
-  Lock.new({ send = function() end, refresh = function() end, history = function() end }, PROFILE)
-end, "not served yet")
 
 T.section("Lock.new holds the profile to the contract")
 local adapter = { send = function() end, refresh = function() end }

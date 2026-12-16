@@ -1,0 +1,867 @@
+--- Manage Lock: the lock's Users, History and Settings screens, over the adapter's users and history hooks.
+---
+--- Users are read from the backend each time the screen opens, and each change is confirmed before Control4 is
+--- told it was made: by the record the backend returns, or by a fresh read showing the name, PIN and active state
+--- asked for. A change is never resent. A user's PIN is read only for Users and for a change that compares or
+--- confirms one, used for that reply and dropped: never kept, persisted, logged or shown.
+---
+--- Each user has a numeric ID for the session: a backend's numeric key is the ID itself; any other key gets one
+--- that holds while the backend's revision of the record does. A change is checked against the users as Users last
+--- listed them, so one naming a user no longer listed, or whose record changed since, is refused.
+---
+--- A refused change says why in Last Command Result, and History shows it for a day among the lock's changes.
+
+local log = require("lib.logging")
+local Sources = require("lib.lock.sources")
+local Surface = require("lib.lock.surface")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+local Manage = {}
+Manage.__index = Manage
+
+--- The room for users Control4 is offered while the backend has them: backends place users themselves.
+Manage.USER_LIMIT = 250
+--- How far back History reads.
+Manage.HISTORY_DAYS = 7
+--- How many refused changes History shows, and for how long.
+Manage.REFUSALS_KEPT = 10
+Manage.REFUSAL_SECONDS = 86400
+--- Refusals' History IDs, clear of the backend's entries.
+Manage.REFUSAL_IDS = 1000000
+
+--- What Navigator's user notifications carry besides the user: every day, all day, from 1 January of year 0 to
+--- 31 December 9999. Navigator waits for all of them after an add or an edit.
+local SCHEDULE = {
+  { "IS_RESTRICTED_SCHEDULE", "false" },
+  { "START_TIME", "0" },
+  { "END_TIME", "1439" },
+  { "SCHEDULE_TYPE", "daily" },
+  { "START_DAY", "1" },
+  { "START_MONTH", "1" },
+  { "START_YEAR", "0" },
+  { "END_DAY", "31" },
+  { "END_MONTH", "12" },
+  { "END_YEAR", "9999" },
+  { "SCHEDULED_DAYS", "true,true,true,true,true,true,true" },
+}
+
+local WRITE_CAPABILITIES = { "can_add_remove_user", "can_edit_user", "can_edit_user_pin" }
+
+local VERB = { add = "Adding", edit = "Saving", delete = "Deleting" }
+local DONE = { add = "Added", edit = "Saved", delete = "Deleted" }
+local REPLY = { add = "USER_ADDED", edit = "USER_CHANGED", delete = "USER_DELETED" }
+
+-- A change the backend may have made but nothing showed: History says it was not confirmed rather than that it
+-- failed.
+local UNCONFIRMED = "the lock's users did not show it. Open Users to check before trying again"
+local UNREAD = "the lock's users could not be read. Open Users again"
+local GONE = "that user is no longer on this lock. Open Users again"
+local STALE = "that user changed elsewhere since Users was opened. Open Users again"
+local UNAVAILABLE = "this lock's users can't be changed from Control4"
+local FORBIDDEN = "the backend does not allow changing this lock's users"
+
+-----------------------------------------------------------------------------------------------------
+-- XML
+-----------------------------------------------------------------------------------------------------
+
+--- @param tag string
+--- @param inner string
+--- @return string
+local function node(tag, inner)
+  return "<" .. tag .. ">" .. inner .. "</" .. tag .. ">"
+end
+
+--- @param tag string
+--- @param value any
+--- @return string
+local function text(tag, value)
+  return node(tag, XMLEncode(tostring(value == nil and "" or value)))
+end
+
+--- A user's notification fields.
+--- @param id integer
+--- @param user { name: string, active: boolean }
+--- @param pin string|nil
+--- @return table<string, string>
+local function fields(id, user, pin)
+  local f = { USER_ID = tostring(id), USER_NAME = user.name, PASSCODE = pin or "", IS_ACTIVE = tostring(user.active) }
+  for _, field in ipairs(SCHEDULE) do
+    f[field[1]] = field[2]
+  end
+  return f
+end
+
+--- A user in the USERS list.
+--- @param id integer
+--- @param user { name: string, active: boolean }
+--- @param pin string|nil
+--- @return string
+local function userXml(id, user, pin)
+  local parts = {
+    text("user_id", id),
+    text("user_name", user.name),
+    text("passcode", pin or ""),
+    text("is_active", tostring(user.active)),
+  }
+  for _, field in ipairs(SCHEDULE) do
+    parts[#parts + 1] = text(field[1]:lower(), field[2])
+  end
+  return node("user", table.concat(parts))
+end
+
+-----------------------------------------------------------------------------------------------------
+-- Names and PINs
+-----------------------------------------------------------------------------------------------------
+
+--- @return number seconds since the epoch, from the controller's clock.
+local function now()
+  return math.floor(C4:GetTime() / 1000)
+end
+
+--- Whether the app asked for the user to be active. Anything but false is.
+--- @param params table
+--- @return boolean
+local function activeOf(params)
+  local v = tostring(params.IS_ACTIVE):lower()
+  return v ~= "false" and v ~= "0"
+end
+
+--- @param key any
+--- @return boolean
+local function numericKey(key)
+  return type(key) == "number" and key >= 1 and key % 1 == 0
+end
+
+--- Create a Manage Lock for `lock`. Without the adapter's users hook Users is not offered, and without its
+--- history hook History holds only refused changes.
+--- @param lock Lock
+--- @return table
+function Manage.new(lock)
+  local self = setmetatable({
+    lock = lock,
+    hooks = lock.adapter.users,
+    historyHook = lock.adapter.history,
+    pinMin = lock.given.pin.min,
+    pinMax = lock.given.pin.max,
+    nameMax = lock.given.nameMax,
+    -- The users as the last read found them, without PINs, and as Users last listed them, by ID.
+    users = {},
+    listed = {},
+    -- The IDs of keys that are not numbers: key -> { id, revision }.
+    ids = {},
+    nextId = 0,
+    known = false,
+    unread = false,
+    available = false,
+    writable = false,
+    forbidden = false,
+    reading = nil,
+    refusals = {},
+    refusalCount = 0,
+  }, Manage)
+  return self
+end
+
+--- The name rule, as the installer reads it.
+--- @return string
+function Manage:nameRule()
+  return string.format("enter a name of 1 to %d characters, without a link or web address", self.nameMax)
+end
+
+--- The PIN rule, as the installer reads it.
+--- @return string
+function Manage:pinRule()
+  if self.pinMin == self.pinMax then
+    return string.format("enter a PIN of %d digits", self.pinMin)
+  end
+  return string.format("enter a PIN of %d to %d digits", self.pinMin, self.pinMax)
+end
+
+--- A name the backend can take, or nil.
+--- @param value any
+--- @return string|nil
+function Manage:name(value)
+  if type(value) ~= "string" then
+    return nil
+  end
+  local name = value:gsub("%c", " "):match("^%s*(.-)%s*$")
+  if name == "" or #name > self.nameMax then
+    return nil
+  end
+  local lower = name:lower()
+  if lower:find("://", 1, true) or lower:find("www.", 1, true) or lower:match("[%w-]+%.[%a][%a]+%f[^%w]") then
+    return nil
+  end
+  return name
+end
+
+--- A PIN the backend can take: digits within the limits, leading zeros kept. nil: none or not one.
+--- @param value any
+--- @return string|nil
+function Manage:pin(value)
+  if type(value) ~= "string" or not value:match("^%d+$") or #value < self.pinMin or #value > self.pinMax then
+    return nil
+  end
+  return value
+end
+
+-----------------------------------------------------------------------------------------------------
+-- Lifecycle, from lib.lock
+-----------------------------------------------------------------------------------------------------
+
+--- From lock:start(): Users is off until a read says the backend has them.
+function Manage:start()
+  self.limit, self.controls = nil, nil
+  self:_capabilities()
+  self:_status()
+end
+
+--- From each report: the first one after start or a loss reads the users, as does the next after a failed read,
+--- so Control4 knows whether to offer Users before Manage Lock opens.
+--- @param first boolean
+function Manage:reported(first)
+  if first or self.unread then
+    self:_read(false)
+  end
+end
+
+--- The lock went offline: a backend that forbade changes may allow the next lock.
+function Manage:offline()
+  if self.forbidden then
+    self.forbidden = false
+    self:_capabilities()
+  end
+end
+
+--- The backend's users changed outside Control4.
+function Manage:usersChanged()
+  self:_read(false)
+end
+
+--- A Manage Lock command from the proxy. True when it was one.
+--- @param command string
+--- @param params table
+--- @return boolean
+function Manage:handle(command, params)
+  params = type(params) == "table" and params or {}
+  local handler = Manage.COMMANDS[command]
+  -- The command and the user, never the PIN.
+  log:debug(
+    "Lock: Manage Lock %s%s: user %s (%s)",
+    tostring(command),
+    handler and "" or " (not handled)",
+    tostring(params.USER_ID),
+    tostring(params.USER_NAME)
+  )
+  if not handler then
+    return false
+  end
+  handler(self, params)
+  return true
+end
+
+-----------------------------------------------------------------------------------------------------
+-- What the proxy offers, and the status
+-----------------------------------------------------------------------------------------------------
+
+--- @private
+--- @param name string
+--- @param value any
+function Manage:_tell(name, value)
+  C4:SendToProxy(self.lock.given.proxy, name, value, "NOTIFY")
+end
+
+--- A notification that may hold a PIN: never traced.
+--- @private
+--- @param name string
+--- @param value any
+function Manage:_secret(name, value)
+  SendSecretToProxy(self.lock.given.proxy, name, value, "NOTIFY")
+end
+
+--- Whether a change can go to the backend now.
+--- @private
+--- @return boolean
+function Manage:_writable()
+  return self.hooks ~= nil and self.available and self.writable and not self.forbidden
+end
+
+--- Tell the proxy what Users offers, when that changed.
+--- @private
+function Manage:_capabilities()
+  local limit = (self.hooks and self.available) and Manage.USER_LIMIT or 0
+  if limit ~= self.limit then
+    self.limit = limit
+    self.lock.proxy:capability("max_users", limit)
+  end
+  local controls = self:_writable()
+  if controls ~= self.controls then
+    self.controls = controls
+    for _, name in ipairs(WRITE_CAPABILITIES) do
+      self.lock.proxy:capability(name, controls)
+    end
+  end
+end
+
+--- The User Codes property.
+--- @private
+function Manage:_status()
+  local value
+  if not self.hooks then
+    value = "Not offered by this driver"
+  elseif self.unread then
+    value = "Could not read users" .. (self.unreadReason and (": " .. self.unreadReason) or "")
+  elseif not self.known then
+    value = "Checking"
+  elseif not self.available then
+    value = "Not available for this lock"
+  else
+    value = string.format("%d user%s", #self.users, #self.users == 1 and "" or "s")
+    if not self:_writable() then
+      value = value .. " (read only)"
+    end
+  end
+  Surface.property("User Codes", value)
+end
+
+--- Last Command Result.
+--- @private
+--- @param value string
+function Manage:_result(value)
+  Surface.property("Last Command Result", value)
+end
+
+-----------------------------------------------------------------------------------------------------
+-- Users
+-----------------------------------------------------------------------------------------------------
+
+--- The ID for a backend key under `revision`.
+--- @private
+--- @param key string|integer
+--- @param revision any
+--- @param taken table<integer, boolean>
+--- @return integer
+function Manage:_id(key, revision, taken)
+  if numericKey(key) then
+    return key --[[@as integer]]
+  end
+  local entry = self.ids[key]
+  if entry and entry.revision == revision then
+    return entry.id
+  end
+  repeat
+    self.nextId = self.nextId + 1
+  until not taken[self.nextId]
+  self.ids[key] = { id = self.nextId, revision = revision }
+  return self.nextId
+end
+
+--- Read the users, with their PINs when `withPins`. `done(ok, pins)` once they are in, `pins` by ID. A background
+--- read (no `done`, no PINs) joins one already under way; any other starts afresh, and the callers waiting on the
+--- read it replaces wait on it: only the newest read's answer counts.
+--- @private
+--- @param withPins boolean
+--- @param done fun(ok: boolean, pins: table<integer, string>|nil)|nil
+function Manage:_read(withPins, done)
+  if not self.hooks then
+    if done then
+      done(false, nil)
+    end
+    return
+  end
+  if self.reading and not done and not withPins then
+    return
+  end
+  local read = { waiting = self.reading and self.reading.waiting or {}, withPins = withPins }
+  if done then
+    read.waiting[#read.waiting + 1] = done
+  end
+  self.reading = read
+  local answered = false
+  local ok, err = pcall(self.hooks.read, withPins, function(found, reason)
+    if answered then
+      return
+    end
+    answered = true
+    self:_answered(read, found, reason)
+  end)
+  if not ok and not answered then
+    answered = true
+    log:error("Lock: the users read raised: %s", tostring(err))
+    self:_answered(read, nil, "the driver failed")
+  end
+end
+
+--- @private
+--- @param read table
+--- @param found LockUsers|nil
+--- @param reason string|nil
+function Manage:_answered(read, found, reason)
+  if self.reading ~= read then
+    return
+  end
+  self.reading = nil
+  local ok = type(found) == "table" and (found.available ~= true or type(found.users) == "table")
+  local pins
+  if ok then
+    local users, taken, seen = {}, {}, {}
+    for _, user in ipairs(found.users or {}) do
+      if numericKey(user.key) then
+        taken[user.key] = true
+      end
+    end
+    pins = {}
+    for _, user in ipairs(found.users or {}) do
+      local key = type(user) == "table" and user.key
+      if
+        (type(key) == "string" or numericKey(key))
+        and not seen[key]
+        and type(user.name) == "string"
+        and type(user.active) == "boolean"
+      then
+        seen[key] = true
+        local id = self:_id(key, user.revision, taken)
+        taken[id] = true
+        users[#users + 1] = { id = id, key = key, revision = user.revision, name = user.name, active = user.active }
+        if read.withPins and type(user.pin) == "string" and user.pin:match("^%d+$") then
+          pins[id] = user.pin
+        end
+      else
+        log:warn("Lock: a user the backend read is dropped: it needs a key, a name and active")
+      end
+    end
+    self.available = found.available == true
+    self.writable = found.writable == true
+    self.users = self.available and users or {}
+    self.known, self.unread, self.unreadReason = true, false, nil
+    self:_capabilities()
+  else
+    -- What the app offers stays until a read answers; nothing from an earlier read stands in for the users now.
+    self.users = {}
+    self.unread, self.unreadReason = true, reason
+    log:warn("Lock: the users could not be read%s", reason and (": " .. reason) or "")
+  end
+  self:_status()
+  for _, done in ipairs(read.waiting) do
+    done(ok, pins)
+  end
+end
+
+--- @private
+--- @param id integer
+--- @return table|nil
+function Manage:_current(id)
+  for _, user in ipairs(self.users) do
+    if user.id == id then
+      return user
+    end
+  end
+  return nil
+end
+
+--- @private
+--- @param key string|integer
+--- @return table|nil
+function Manage:_byKey(key)
+  for _, user in ipairs(self.users) do
+    if user.key == key then
+      return user
+    end
+  end
+  return nil
+end
+
+--- Read the users with their PINs and send USERS.
+--- @private
+function Manage:_sendUsers()
+  self:_read(true, function(ok, pins)
+    local list, listed = {}, {}
+    for _, user in ipairs(ok and self.users or {}) do
+      list[#list + 1] = userXml(user.id, user, pins and pins[user.id])
+      listed[user.id] = user
+    end
+    self.listed = listed
+    self:_secret("USERS", node("lock_users", table.concat(list)))
+  end)
+end
+
+--- A change was refused, or not confirmed: Last Command Result and History say why, and Users and History are
+--- sent again, as the backend now has them.
+--- @private
+--- @param reason string
+--- @param what string As "Adding Frank".
+--- @param unsure boolean|nil The backend may have made it.
+function Manage:_refuse(reason, what, unsure)
+  local message = what .. (unsure and " not confirmed: " or " failed: ") .. reason
+  log:warn("Lock: %s", message)
+  self:_result(message)
+  self.refusalCount = self.refusalCount + 1
+  self.refusals[#self.refusals + 1] = { id = self.refusalCount, at = now(), message = message }
+  if #self.refusals > Manage.REFUSALS_KEPT then
+    table.remove(self.refusals, 1)
+  end
+  self:_sendUsers()
+  self:_sendHistory()
+end
+
+--- Send `change` to the backend; `confirmed(user, pins)` once it is confirmed: the record it returned, or the user
+--- a fresh read shows as asked. `user` is nil for a delete.
+--- @private
+--- @param change LockUserChange
+--- @param what string
+--- @param confirmed fun(user: table|nil, pin: string|nil)
+function Manage:_change(change, what, confirmed)
+  local answered = false
+  local function answer(a)
+    if answered then
+      return
+    end
+    answered = true
+    a = type(a) == "table" and a or {}
+    if a.forbidden then
+      self.forbidden = true
+      self:_capabilities()
+      self:_status()
+      return self:_refuse(type(a.refused) == "string" and a.refused or FORBIDDEN, what)
+    end
+    if type(a.refused) == "string" then
+      return self:_refuse(a.refused, what)
+    end
+    local record = a.user
+    if type(record) == "table" and (type(record.key) == "string" or numericKey(record.key)) then
+      if change.action == "delete" then
+        return confirmed(nil, nil)
+      end
+      if type(record.name) ~= "string" or type(record.active) ~= "boolean" then
+        return self:_refuse(UNCONFIRMED, what, true)
+      end
+      return confirmed(record, type(record.pin) == "string" and record.pin or (change.desired and change.desired.pin))
+    end
+    if a.done then
+      return self:_confirm(change, what, confirmed)
+    end
+    self:_refuse("the backend refused it", what)
+  end
+  local ok, err = pcall(self.hooks.change, change, answer)
+  if not ok and not answered then
+    log:error("Lock: the users change raised: %s", tostring(err))
+    answer({ refused = "the driver failed" })
+  end
+end
+
+--- Confirm a change the backend says it made, by reading the users again with their PINs.
+--- @private
+--- @param change LockUserChange
+--- @param what string
+--- @param confirmed fun(user: table|nil, pin: string|nil)
+function Manage:_confirm(change, what, confirmed)
+  self:_read(true, function(ok, pins)
+    if not ok then
+      return self:_refuse(UNCONFIRMED, what, true)
+    end
+    if change.action == "delete" then
+      if self:_byKey(change.key) then
+        return self:_refuse(UNCONFIRMED, what, true)
+      end
+      return confirmed(nil, nil)
+    end
+    local desired = change.desired
+    local user
+    if change.action == "add" then
+      for _, candidate in ipairs(self.users) do
+        if candidate.name == desired.name and (desired.pin == nil or pins[candidate.id] == desired.pin) then
+          user = candidate
+        end
+      end
+    else
+      user = self:_byKey(change.key)
+    end
+    local pin = user and pins[user.id]
+    local diff = change.diff or {}
+    if
+      not user
+      or user.name ~= desired.name
+      or (diff.pin ~= nil and pin ~= diff.pin)
+      or (change.action == "add" and desired.pin ~= nil and pin ~= desired.pin)
+      or user.active ~= desired.active
+    then
+      return self:_refuse(UNCONFIRMED, what, true)
+    end
+    confirmed(user, pin)
+  end)
+end
+
+--- The change is made: Navigator hears it, Last Command Result says so, and Users is sent again.
+--- @private
+--- @param action "add"|"edit"|"delete"
+--- @param id integer The user's ID as Navigator knows it.
+--- @param user table|nil
+--- @param pin string|nil
+function Manage:_made(action, id, user, pin)
+  local name = user and user.name or (self.listed[id] and self.listed[id].name) or ""
+  self:_result(string.format("%s user %d (%s)", DONE[action], id, name))
+  log:info("Lock: %s user %d (%s)", DONE[action]:lower(), id, name)
+  if action == "delete" then
+    self.listed[id] = nil
+    self:_secret(REPLY[action], { USER_ID = tostring(id) })
+  else
+    self:_secret(REPLY[action], fields(id, user, pin))
+  end
+  self:_sendUsers()
+end
+
+--- The ID a confirmed record has now.
+--- @private
+--- @param record table
+--- @return integer
+function Manage:_idOf(record)
+  local listed = self:_byKey(record.key)
+  if listed and listed.revision == record.revision then
+    return listed.id
+  end
+  local taken = {}
+  for _, user in ipairs(self.users) do
+    taken[user.id] = true
+  end
+  return self:_id(record.key, record.revision, taken)
+end
+
+--- @private
+--- @param params table
+function Manage:_add(params)
+  if not self:_writable() then
+    return self:_refuse(self.unread and UNREAD or UNAVAILABLE, "Adding a user")
+  end
+  local name = self:name(params.USER_NAME)
+  if not name then
+    return self:_refuse(self:nameRule(), "Adding a user")
+  end
+  local what = "Adding " .. name
+  local pin = self:pin(params.PASSCODE)
+  if not pin then
+    return self:_refuse(self:pinRule(), what)
+  end
+  local desired = { name = name, pin = pin, active = activeOf(params) }
+  self:_change(
+    { action = "add", desired = desired, diff = { name = name, pin = pin, active = desired.active } },
+    what,
+    function(user, held)
+      self:_made("add", self:_idOf(user), user, held)
+    end
+  )
+end
+
+--- @private
+--- @param params table
+function Manage:_edit(params)
+  local id = tonumber(params.USER_ID)
+  local listed = id and self.listed[id]
+  if not self:_writable() then
+    return self:_refuse(self.unread and UNREAD or UNAVAILABLE, "Saving " .. (listed and listed.name or "a user"))
+  end
+  if not listed then
+    return self:_refuse(GONE, "Saving a user")
+  end
+  local what = "Saving " .. listed.name
+  local name = self:name(params.USER_NAME)
+  if not name then
+    return self:_refuse(self:nameRule(), what)
+  end
+  local pin
+  if params.PASSCODE ~= nil and params.PASSCODE ~= "" then
+    pin = self:pin(params.PASSCODE)
+    if not pin then
+      return self:_refuse(self:pinRule(), what)
+    end
+  end
+  local active = activeOf(params)
+  -- Against the users as the backend has them now, with the PIN each holds: read fresh, never kept.
+  self:_read(true, function(ok, pins)
+    if not ok then
+      return self:_refuse(UNREAD, what)
+    end
+    local current = self:_byKey(listed.key)
+    if not current then
+      return self:_refuse(GONE, what)
+    end
+    if current.revision ~= listed.revision then
+      return self:_refuse(STALE, what)
+    end
+    local held = pins[current.id]
+    local diff = {}
+    if name ~= current.name then
+      diff.name = name
+    end
+    -- The app sends a PIN with every edit: the one Users showed is the user's already.
+    if pin and pin ~= held then
+      diff.pin = pin
+    end
+    if active ~= current.active then
+      diff.active = active
+    end
+    if next(diff) == nil then
+      return self:_made("edit", id, current, held)
+    end
+    self:_change(
+      {
+        action = "edit",
+        key = current.key,
+        revision = current.revision,
+        desired = { name = name, pin = pin or held, active = active },
+        diff = diff,
+      },
+      what,
+      function(user, confirmedPin)
+        self:_made("edit", id, user, confirmedPin or held)
+      end
+    )
+  end)
+end
+
+--- @private
+--- @param params table
+function Manage:_delete(params)
+  local id = tonumber(params.USER_ID)
+  local listed = id and self.listed[id]
+  if not self:_writable() then
+    return self:_refuse(self.unread and UNREAD or UNAVAILABLE, "Deleting " .. (listed and listed.name or "a user"))
+  end
+  if not listed then
+    return self:_refuse(GONE, "Deleting a user")
+  end
+  self:_change(
+    { action = "delete", key = listed.key, revision = listed.revision },
+    "Deleting " .. listed.name,
+    function()
+      self:_made("delete", id, nil, nil)
+    end
+  )
+end
+
+-----------------------------------------------------------------------------------------------------
+-- History
+-----------------------------------------------------------------------------------------------------
+
+--- The refusals of the last day, oldest first.
+--- @private
+--- @return table[]
+function Manage:_recentRefusals()
+  local out, at = {}, now()
+  for _, refusal in ipairs(self.refusals) do
+    if at - refusal.at <= Manage.REFUSAL_SECONDS then
+      out[#out + 1] = refusal
+    end
+  end
+  return out
+end
+
+--- Send HISTORY: `entries` newest first, the refusals of the last day in among them by time.
+--- @private
+--- @param entries table[]
+function Manage:_historyXml(entries)
+  local list = {}
+  for i, entry in ipairs(entries) do
+    list[i] = { id = i, at = entry.at, message = entry.message, source = entry.source }
+  end
+  for _, refusal in ipairs(self:_recentRefusals()) do
+    list[#list + 1] = {
+      id = Manage.REFUSAL_IDS + refusal.id,
+      at = refusal.at,
+      message = refusal.message,
+      source = "Control4 app",
+    }
+  end
+  table.sort(list, function(a, b)
+    if a.at == b.at then
+      return a.id > b.id
+    end
+    return a.at > b.at
+  end)
+  local items = {}
+  for i, entry in ipairs(list) do
+    local at = math.floor(entry.at)
+    items[i] = node(
+      "history_item",
+      text("history_id", entry.id)
+        .. text("date", os.date("%m/%d/%Y", at))
+        .. text("time", os.date("%I:%M:%S %p", at))
+        .. text("message", entry.message)
+        .. text("source", entry.source)
+    )
+  end
+  self:_tell("HISTORY", node("lock_history", table.concat(items)))
+end
+
+--- Read the last week's history and send it. Without a history hook, History holds only the refusals.
+--- @private
+function Manage:_sendHistory()
+  local hook = self.historyHook
+  if not hook then
+    return self:_historyXml({})
+  end
+  local answered = false
+  local function done(entries, reason)
+    if answered then
+      return
+    end
+    answered = true
+    local backend = self.lock.given.backend
+    if type(entries) ~= "table" then
+      log:warn("Lock: the history could not be read%s", reason and (": " .. reason) or "")
+      return self:_historyXml({
+        {
+          at = now(),
+          message = "Could not read this lock's history" .. (reason and (": " .. reason) or ""),
+          source = "Control4",
+        },
+      })
+    end
+    local kept = {}
+    for _, entry in ipairs(entries) do
+      if type(entry) == "table" and type(entry.at) == "number" and type(entry.message) == "string" then
+        kept[#kept + 1] = {
+          at = entry.at,
+          message = entry.message,
+          source = type(entry.source) == "string" and entry.source or nil,
+          status = entry.status,
+        }
+      end
+    end
+    Sources.name(kept, self.lock.sources.uses)
+    for _, entry in ipairs(kept) do
+      entry.source = entry.source or backend
+    end
+    self:_historyXml(kept)
+  end
+  local ok, err = pcall(hook, now() - Manage.HISTORY_DAYS * 86400, done)
+  if not ok and not answered then
+    log:error("Lock: the history read raised: %s", tostring(err))
+    done(nil, "the driver failed")
+  end
+end
+
+-----------------------------------------------------------------------------------------------------
+-- The commands
+-----------------------------------------------------------------------------------------------------
+
+Manage.COMMANDS = {
+  REQUEST_USERS = function(self)
+    self:_sendUsers()
+  end,
+  ADD_USER = Manage._add,
+  EDIT_USER = Manage._edit,
+  DELETE_USER = Manage._delete,
+  REQUEST_HISTORY = function(self)
+    self:_sendHistory()
+  end,
+  REQUEST_SETTINGS = function(self)
+    self:_tell("SETTINGS", node("lock_settings", ""))
+  end,
+  REQUEST_CUSTOM_SETTINGS = function(self)
+    self:_tell("CUSTOM_SETTINGS", node("lock_custom_settings", ""))
+  end,
+}
+
+return Manage

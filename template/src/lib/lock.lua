@@ -110,7 +110,7 @@ end
 --- @field sources LockSourceTracker
 --- @field battery LockBattery
 --- @field proxy LockProxy
---- @field manager table|nil Manage Lock, with the adapter's users or history hooks.
+--- @field manager table Manage Lock: Users and History over the adapter's hooks, and Settings.
 local Lock = {}
 Lock.__index = Lock
 
@@ -175,10 +175,8 @@ function Lock.new(adapter, profile)
     adapter.lowBattery(adapter, percent)
   end or nil)
   self.proxy = LockProxy.new(checked.proxy, checked.relay)
-  if adapter.users or adapter.history then
-    -- lib.lock.manage, which serves both, comes in a later release: fail here, plainly, rather than at its require.
-    error("Lock.new: adapter.users and adapter.history are not served yet: leave them out", 2)
-  end
+  -- Manage Lock: Users and History over the adapter's hooks, and empty answers for a driver without them.
+  self.manager = require("lib.lock.manage").new(self)
   Handlers.register(self)
   Lock.made[#Lock.made + 1] = self
   return self
@@ -197,11 +195,7 @@ function Lock:start()
   Surface.status("unknown", "Unknown", false)
   self.proxy:online(false)
   self.proxy:capability("has_internal_history", self.adapter.history ~= nil)
-  if self.manager then
-    self.manager:start()
-  else
-    self.proxy:capability("max_users", 0)
-  end
+  self.manager:start()
   self:_refresh()
 end
 
@@ -238,9 +232,7 @@ function Lock:report(report)
     self:_status(report.status, report.by, first)
   end
   self:_battery(report.battery, report.lowBattery)
-  if self.manager then
-    self.manager:reported(first)
-  end
+  self.manager:reported(first)
   self:_takeWaiting()
 end
 
@@ -276,9 +268,7 @@ end
 
 --- The backend's users changed outside Control4.
 function Lock:usersChanged()
-  if self.manager then
-    self.manager:usersChanged()
-  end
+  self.manager:usersChanged()
 end
 
 --- The connection is gone. Idempotent.
@@ -344,10 +334,7 @@ end
 --- @param params table
 --- @return any
 function Lock:manage(command, params)
-  if self.manager then
-    return self.manager:handle(command, params)
-  end
-  return nil
+  return self.manager:handle(command, params)
 end
 
 -----------------------------------------------------------------------------------------------------
@@ -444,6 +431,7 @@ function Lock:_offline(reason)
   self.sources:reset()
   -- What the dead connection reported meanwhile is not the lock's state.
   self.waiting = {}
+  self.manager:offline()
   self.proxy:status(true, { LOCK_STATUS = "unknown", LAST_ACTION_DESCRIPTION = "Unavailable" })
   self.proxy:online(false)
   Surface.status("unknown", "Unavailable", false)

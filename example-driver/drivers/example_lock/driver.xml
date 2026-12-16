@@ -81,6 +81,7 @@
       </property>
       <!-- #embed ../../src/lib/lock/xml/properties.xml -->
       <!-- #embed ../../src/lib/lock/xml/lock-code.xml -->
+      <!-- #embed ../../src/lib/lock/xml/manage.xml -->
       <!-- #ifdef DRIVERCENTRAL -->
       <property>
         <name>Support Code</name>
