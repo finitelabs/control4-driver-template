@@ -23,6 +23,9 @@
 --      opens. The Host header still comes from the URL host. Omitted, or equal to
 --      that host, nothing changes. Otherwise the socket registry and the binding
 --      pool key on it, so one URL can be open to two addresses.
+--   8. The four Set...Function setters report a callback's failure, with its traceback, to
+--      ON_HANDLER_ERROR when a driver sets it, as handlers.lua does, and print it only
+--      otherwise. test/test_callback_errors.lua covers it.
 --
 -- test/test_websocket.lua covers 1, 2 and 7, and the upstream fixes the fork once carried as
 -- its own: the zero-padded 64-bit length (v17), the pong echo and the split frame header
@@ -338,17 +341,30 @@ function WebSocket:Send(s, opcode)
   return self
 end
 
+--- A callback whose error is reported and goes no further. A frame's data can hold a secret, so it is left out.
+--- @param name string The callback's name.
+--- @param f fun(websocket: WebSocket, data: string?) The callback function.
+--- @return fun(websocket: WebSocket, data: string?)
+local function reporting(name, f)
+  return function(websocket, data)
+    local success, ret = xpcall(function()
+      return f(websocket, data)
+    end, debug.traceback)
+    if success == false then
+      if ON_HANDLER_ERROR then
+        ON_HANDLER_ERROR("WebSocket." .. name, ret)
+      else
+        print("Websocket callback " .. name .. " error: ", ret)
+      end
+    end
+  end
+end
+
 --- Sets the callback for received messages.
 --- @param f fun(websocket: WebSocket, data: string) The callback function.
 --- @return WebSocket self
 function WebSocket:SetProcessMessageFunction(f)
-  local _f = function(websocket, data)
-    local success, ret = pcall(f, websocket, data)
-    if success == false then
-      print("Websocket callback ProcessMessage error: ", ret, data)
-    end
-  end
-  self.ProcessMessage = _f
+  self.ProcessMessage = reporting("ProcessMessage", f)
 
   return self
 end
@@ -357,13 +373,7 @@ end
 --- @param f fun(websocket: WebSocket) The callback function.
 --- @return WebSocket self
 function WebSocket:SetClosedByRemoteFunction(f)
-  local _f = function(websocket)
-    local success, ret = pcall(f, websocket)
-    if success == false then
-      print("Websocket callback ClosedByRemote error: ", ret)
-    end
-  end
-  self.ClosedByRemote = _f
+  self.ClosedByRemote = reporting("ClosedByRemote", f)
 
   return self
 end
@@ -372,13 +382,7 @@ end
 --- @param f fun(websocket: WebSocket) The callback function.
 --- @return WebSocket self
 function WebSocket:SetEstablishedFunction(f)
-  local _f = function(websocket)
-    local success, ret = pcall(f, websocket)
-    if success == false then
-      print("Websocket callback Established error: ", ret)
-    end
-  end
-  self.Established = _f
+  self.Established = reporting("Established", f)
 
   return self
 end
@@ -387,13 +391,7 @@ end
 --- @param f fun(websocket: WebSocket) The callback function.
 --- @return WebSocket self
 function WebSocket:SetOfflineFunction(f)
-  local _f = function(websocket)
-    local success, ret = pcall(f, websocket)
-    if success == false then
-      print("Websocket callback Offline error: ", ret)
-    end
-  end
-  self.Offline = _f
+  self.Offline = reporting("Offline", f)
 
   return self
 end

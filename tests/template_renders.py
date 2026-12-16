@@ -237,6 +237,17 @@ def check_contributing(data, directory):
         problems.append(
             f"CONTRIBUTING.md's Writing a Thermostat Driver section is {'there' if has else 'missing'} with the thermostat token {'on' if thermostat else 'off'}"
         )
+    # A file the list leaves out is taken for the repo's own, and an edit to it there conflicts at the next update.
+    managed = text.split("### What's Managed by the Template\n", 1)[-1].split("\n### ", 1)[0]
+    named = set(re.findall(r"`([^`\n]+)`", managed))
+    for folder in ("src/lib", "tools", "test"):
+        for path in sorted((Path(directory) / folder).iterdir()):
+            name = path.name + ("/" if path.is_dir() else "")
+            # The list gives the test/test_*.lua suites as one.
+            if folder == "test" and name.startswith("test_"):
+                continue
+            if name not in named and f"{folder}/{name}" not in named:
+                problems.append(f"CONTRIBUTING.md's list of what the template manages leaves out {folder}/{name}")
     return problems
 
 

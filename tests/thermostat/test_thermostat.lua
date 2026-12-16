@@ -651,11 +651,55 @@ do
   T.eq("its window closed", t.ledger:open(), false)
 end
 
-T.section("GET_SENSOR_VALUE tells the output its reading again")
+T.section("GET_SENSOR_VALUE tells the output its reading again, while connected")
 do
-  online("C")
+  local t = online("C")
   ReceivedFromProxy(OUTPUT, "GET_SENSOR_VALUE", {})
   T.eq("told", last("VALUE_CHANGED", OUTPUT).CELSIUS, 21)
+  t:lost()
+  T.eq("a lost connection makes it unavailable", #told("VALUE_UNAVAILABLE", OUTPUT), 1)
+  sent = {}
+  ReceivedFromProxy(OUTPUT, "GET_SENSOR_VALUE", {})
+  T.eq("and it stays so when asked", #sent, 0)
+end
+
+T.section("another device bound: nothing the last one reported is told as its own")
+do
+  local t, adapter = online("C")
+  t:show({ message = "Link the account" })
+  t:report({ kind = "push", hvacState = "Heat", fanState = "On" })
+  t:bound()
+  T.eq("not connected, and the device asked", { last("CONNECTION"), adapter.refreshes }, { { CONNECTED = "false" }, 2 })
+  sent = {}
+  ReceivedFromProxy(OUTPUT, "GET_SENSOR_VALUE", {})
+  T.eq("a sensor asked before it reports tells nothing", #sent, 0)
+  t:report({ kind = "push" })
+  T.eq("connected by a report with no readings", last("CONNECTION"), { CONNECTED = "true" })
+  for _, name in ipairs({
+    "TEMPERATURE_CHANGED",
+    "HEAT_SETPOINT_CHANGED",
+    "COOL_SETPOINT_CHANGED",
+    "HVAC_MODE_CHANGED",
+    "HVAC_STATE_CHANGED",
+    "FAN_MODE_CHANGED",
+    "FAN_STATE_CHANGED",
+  }) do
+    T.eq("no " .. name, told(name), {})
+  end
+  T.eq("nor a reading on the output", told("VALUE_CHANGED", OUTPUT), {})
+  T.eq("what the driver shows stays", last("MESSAGE_CHANGED"), { MESSAGE = "Link the account" })
+  ReceivedFromProxy(PROXY, "SET_SETPOINT_HEAT", { SETPOINT = "20", SCALE = "CELSIUS" })
+  local cmd = adapter.sent[#adapter.sent]
+  T.eq("and the last one's setpoint is sent to this one", cmd and { cmd.heat, cmd.cool }, { 20 })
+end
+
+T.section("reset keeps what the device reported, since it is the same one")
+do
+  local t = online("C")
+  t:reset()
+  t:report({ kind = "push" })
+  T.eq("its temperature", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "21", SCALE = "C" })
+  T.eq("and its setpoint", last("HEAT_SETPOINT_CHANGED"), { SETPOINT = "20", SCALE = "C" })
 end
 
 T.section("humidity: a setpoint held in its range, a step of one percent")
