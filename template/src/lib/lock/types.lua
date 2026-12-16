@@ -81,6 +81,7 @@ Types.API = 1
 --- @field available boolean The backend holds users for this lock.
 --- @field writable boolean|nil Default false. Users can be added, edited and deleted.
 --- @field users LockUser[]
+--- @field note string|nil What else User Codes should say, as who manages the users. Shown after the count.
 
 --- A user change. `desired` is the whole user the app asked for; `diff` only what differs from the user as last
 --- listed: a PIN equal to the one listed is not in it. An add has no key; a delete has neither desired nor diff.

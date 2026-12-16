@@ -486,6 +486,22 @@ end
 lockWith(eb)
 T.eq("the answer counts", Properties["User Codes"], "0 users")
 
+T.section("a note from the read follows the count in User Codes")
+local nb = { hooks = {
+  change = function(_, done)
+    done({ refused = "no" })
+  end,
+} }
+function nb.hooks.read(_, done)
+  done({ available = nb.available, writable = true, users = {}, note = "managed by\nthe backend" })
+end
+nb.available = true
+lockWith(nb)
+T.eq("after the count", Properties["User Codes"], "0 users; managed by the backend")
+nb.available = false
+lockWith(nb)
+T.eq("after not available", Properties["User Codes"], "Not available for this lock; managed by the backend")
+
 -----------------------------------------------------------------------------------------------------
 T.section("History: the last week, newest first, a code use naming its change")
 local since
