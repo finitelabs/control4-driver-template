@@ -846,6 +846,22 @@ do
   readFinds(PART)
   T.eq("so a later stop is part way too", heard(), { "stopped 1" })
 
+  local function unanswered()
+    clock = clock + delays[QUIET]
+    fire(QUIET)
+    clock = clock + delays[ANSWER]
+    fire(ANSWER)
+  end
+  opening()
+  push(PART)
+  unanswered()
+  T.eq("nor does the read after the stop need an answer", heard(), { "stopped 1" })
+  opening()
+  push(PART)
+  push({ key = 1, moving = "opening" })
+  unanswered()
+  T.eq("but one that went on after it is open", heard(), { "stopped 2" })
+
   opening()
   push(PART)
   push({ key = 1, moving = "closing" })

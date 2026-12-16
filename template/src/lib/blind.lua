@@ -86,15 +86,19 @@ local P_TYPE = "Blind Type"
 --- @field level number|nil Where the model has the blind, nil while not known.
 --- @field stale boolean Whether the blind may have moved since it was last heard: a read of it went unanswered.
 --- @field run table|nil The travel under way, { target, from, last, at, id, progress, heard, gap, settling, probe,
---- stopping, turned, begun, way, reads, mid, before }: `last` is the last level heard on the way, `id` the command of ours it carries
---- out, `begun` whether the device has said it is on its way for it, `way` the end it first said it moves to, and `mid`
---- whether the blind was shown moving already when the command came, on the travel `before` where it was ours.
+--- stopping, turned, begun, way, reads, mid, before, partWay }: `last` is the last level heard on the way, `id` the
+--- command of ours it carries out, `begun` whether the device has said it is on its way for it, `way` the end it first
+--- said it moves to, `mid` whether the blind was shown moving already when the command came, on the travel `before`
+--- where it was ours, and `partWay` whether a blind with no level said last that it stopped part way.
 --- @field told table What the proxy was told, { level, moving, target } on its own scale; no level where it was told
 --- of a travel from one not known.
 --- @field shows number|nil The level the proxy shows, on its own scale.
 --- @field word number|string|nil The last command a device with no motion named: the end it opens or closes to, or
 --- "stopped"; nil while not known.
 --- @field owed number|nil The end the last travel went towards, until such a device names it: it can do so late.
+--- @field past number|nil The end a command went towards that another replaced before such a device named it:
+--- it can still do so, up to TURN_MS after the blind came to rest.
+--- @field restAt number|nil When the last travel ended.
 --- @field aim number|nil The last level such a device was sent to or named as its target.
 --- @field heardAt number|nil When a new level was last heard.
 --- @field stoppedAt number|nil When such a device last said it stopped.
@@ -305,9 +309,10 @@ local function settleAfter(self, ms)
     self.adapter.refresh()
     SetTimer(timer(self, "Answer"), ANSWER_MS, function()
       if self.run then
-        log:debug("No answer to the read: the blind stays at %s", tostring(rest(self)))
+        local level = rest(self, self.run.partWay)
+        log:debug("No answer to the read: the blind stays at %s", tostring(level))
         self.stale = true
-        finish(self, rest(self))
+        finish(self, level)
       end
     end)
   end)
@@ -769,6 +774,7 @@ function BlindProxy:report(state)
   local settled = self.stoppedAt ~= nil and now - self.stoppedAt < TURN_MS
   local read = run and run.settling and state.answer
   if run and heads then
+    run.partWay = nil
     underway(self, heads, level, target, read)
     return
   end
@@ -789,6 +795,7 @@ function BlindProxy:report(state)
   end
   if level == nil then
     if moving == "stopped" and run then
+      run.partWay = state.partWay
       settleAfter(self, STOP_READ_MS)
     elseif heads and not run and (was ~= nil or not leveled(self)) then
       another(self, was, was, target and target ~= was and endFor(target, was) == heads and target or heads, true)
