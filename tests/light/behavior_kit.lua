@@ -190,6 +190,21 @@ function K.onMode(w, on, dim)
   })
 end
 
+--- Dim-To-Warm, and the light turned on in it from off at a C4 level: a lit light takes it up at its next on.
+--- @param w MemoryWorld
+--- @param level integer
+--- @param on KitPreset|nil Default K.WARM.
+--- @param dim KitPreset|nil Default K.DIM.
+function K.dimToWarm(w, level, on, dim)
+  K.onMode(w, on or K.WARM, dim or K.DIM)
+  w.proxy:send("OFF")
+  w.run(10000)
+  w.proxy:send("SET_LEVEL", { LEVEL = level })
+  w.run(10000)
+  w.proxy:mark()
+  w.m.sent = {}
+end
+
 --- @class KitStep
 --- @field delay integer|nil
 --- @field level integer|nil

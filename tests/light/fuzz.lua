@@ -84,6 +84,10 @@ local KNOWN_EVERY = {
     -- A re-timing light's level report from before a SET_LEVEL 100 lands after the echo closed the window. Its 20 is
     -- told as another client's, and the light's next report, 180 ms on, tells 100 again.
     [6868] = true,
+    -- A scene flashes a light in a color of its own when SET_LEVEL 0 lands, 18 ms after its last step. The off is told,
+    -- then the light's late reports of that step, lit, then off again, within half a second. New since an off no longer
+    -- carries the Dim color over another one, which had those reports held.
+    [14524] = true,
     -- A light that runs its own fades reports its position on the way: SET_LEVEL 74 from off tells 1, 62, then 74.
     [14466] = true,
     -- A light that runs its own fades is part way down a scene step's fade when SET_LEVEL 0 lands. Its off is told,
@@ -113,6 +117,9 @@ local KNOWN_HOLD = {
     -- A light that runs its own fades lights at the level it keeps, then fades: SET_LEVEL 100 from off tells the on
     -- at 20 in the color it keeps, then 100 in the on's color.
     [15989] = true,
+    -- A scene flashes a light between two colors of its own, 1 ms apart, when SET_LEVEL 0 lands. Its off is told, then
+    -- its reports of the last two steps, lit in each color, then off again when its own report of the off comes.
+    [17583] = true,
   },
 }
 local KNOWN = HOLD and KNOWN_HOLD or KNOWN_EVERY
@@ -249,6 +256,22 @@ local function draw(r)
   }
 end
 
+--- What each light of a group can show, for one light in four that shows colors.
+--- @param r FuzzRandom
+--- @param o MemoryWorldOptions
+--- @return LightGamut[]|nil
+local function members(r, o)
+  if not (o.color or o.cct) or not r.chance(0.25) then
+    return nil
+  end
+  local out = {}
+  for i = 1, r.int(1, 3) do
+    local minK = r.pick({ 2000, 2700, 3000 })
+    out[i] = { color = o.color and r.chance(0.5), cct = o.cct and { minK = minK, maxK = r.pick({ minK, 4000, 6500 }) } }
+  end
+  return out
+end
+
 --- @param d FuzzDraw
 --- @return string
 local function describe(d)
@@ -275,6 +298,7 @@ local function describe(d)
     o.kelvinWhites and "kelvin whites" or "",
     o.slow and "slow" or "",
     o.links and "links" or "no links",
+    o.members and ("a group of " .. #o.members) or "",
     d.rest and "rest" or "",
     d.inside and "reports inside send" or "",
     d.drops > 0 and ("drops " .. d.drops) or "",
@@ -1455,10 +1479,11 @@ end
 local function fuzz(seed)
   local r = rng(seed)
   local d = draw(r)
-  -- Load groups draw from a generator of their own, so a run without them is the run its seed always was.
+  -- Load groups and members draw from generators of their own, so a run without them is the run its seed always was.
   local g = rng(seed + 1000003)
   local groups = g.chance(0.5)
   d.o.profile.loadGroups = groups
+  d.o.members = members(rng(seed + 2000003), d.o)
   local run = {
     seed = seed,
     r = r,

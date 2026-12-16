@@ -34,7 +34,11 @@ local function color(c, fields)
   return i
 end
 
---- Dim-To-Warm between two whites, so a level while on carries a color unless one was picked.
+-- The color dimToWarm()'s light was last sent: only a pick keeps a level from carrying the mix.
+local WHITE = { mode = "cct", kelvin = 3500 }
+WHITE.x, WHITE.y = Color.kelvinToXY(WHITE.kelvin)
+
+--- Dim-To-Warm between two whites.
 local function dimToWarm()
   local wx, wy = Color.kelvinToXY(2700)
   local cx, cy = Color.kelvinToXY(5000)
@@ -46,6 +50,7 @@ local function dimToWarm()
     colorOnMode = "fade",
     dimColor = { x = wx, y = wy, mode = "cct" },
     onColor = { x = cx, y = cy, mode = "cct" },
+    dimToWarm = WHITE,
   }
 end
 
@@ -71,7 +76,7 @@ do
   local choice = choose(p, on, OFF)
   T.check("and the on comes on in it, ahead of Dim-To-Warm", choice and Color.alike(choice.color, RED), choice)
   T.eq("as the preset that set it", { choice.presetId, choice.presetOrigin, choice.unchosen }, { 5, 2, false })
-  T.eq("a level while lit keeps it: no Dim-To-Warm color", choose(p, intent("level", { level = 80 }), lit(RED)), nil)
+  T.eq("a level while lit keeps it: no Dim-To-Warm color", choose(p, intent("level", { level = 80 }), lit(WHITE)), nil)
   p:noted(intent("off"), lit(RED))
   T.check("the off leaves it until the light reaches off", same(p.picked, RED), p)
   local level = intent("level", { level = 80 })
@@ -104,9 +109,11 @@ do
   p:noted(color(RED), OFF)
   p:foreign({ "on", "level" })
   T.check("the held color is now the pick of a light another hand lit", same(p.picked, RED) and p.nextOn == nil, p)
-  T.eq("so no Dim-To-Warm color at the next level", choose(p, intent("level", { level = 60 }), lit(BLUE)), nil)
+  local level = intent("level", { level = 60 })
+  T.eq("so no Dim-To-Warm color at the next level", choose(p, level, lit(WHITE)), nil)
   p:foreign({ "on" })
   T.eq("another hand's off then ends that pick", p.picked, nil)
+  T.check("so a level carries Dim-To-Warm's again", choose(p, level, lit(WHITE)) ~= nil)
 end
 
 T.section("another hand's color voids both picks")
@@ -121,6 +128,8 @@ do
   p:noted(color(BLUE), lit(RED))
   p:foreign({ "level" })
   T.check("another hand's level leaves the pick", same(p.picked, BLUE), p)
+  p:foreign({ "color" }, true)
+  T.check("as does the light's own answer to the color picked", same(p.picked, BLUE), p)
 end
 
 T.section("a color set during a fade to off is a pick until that off, and no next-on color")
@@ -177,8 +186,6 @@ do
   local q = Picks.new()
   q:noted(intent("level", { level = 60, color = BLUE, source = "scene" }), lit(RED))
   T.eq("a level-and-color step goes to the device and is no pick", q.picked, nil)
-  local mixed = choose(q, intent("level", { level = 30 }), lit(BLUE))
-  T.check("so a level after it carries the Dim-To-Warm color", mixed ~= nil and mixed.color ~= nil, mixed)
 end
 
 T.section("a Navigator On opens a 250 ms window for the proxy's follow-up, which is no pick")
@@ -206,8 +213,7 @@ do
   T.eq("programming's On names no preset, and opens no window", r:forOn().followUp, false)
   r:noted(color(RED), lit(RED))
   T.check("so the color the on chose, sent back, is a pick", same(r.picked, RED), r)
-  local mixed = choose(r, intent("level", { level = 30 }), lit(RED))
-  T.check("and a level after it carries no Dim-To-Warm color", mixed == nil or mixed.color == nil, mixed)
+  T.eq("and a level after it carries no Dim-To-Warm color", choose(r, intent("level", { level = 30 }), lit(WHITE)), nil)
   clock.run(300)
 end
 

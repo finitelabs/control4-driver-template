@@ -27,6 +27,7 @@ M.KEYS = {
   "color_presets",
   "color_on_mode",
   "previous_color",
+  "dim_to_warm_color",
   "button_colors",
   "scenes",
   "max_on_level",
@@ -60,6 +61,28 @@ end
 -- The device
 -----------------------------------------------------------------------------------------------------
 
+--- A color as a light with these three corners shows it: itself inside them, else the nearest point of their edges.
+--- @param gamut {x: number, y: number}[]
+--- @param color LightColor
+--- @return LightColor
+function M.nearest(gamut, color)
+  local inside, side = true, nil
+  local best, at
+  for i, a in ipairs(gamut) do
+    local b = gamut[i % #gamut + 1]
+    local dx, dy, px, py = b.x - a.x, b.y - a.y, color.x - a.x, color.y - a.y
+    local left = dx * py - dy * px >= 0
+    inside, side = inside and (side == nil or side == left), left
+    local along = math.max(0, math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)))
+    local point = { x = a.x + along * dx, y = a.y + along * dy, mode = color.mode }
+    local distance = (point.x - color.x) ^ 2 + (point.y - color.y) ^ 2
+    if best == nil or distance < best then
+      best, at = distance, point
+    end
+  end
+  return inside and color or at
+end
+
 --- @class MemoryTransition
 --- @field from number|LightColor
 --- @field to number|LightColor
@@ -72,6 +95,7 @@ end
 --- @field dims boolean|nil
 --- @field color boolean|nil
 --- @field cct LightCctRange|nil
+--- @field members LightGamut[]|nil
 --- @field levelSteps integer|nil
 --- @field colorWhileOff LightColorWhileOff|nil
 --- @field fade LightFade|nil
@@ -98,6 +122,8 @@ end
 --- @field startColor LightColor|nil The device's color at the start.
 --- @field kelvinWhites boolean|nil A white on the locus is reported as a Kelvin, whatever form it was sent in.
 --- @field mireds boolean|nil A white is taken in whole mireds, so it rests and reports at the Kelvin they round to.
+--- @field gamut {x: number, y: number}[]|nil The three corners of the colors the light can show: a color sent outside
+---   them rests and reports at the nearest one inside.
 --- @field writeMs integer|nil Ms each send takes, as C4:GetTime reads it on a controller. The clock's timers stay put.
 
 --- @class MemoryDevice
@@ -296,6 +322,9 @@ function Device:take(cmd, now, rest)
     local x, y = Color.kelvinToXY(kelvin)
     color = { x = x, y = y, mode = "cct", kelvin = math.floor(kelvin + 0.5) }
   end
+  if o.gamut and color and color.mode == "xy" then
+    color = M.nearest(o.gamut, color)
+  end
   if o.retimes then
     self:_retime(cmd, ms, now)
   end
@@ -462,6 +491,7 @@ function Memory:declaration()
     dims = o.dims == true,
     color = o.color == true,
     cct = copy(o.cct),
+    members = copy(o.members),
     colorWhileOff = o.colorWhileOff,
     levelSteps = o.levelSteps,
     fade = copy(o.fade),

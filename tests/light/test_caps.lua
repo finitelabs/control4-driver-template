@@ -295,6 +295,33 @@ do
   })
 end
 
+T.section("a group's members: what each of its lights can show, none by default")
+do
+  local profile = profileOf({ dims = true, color = true, cct = true, fades = true })
+  --- @param members any
+  local function taken(members)
+    local d, errors = Caps.device({ dims = true, color = true, members = members }, profile)
+    return { d and d.members, #errors }
+  end
+  local range = { minK = 2700, maxK = 6500 }
+  T.eq("not given, no group", taken(nil), { nil, 0 })
+  T.eq("each as given", taken({ { color = true }, { color = false, cct = range } }), {
+    { { color = true }, { color = false, cct = range } },
+    0,
+  })
+  T.eq(
+    "one with no color fact, or a bad range, is dropped with an error",
+    taken({
+      { cct = range },
+      { color = true, cct = { minK = 6500, maxK = 2700 } },
+      "a light",
+      { color = true },
+    }),
+    { { { color = true } }, 3 }
+  )
+  T.eq("no list at all is ignored with an error", taken("two"), { nil, 1 })
+end
+
 T.section("a device holds to its profile, over every profile and device capability")
 do
   local profileCcts = { false, true, { minK = 2700, maxK = 6500 } }
