@@ -86,9 +86,9 @@ local P_TYPE = "Blind Type"
 --- @field level number|nil Where the model has the blind, nil while not known.
 --- @field stale boolean Whether the blind may have moved since it was last heard: a read of it went unanswered.
 --- @field run table|nil The travel under way, { target, from, last, at, id, progress, heard, gap, settling, probe,
---- stopping, turned, begun, way, reads, mid }: `last` is the last level heard on the way, `id` the command of ours it carries
+--- stopping, turned, begun, way, reads, mid, before }: `last` is the last level heard on the way, `id` the command of ours it carries
 --- out, `begun` whether the device has said it is on its way for it, `way` the end it first said it moves to, and `mid`
---- whether the blind was shown moving already when the command came.
+--- whether the blind was shown moving already when the command came, on the travel `before` where it was ours.
 --- @field told table What the proxy was told, { level, moving, target } on its own scale; no level where it was told
 --- of a travel from one not known.
 --- @field shows number|nil The level the proxy shows, on its own scale.
@@ -201,7 +201,8 @@ function BlindProxy:readShown()
     self.told.level = tonumber(level)
     self.shows = self.told.level
     -- A blind left moving is shown stopped again whatever its level.
-    self.told.moving = stopped == "0" or stopped == "false" or nil
+    -- A blind with no stop has no variable that says so.
+    self.told.moving = stopped == "0" or stopped == "false" or stopped == nil and level ~= target or nil
     if self.told.moving and self.shows and self.shows == tonumber(target) then
       -- Left moving to the level it shows, where it takes no stop: it is stopped just off it first.
       local off = self.shows <= 1 and self.shows + 1 or self.shows - 1
@@ -332,14 +333,16 @@ end
 -- Another hand moves the blind: it heads for the end it is moving towards, or for the target the device names.
 -- One already there is at rest: a motor that reports only once it stops is heard first at the end.
 -- `from` and `level` are nil where the blind was not heard on its way.
-local function another(self, from, level, target)
+-- `going` is whether the device says it moves still: one a percent off is then not there yet.
+local function another(self, from, level, target, going)
   self.run = nil
   cancelTimers(self)
   target = target or (level > from and 100 or 0)
   if from ~= nil and target ~= from then
     self.owed = target > from and 100 or 0
   end
-  if level ~= nil and math.abs(target - level) <= ARRIVED then
+  local near = going and self.features.motion and 0 or ARRIVED
+  if level ~= nil and math.abs(target - level) <= near then
     log:info("The blind was moved to %d by another hand", level)
     tellStopped(self, level)
     return
@@ -352,6 +355,16 @@ local function another(self, from, level, target)
   end
   tellMoving(self, level, target)
   settleAfter(self, quiet(self.run))
+end
+
+-- A copy of a travel, for a command that can be refused.
+local function copy(run)
+  local out = {}
+  for k, v in pairs(run) do
+    out[k] = v
+  end
+  out.before = nil
+  return out
 end
 
 -- The end a blind at `at` moves to on its way to `target`, nil where that can't be told.
@@ -385,7 +398,7 @@ local function underway(self, heads, level, target, read)
     elseif shown and run.reads < STOP_READS then
       settleAfter(self, STOP_READ_MS)
     else
-      another(self, at, at, target or heads)
+      another(self, at, at, target or heads, true)
     end
     return
   end
@@ -411,7 +424,7 @@ local function underway(self, heads, level, target, read)
     -- It is there once it says it stopped: it can run on, or another hand can take it past.
     self.level = level
     run.last, run.progress, run.begun = level, true, true
-    if level ~= run.target then
+    if endFor(run.target, level) == heads and level ~= run.target then
       tellMoving(self, level, run.target)
     end
     settleAfter(self, STOP_READ_MS)
@@ -419,10 +432,10 @@ local function underway(self, heads, level, target, read)
   elseif astray then
     if target then
       -- A blind on its way to the target the device names can't be where its level says: that one is old.
-      another(self, nil, nil, target)
+      another(self, nil, nil, target, true)
     else
       self.level = moved and level or was
-      another(self, at, at, heads)
+      another(self, at, at, heads, true)
     end
     return
   else
@@ -505,8 +518,15 @@ function BlindProxy:go(target)
     turned = not (run.from and went) or (target - went) * (went - from) < 0
     from = not turned and from or nil
   end
-  self.run =
-    { target = target, from = from ~= target and from or nil, at = C4:GetTime(), id = id, turned = turned, mid = mid }
+  self.run = {
+    target = target,
+    from = from ~= target and from or nil,
+    at = C4:GetTime(),
+    id = id,
+    turned = turned,
+    mid = mid,
+    before = mid and run and copy(run) or nil,
+  }
   if from ~= target then
     tellMoving(self, from, target)
   end
@@ -526,9 +546,10 @@ function BlindProxy:stop()
     return
   end
   local id = send(self, "stop")
+  local before = self.told.moving and self.run and copy(self.run) or nil
   self.run = self.run or { from = self.level, at = C4:GetTime() }
+  self.run.before = before
   self.run.id, self.run.stopping, self.run.target, self.run.reads = id, true, nil, nil
-  self.run.mid = self.told.moving
   settleAfter(self, STOP_READ_MS)
 end
 
@@ -645,9 +666,14 @@ function BlindProxy:refused(id, unsupported)
     self.noGo, self.features.go = true, false
     tellCapabilities(self)
   end
-  if run.mid then
-    -- It was on its way for an earlier command, and still is.
-    run.id = nil
+  local before = run.before
+  if before then
+    -- It was on its way before the command, and still is.
+    self.run = before
+    before.settling, before.probe, before.last = nil, nil, run.last or before.last
+    if before.target then
+      tellMoving(self, before.last, before.target)
+    end
     settleAfter(self, STOP_READ_MS)
     return
   end
@@ -679,7 +705,7 @@ local function news(self, moving, heads, level, target, answer)
   if not heads then
     return moving, nil, target
   elseif run and (level == nil or level == self.level) then
-    return nil, nil, target, true
+    return nil, nil, target, target == nil or target == run.target
   end
   -- It is news only of a blind at rest, and only where it is another one, or the first heard and away from the end the
   -- blind stands at. The last travel's can come after its final level.
@@ -746,7 +772,7 @@ function BlindProxy:report(state)
     if moving == "stopped" and run then
       settleAfter(self, STOP_READ_MS)
     elseif heads and not run and (was ~= nil or not leveled(self)) then
-      another(self, was, was, target or heads)
+      another(self, was, was, target and target ~= was and endFor(target, was) == heads and target or heads, true)
     elseif not run and rest(self, state.partWay) == nil then
       self.level = nil
       tellStopped(self, nil)
@@ -756,12 +782,12 @@ function BlindProxy:report(state)
 
   if not run then
     if target and target ~= level and moving ~= "stopped" then
-      another(self, was or level, level, target)
+      another(self, was or level, level, target, heads ~= nil)
     elseif was ~= nil and math.abs(level - was) > ARRIVED and not (state.answer or settled) and moving ~= "stopped" then
-      another(self, was, level, heads)
+      another(self, was, level, heads, heads ~= nil)
     elseif heads and heads ~= level then
       -- The device says it set off (a remote's open or close) before any level on the way.
-      another(self, level, level, heads)
+      another(self, level, level, heads, true)
     else
       tellStopped(self, level)
     end
@@ -817,7 +843,7 @@ function BlindProxy:report(state)
     return
   end
   local toward = towards(run, level)
-  if not run.progress and not run.begun and not toward then
+  if not run.progress and not run.begun and not toward and (run.mid or now - run.at < TURN_MS) then
     -- The blind has not set off for the target yet (still finishing a travel it turned from): it sets off from here.
     run.from, run.last = level, onWay
     return

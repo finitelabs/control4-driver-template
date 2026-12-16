@@ -1321,6 +1321,16 @@ do
     T.excludes("with no false arrival", table.concat(saw(), "|", 1, 3), level == 1 and "Closed" or "none")
   end
 
+  start(101, 40, { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = false, ends = true })
+  local variable = proxy.variable
+  showing(40, true)
+  function proxy:variable(var)
+    return var ~= 1002 and variable(self, var) or nil
+  end
+  reload()
+  at(40, "snapshot")
+  check("one with no stop, whose proxy has no variable for it", proxy.stopped and proxy.level == 40, proxy.level)
+
   start(101, 30)
   showing(30, true)
   reload()
@@ -1355,12 +1365,19 @@ do
     push({ key = 1, level = level, moving = "opening" })
   end
   push({ key = 1, level = 100, moving = "stopped" })
-  T.eq("carried past by another hand it is not stopped on the way", heard(), {
-    "moving 57>56",
-    "stopped 70",
-    "moving 70>100",
-    "stopped 100",
-  })
+  T.eq("carried past by another hand it is not stopped on the way", heard(), { "moving 70>100", "stopped 100" })
+
+  start(101, 50)
+  push({ key = 1, level = 50, moving = "opening" })
+  heard()
+  readFinds({ key = 1, level = 99, moving = "opening" })
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("nor is one another hand moves there a percent early", heard(), { "moving 99>100", "stopped 100" })
+
+  start(101, 60)
+  heard()
+  push({ key = 1, moving = "opening", target = 60 })
+  T.eq("one that names an old target goes where it says it is opening to", heard(), { "moving 60>100" })
 end
 
 T.section("a motor sent to a level, whose device names its target and gives a level only once it stops")
@@ -1421,6 +1438,30 @@ do
   push({ key = 1, level = 100, moving = "stopped" })
   T.eq("until it stops", heard()[1], "stopped 100")
   T.excludes("and it was never closed", table.concat(saw(), "|"), "Closed")
+
+  start(101, 0)
+  ask("OPEN")
+  push({ key = 1, level = 0, moving = "opening" })
+  clock = clock + 6000
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
+  id = lastCommand()
+  heard()
+  push({ key = 1, level = 0, moving = "opening" }, "report", { refused = tostring(id) })
+  T.eq("a level refused on the way leaves it going where it was", heard(), { "moving nil>100" })
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("which is where it stops", heard(), { "stopped 100" })
+end
+
+T.section("a blind turned about by another hand before it was heard on its way")
+do
+  start(101, 50, { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = true, ends = true })
+  ask("CLOSE")
+  heard()
+  clock = clock + 4000
+  at(55)
+  clock = clock + 2000
+  at(62)
+  T.eq("is shown going the other way", heard(), { "stopped 55", "moving 55>100", "moving 62>100" })
 end
 
 T.section("Level Only leaves the end a blind with no level names")
