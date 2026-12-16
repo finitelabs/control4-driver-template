@@ -658,7 +658,11 @@ do
   T.eq("there", heard(), { "stopped 0" })
   check("where the proxy shows it stopped", proxy.stopped, proxy.level)
 
-  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true })
+  start(
+    0,
+    nil,
+    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
+  )
   push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
   ask("UP")
   clock = clock + 5000
@@ -706,7 +710,11 @@ end
 
 T.section("a blind that says it is at rest before it sets off is moving once it says so")
 do
-  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true })
+  start(
+    0,
+    nil,
+    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
+  )
   push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
   ask("UP")
   clock = clock + 20000
@@ -776,7 +784,8 @@ end
 
 T.section("a blind with no level: closed 0, open 2, and part way 1 after a stop")
 do
-  local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
+  local bare =
+    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
   start(101, nil, bare)
   push({ key = 1 }, "snapshot")
   T.eq("the proxy is told it has no level, and a blind not yet moved is part way", heard(), {
@@ -808,7 +817,8 @@ end
 
 T.section("a blind with no level that says where it stopped: at an end, or part way")
 do
-  local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
+  local bare =
+    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
   local PART = { key = 1, moving = "stopped", partWay = true }
   --- The blind closed, and then opened by a wall switch.
   local function opening()
@@ -872,7 +882,11 @@ end
 T.section("a stop for a blind with no level that is at rest leaves it shown as it was")
 for _, case in ipairs({ { "one that names its ends", 100 }, { "one that never does" } }) do
   local name, rest = case[1], { key = 1, level = case[2], moving = "stopped" }
-  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true })
+  start(
+    0,
+    nil,
+    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
+  )
   push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
   ask("UP")
   heard()
