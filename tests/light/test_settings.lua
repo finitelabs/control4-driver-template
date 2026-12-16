@@ -30,6 +30,7 @@ local KEYS = {
   Settings.P_COLOR_PRESETS,
   Settings.P_COLOR_ON_MODE,
   Settings.P_PREVIOUS_COLOR,
+  Settings.P_DIM_TO_WARM,
   Settings.P_BRIGHTNESS_ON_MODE_PRESET,
   Settings.P_MAX_ON_LEVEL,
   Settings.P_MIN_ON_LEVEL,
@@ -47,13 +48,13 @@ local function near(a, b)
   return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6
 end
 
-T.section("the persisted keys are kept verbatim, 16 of them, and scenes is not one")
+T.section("the persisted keys are kept verbatim, 17 of them, and scenes is not one")
 do
   local names = {}
   for _, key in ipairs(KEYS) do
     names[key] = true
   end
-  T.eq("16 keys", #KEYS, 16)
+  T.eq("17 keys", #KEYS, 17)
   T.eq("scenes belongs to Scenes", names.scenes, nil)
   T.eq("color_presets stays", names.color_presets, true)
 end
@@ -362,6 +363,18 @@ do
   local prev = s:forOn().previousColor
   T.check("kept with its mode", prev and near(prev.x, 0.31) and prev.mode == "cct", prev)
   T.eq("as the proxy's own mode value", persist:get(Settings.P_PREVIOUS_COLOR).mode, 1)
+end
+
+T.section("the Dim-To-Warm color last sent outlasts a reload, until the light is in another color")
+do
+  local s = fresh()
+  local warm = { x = 0.46, y = 0.41, mode = "cct", kelvin = 2700 }
+  T.eq("none sent yet", s:dimToWarm(), nil)
+  s:setDimToWarm(warm)
+  T.eq("kept", Settings.new(s.profile):dimToWarm(), warm)
+  T.eq("as an on reads it", Settings.new(s.profile):forOn().dimToWarm, warm)
+  s:setDimToWarm(false)
+  T.eq("and ended", Settings.new(s.profile):forOn().dimToWarm, false)
 end
 
 T.section("the proxy's setup: its Color On Mode, rates and presets")

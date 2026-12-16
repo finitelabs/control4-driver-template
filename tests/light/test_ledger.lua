@@ -15,6 +15,9 @@ local clock = F.virtualClock()
 
 local RED = { x = 0.64, y = 0.33, mode = "xy" }
 local BLUE = { x = 0.15, y = 0.06, mode = "xy" }
+local GREEN = { x = 0.3, y = 0.6, mode = "xy" }
+local WHITE = { mode = "cct", kelvin = 3200 }
+WHITE.x, WHITE.y = C4:ColorCCTtoXY(WHITE.kelvin)
 local NEAR_RED = { x = 0.644, y = 0.326, mode = "xy" }
 local PAST_RED = { x = 0.646, y = 0.33, mode = "xy" }
 
@@ -27,6 +30,7 @@ local PAST_RED = { x = 0.646, y = 0.33, mode = "xy" }
 --- @field dims boolean|nil Default true.
 --- @field walk boolean|nil A walk fade, in 0 ms steps every 100 ms.
 --- @field retimes boolean|nil A device fade whose commands restart every channel.
+--- @field members LightGamut[]|nil
 
 --- A checked device: every default but the case's own.
 --- @param o LedgerCaseDevice|nil
@@ -36,6 +40,7 @@ local function device(o)
   return {
     dims = o.dims ~= false,
     color = true,
+    members = o.members,
     colorWhileOff = o.colorWhileOff or "send",
     levelSteps = o.levelSteps or 255,
     fade = o.walk and { kind = "walk", maxMs = 60000, stepMs = 100 }
@@ -76,7 +81,7 @@ end
 --- @field due LightAspect|nil The deadline's aspect; nil for a report.
 --- @field heard LightHeard
 
---- @param o table|nil { settle, foreign, ask, first }
+--- @param o table|nil { settle, foreign, ask, first, others, kept }
 --- @param due LightAspect|nil
 --- @return LedgerOut
 local function H(o, due)
@@ -88,6 +93,7 @@ local function H(o, due)
       foreign = o.foreign or {},
       ask = o.ask == true,
       first = o.first or {},
+      others = o.others,
       kept = o.kept,
     },
   }
@@ -106,6 +112,7 @@ end
 --- @field now LightNow|nil Motion's values at the start; by default on at 0.5 in red.
 --- @field unknown LightAspect[]|nil Aspects Motion does not know at the start.
 --- @field fresh boolean|nil Start before the first report, so the first-report rule applies.
+--- @field inDimToWarm boolean|nil The light was in Dim-To-Warm before the commands.
 --- @field steps LedgerStep[]
 --- @field want LedgerOut[]
 
@@ -128,6 +135,7 @@ local function run(case)
   end
   ledger = Ledger.new(light)
   ledger:declare(device(case.dev))
+  ledger.inDimToWarm = case.inDimToWarm
   if not case.fresh then
     ledger:heard({ kind = "push", on = now.on, level = now.level, color = now.color }, now)
   end
@@ -187,7 +195,7 @@ CASES["a held color"] = {
     dev = { colorWhileOff = "hold" },
     now = { on = false },
     steps = { { hear = { kind = "push", on = false, color = BLUE } } },
-    want = { H({ settle = { color = BLUE }, foreign = { "color" } }) },
+    want = { H({ settle = { color = BLUE }, foreign = { "color" }, others = true }) },
   },
   {
     name = "a report that says on carries its color even while one is held",
@@ -195,14 +203,14 @@ CASES["a held color"] = {
     now = { on = false, colorHeld = true },
     steps = { { hear = { kind = "push", on = true, color = BLUE } } },
     -- The held color kept the start's report from being the color's first: this one is, so the first-report rule adopts it.
-    want = { H({ settle = { on = true, color = BLUE }, foreign = { "on" }, first = { "color" } }) },
+    want = { H({ settle = { on = true, color = BLUE }, foreign = { "on" }, first = { "color" }, others = true }) },
   },
   {
     name = "a send device takes the color an off report carries",
     now = { on = false },
     fresh = true,
     steps = { { hear = { kind = "push", on = false, color = BLUE } } },
-    want = { H({ settle = { color = BLUE }, first = { "on", "color" } }) },
+    want = { H({ settle = { color = BLUE }, first = { "on", "color" }, others = true }) },
   },
 }
 
@@ -234,7 +242,7 @@ CASES["the first report"] = {
     },
     want = {
       H({ first = { "level" } }),
-      H({ settle = { level = 0.3, color = BLUE }, foreign = { "level" }, first = { "color" } }),
+      H({ settle = { level = 0.3, color = BLUE }, foreign = { "level" }, first = { "color" }, others = true }),
     },
   },
   {
@@ -883,8 +891,8 @@ CASES["One attribute at a time, and walks"] = {
     },
     -- The first poll may read a change made before the walk was asked for.
     want = {
-      H({ settle = { color = BLUE } }),
-      H({ settle = { color = { x = 0.3, y = 0.3, mode = "xy" } }, foreign = { "color" } }),
+      H({ settle = { color = BLUE }, others = true }),
+      H({ settle = { color = { x = 0.3, y = 0.3, mode = "xy" } }, foreign = { "color" }, others = true }),
     },
   },
   {
@@ -1013,7 +1021,7 @@ CASES["Another hand, and fades on their way"] = {
       { now = { levelRamping = true } },
       { hear = { kind = "push", on = true, level = 0.3, color = BLUE } },
     },
-    want = { H({ settle = { color = BLUE, on = true, level = 0.3 }, foreign = { "color" } }) },
+    want = { H({ settle = { color = BLUE, on = true, level = 0.3 }, foreign = { "color" }, others = true }) },
   },
   {
     name = "a connection's first report in another color mode than the turn-on gave is adopted, never another hand's",
@@ -1054,6 +1062,137 @@ CASES["The start tell: each aspect's first report"] = {
   },
 }
 
+-- What a light with fewer colors shows for GREEN.
+local GREENEST = { x = 0.41, y = 0.52, mode = "xy" }
+local YELLOW = { x = 0.5, y = 0.45, mode = "xy" }
+local ORANGE = { x = 0.53, y = 0.37, mode = "xy" }
+local FULL_WHITE = { x = WHITE.x, y = WHITE.y, mode = "xy" }
+local COLD = { mode = "cct", kelvin = 9000 }
+COLD.x, COLD.y = C4:ColorCCTtoXY(COLD.kelvin)
+local NEUTRAL = { mode = "cct", kelvin = 4000 }
+NEUTRAL.x, NEUTRAL.y = C4:ColorCCTtoXY(NEUTRAL.kelvin)
+
+CASES["a color no command explains"] = {
+  {
+    name = "a color heard before the echo of a full color sent may be the light's nearest to that",
+    steps = { { send = { color = GREEN, fromColor = RED } }, { hear = { kind = "push", color = GREENEST } } },
+    want = { H({ settle = { color = GREENEST }, foreign = { "color" } }) },
+  },
+  {
+    name = "and so is the next until the deadline, the first having answered a step before",
+    steps = {
+      { send = { color = GREEN, fromColor = RED } },
+      { hear = { kind = "push", color = { x = 0.6, y = 0.36, mode = "xy" } } },
+      { run = 500 },
+      { hear = { kind = "push", color = GREENEST } },
+      { run = 600 },
+      { hear = { kind = "push", color = YELLOW } },
+    },
+    want = {
+      H({ settle = { color = { x = 0.6, y = 0.36, mode = "xy" } }, foreign = { "color" } }),
+      H({ settle = { color = GREENEST }, foreign = { "color" } }),
+      H({ settle = { color = YELLOW }, foreign = { "color" }, others = true }),
+    },
+  },
+  {
+    name = "under position, where it landed settles at the deadline as its nearest",
+    dev = { shows = "position" },
+    steps = {
+      { send = { color = GREEN, fromColor = RED } },
+      { hear = { kind = "push", color = GREENEST } },
+      { run = 1000 },
+    },
+    want = { H(), H({ settle = { color = GREENEST } }, "color") },
+  },
+  {
+    name = "its nearest to the color before the newest explains it too, while the newest is on its way",
+    steps = {
+      { send = { color = GREEN, fromColor = RED } },
+      { send = { color = BLUE, fromColor = GREEN } },
+      { hear = { kind = "push", color = GREENEST } },
+    },
+    want = { H({ settle = { color = GREENEST }, foreign = { "color" } }) },
+  },
+  {
+    name = "after the echo another color is another hand's",
+    steps = {
+      { send = { color = GREEN, fromColor = RED } },
+      { hear = { kind = "push", color = GREEN } },
+      { hear = { kind = "push", color = YELLOW } },
+    },
+    want = { H(), H({ settle = { color = YELLOW }, foreign = { "color" }, others = true }) },
+  },
+  {
+    name = "and after a read that shows it",
+    steps = {
+      { send = { color = GREEN, fromColor = RED } },
+      { hear = { kind = "final", color = GREEN } },
+      { hear = { kind = "push", color = YELLOW } },
+    },
+    want = {
+      H({ settle = { color = GREEN } }),
+      H({ settle = { color = YELLOW }, foreign = { "color" }, others = true }),
+    },
+  },
+  {
+    name = "no color but its own explains a white sent: a light shows the whites it says it can",
+    steps = { { send = { color = WHITE, fromColor = RED } }, { hear = { kind = "push", color = ORANGE } } },
+    want = { H({ settle = { color = ORANGE }, foreign = { "color" }, others = true }) },
+  },
+  {
+    name = "nor a white colder than most lights go",
+    steps = { { send = { color = COLD, fromColor = RED } }, { hear = { kind = "push", color = ORANGE } } },
+    want = { H({ settle = { color = ORANGE }, foreign = { "color" }, others = true }) },
+  },
+  {
+    name = "nor one sent as a full color",
+    steps = { { send = { color = FULL_WHITE, fromColor = RED } }, { hear = { kind = "push", color = ORANGE } } },
+    want = { H({ settle = { color = ORANGE }, foreign = { "color" }, others = true }) },
+  },
+  {
+    name = "but on a group it does as one of its lights shows it, and stays so when another light stands for the group",
+    dev = { members = { { color = true }, { color = false, cct = { minK = 4000, maxK = 6500 } } } },
+    steps = {
+      { send = { color = WHITE, fromColor = RED } },
+      { hear = { kind = "push", color = WHITE } },
+      { run = 60000 },
+      { hear = { kind = "push", color = NEUTRAL } },
+      { hear = { kind = "push", color = COLD } },
+    },
+    want = {
+      H(),
+      H({ settle = { color = NEUTRAL }, foreign = { "color" } }),
+      H({ settle = { color = COLD }, foreign = { "color" }, others = true }),
+    },
+  },
+  {
+    name = "the Dim-To-Warm color from before, with no echo of the new one, is a light that never took it",
+    inDimToWarm = true,
+    steps = {
+      { send = { color = WHITE, fromColor = RED } },
+      { run = 1500 },
+      { hear = { kind = "push", color = RED } },
+    },
+    want = { H(nil, "color"), H({ settle = { color = RED }, foreign = { "color" } }) },
+  },
+  {
+    name = "any other color from before is another hand's",
+    steps = {
+      { send = { color = WHITE, fromColor = RED } },
+      { run = 1500 },
+      { hear = { kind = "push", color = RED } },
+    },
+    want = { H(nil, "color"), H({ settle = { color = RED }, foreign = { "color" }, others = true }) },
+  },
+  {
+    name = "the color the library holds, in another form, is no news",
+    now = { color = WHITE },
+    fresh = true,
+    steps = { { hear = { kind = "push", on = true, level = 0.5, color = FULL_WHITE } } },
+    want = { H({ settle = { color = FULL_WHITE }, first = { "on", "level", "color" } }) },
+  },
+}
+
 local ORDER = {
   "a held color",
   "the first report",
@@ -1063,6 +1202,7 @@ local ORDER = {
   "the newest command's echo",
   "history",
   "a value no command sent",
+  "a color no command explains",
   "after the deadline's ask",
   "the deadline",
   "One attribute at a time, and walks",
@@ -1075,6 +1215,44 @@ for _, title in ipairs(ORDER) do
   for _, case in ipairs(CASES[title]) do
     T.eq(case.name, run(case), case.want)
   end
+end
+
+T.section("a reset keeps the newest color sent, so the light that comes back in it is in a command's color")
+do
+  local now = { on = true, level = 0.5, color = RED, levelRamping = false, colorRamping = false }
+  local ledger = Ledger.new({ _due = function() end })
+  ledger:declare(device())
+  ledger:heard({ kind = "push", on = true, level = 0.5, color = RED }, now)
+  ledger:sent(command({ color = WHITE, fromColor = RED }), { color = clock.now() })
+  ledger:reset()
+  clock.run(60000)
+  local heard = ledger:heard({ kind = "push", on = true, level = 0.5, color = WHITE }, now)
+  T.eq("the white sent", { heard.settle.color, heard.others }, { WHITE })
+  ledger:reset()
+  heard = ledger:heard({ kind = "push", on = true, level = 0.5, color = BLUE }, now)
+  T.eq("any other is another hand's", { heard.settle.color, heard.others }, { BLUE, true })
+  ledger:closeAll()
+end
+
+T.section("after a reload, the Dim-To-Warm color last sent explains the light's first report")
+do
+  --- @param o { held: LightColor|nil, sent: LightColor|false|nil, shown: LightColor, dev: LedgerCaseDevice|nil }
+  --- @return boolean|nil others
+  local function first(o)
+    local ledger = Ledger.new({ _due = function() end })
+    ledger:declare(device(o.dev))
+    local now = { on = true, level = 0.5, color = o.held, levelRamping = false, colorRamping = false }
+    local heard = ledger:heard({ kind = "push", on = true, level = 0.5, color = o.shown }, now, o.sent)
+    ledger:closeAll()
+    return heard.others
+  end
+  T.eq("in it, where the proxy held another", first({ held = RED, sent = WHITE, shown = WHITE }), nil)
+  T.eq("part way through a fade, which left the proxy no color", first({ sent = WHITE, shown = ORANGE }), nil)
+  local group = { members = { { color = false, cct = { minK = 4000, maxK = 6500 } } } }
+  T.eq("as one of a group's lights shows it", first({ held = RED, sent = WHITE, shown = NEUTRAL, dev = group }), nil)
+  T.eq("in any other color it is another hand's", first({ held = WHITE, sent = WHITE, shown = BLUE }), true)
+  T.eq("as it is with none sent", first({ held = RED, shown = WHITE }), true)
+  T.eq("and with no color held", first({ sent = false, shown = WHITE }), true)
 end
 
 T.section("a command that re-times another aspect's running ramp moves that aspect's deadline")

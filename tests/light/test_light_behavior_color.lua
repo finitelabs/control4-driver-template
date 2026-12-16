@@ -10,6 +10,7 @@ require("c4_shim")
 
 local Color = require("lib.light.color")
 local K = require("behavior_kit")
+local M = require("memory_light")
 
 local function case(fn)
   K.case(T, fn)
@@ -632,17 +633,19 @@ end)
 
 T.section("a hold device off under Dim-To-Warm part way through a scene's color fade: its positions tell nothing")
 case(function()
-  -- It reports where it is and is read at a deadline, and its color fade runs on after the off.
+  -- It reports where it is and is read at a deadline, and its color fade runs on after the off. The scene's color
+  -- is the On color, so the off goes to the Dim color.
   local o = K.copy(K.ES)
   o.colorWhileOff = "hold"
   o.cct = nil
   o.feedback = { shows = "position", waitMs = 300, refresh = true }
   local w = K.world(o, { answers = true, latency = 20, pushEveryMs = 250 }, 0)
   local dim = { id = 2, origin = 1, x = 0.15, y = 0.06 }
-  K.onMode(w, { id = 1, origin = 1, x = 0.61, y = 0.31 }, dim)
+  local on = { id = 1, origin = 1, x = 0.61, y = 0.31 }
+  K.onMode(w, on, dim)
   w.proxy:send("SET_LEVEL", { LEVEL = 60 })
   w.run(5000)
-  K.scene(w, 1, { { level = 100, color = { x = 0.65, y = 0.17 }, rate = 2000 } })
+  K.scene(w, 1, { { level = 100, color = { x = on.x, y = on.y }, rate = 2000 } })
   w.proxy:send("ACTIVATE_SCENE", { SCENE_ID = 1 })
   w.run(1100)
   w.proxy:mark()
@@ -765,8 +768,8 @@ end)
 
 T.section("Dim-To-Warm: each level carries the mix between the Dim and On colors, as a color temperature")
 case(function()
-  local w = K.world(K.ES, {}, 100)
-  K.onMode(w, K.WARM, K.DIM)
+  local w = K.world(K.ES)
+  K.dimToWarm(w, 100)
   w.proxy:send("SET_LEVEL", { LEVEL = 50 })
   local c = (colored(w)[1] or {}).color or {}
   local x, y =
@@ -798,11 +801,8 @@ for _, base in ipairs({ K.ES, K.ZB, K.WALK }) do
     { name = "a full color", on = K.ON_PRESET, dim = { id = 2, origin = 1, x = K.ON_PRESET.x, y = K.ON_PRESET.y } },
   }) do
     case(function()
-      local w = K.world(base, {}, 100)
-      K.onMode(w, pair.on, pair.dim)
-      w.proxy:send("SET_LEVEL", { LEVEL = 100 })
-      w.run(20000)
-      w.proxy:mark()
+      local w = K.world(base)
+      K.dimToWarm(w, 100, pair.on, pair.dim)
       K.target(w, 30, 3000)
       w.run(1500)
       K.target(w, 80, 3000)
@@ -815,11 +815,8 @@ for _, base in ipairs({ K.ES, K.ZB, K.WALK }) do
   end
 end
 case(function()
-  local w = K.world(K.ES, {}, 100)
-  K.onMode(w, K.WARM, K.DIM)
-  w.proxy:send("SET_LEVEL", { LEVEL = 100 })
-  w.run(20000)
-  w.proxy:mark()
+  local w = K.world(K.ES)
+  K.dimToWarm(w, 100)
   K.target(w, 30, 3000)
   w.run(20000)
   T.check("the control: On and Dim apart, the fade tells its color", w.proxy:count("LIGHT_COLOR_CHANGING") > 0)
@@ -828,11 +825,8 @@ end)
 
 T.section("the walk under Dim-To-Warm: the color fades straight to the mix at the target, and lands there")
 case(function()
-  local w = K.world(K.WALK, {}, 100)
-  K.onMode(w, K.WARM, K.DIM)
-  w.proxy:send("SET_LEVEL", { LEVEL = 100 })
-  w.run(5000)
-  w.m.sent = {}
+  local w = K.world(K.WALK)
+  K.dimToWarm(w, 100)
   K.target(w, 20, 1000)
   w.run(3000)
   local steps = colored(w)
@@ -1029,6 +1023,658 @@ case(function()
   w.restore()
 end)
 
+--------------------------------------------------------------------------------
+-- Dim-To-Warm and a light showing another color
+--------------------------------------------------------------------------------
+
+-- Composer's default: 3200 K at both ends.
+local ON_3200, DIM_3200 = { id = 1, origin = 1, mode = K.CCT }, { id = 2, origin = 1, mode = K.CCT }
+ON_3200.x, ON_3200.y = Color.kelvinToXY(3200)
+DIM_3200.x, DIM_3200.y = ON_3200.x, ON_3200.y
+
+local DIM_TO_WARMS = {
+  { name = "3200 K at both ends", on = ON_3200, dim = DIM_3200 },
+  { name = "On and Dim apart", on = K.WARM, dim = K.DIM },
+}
+local LIGHTS = {
+  { name = "a light that fades itself", o = K.ES },
+  { name = "a light read back as it fades", o = K.ZB },
+  { name = "a walked light", o = K.WALK },
+  { name = "a light with its own fades that holds a color while off", o = K.HOLD },
+}
+
+--- The proxy shows Dim-To-Warm's color for the level it shows, and the device is in it.
+--- @param name string
+--- @param w MemoryWorld
+--- @param on KitPreset
+--- @param dim KitPreset
+local function inMix(name, w, on, dim)
+  local b = w.proxy.level / 100
+  local mix = { x = dim.x + (on.x - dim.x) * b, y = dim.y + (on.y - dim.y) * b, mode = "cct" }
+  local want = Color.forDevice(mix, w.m:declaration()) or {}
+  local told, shown = w.proxy.color or {}, K.device(w).color
+  T.check(name .. ": the proxy shows the mix", near(told.x, want.x, 0.006) and near(told.y, want.y, 0.006), told)
+  T.check(name .. ": and the device is in it", near(shown.x, want.x, 0.006) and near(shown.y, want.y, 0.006), shown)
+end
+
+--- Colors Dim-To-Warm doesn't give, as a light with these facts shows them.
+--- @param o MemoryOptions
+--- @return {name: string, color: LightColor}[]
+local function others(o)
+  local x, y = Color.kelvinToXY(5000)
+  local white = { x = x, y = y, mode = "cct", kelvin = 5000 }
+  return {
+    { name = "green", color = { x = GREEN.x, y = GREEN.y, mode = "xy" } },
+    { name = "5000 K", color = o.cct and white or { x = x, y = y, mode = "xy" } },
+  }
+end
+
+--- Levels while on, then an off: none changes the color, at the device or as told.
+--- @param name string
+--- @param w MemoryWorld
+--- @param color LightColor
+local function keepsColor(name, w, color)
+  for _, s in ipairs({
+    {
+      "Set Level",
+      function()
+        w.proxy:send("SET_LEVEL", { LEVEL = 30 })
+      end,
+    },
+    {
+      "a rated level up",
+      function()
+        K.target(w, 80, 2000)
+      end,
+    },
+    {
+      "On",
+      function()
+        w.proxy:send("ON")
+      end,
+    },
+    {
+      "a hold down",
+      function()
+        K.button(w, 1, 1)
+        w.run(1500)
+        K.button(w, 1, 0)
+      end,
+    },
+    {
+      "an off",
+      function()
+        w.proxy:send("OFF")
+      end,
+    },
+  }) do
+    w.m.sent = {}
+    w.proxy:mark()
+    s[2]()
+    w.run(15000)
+    T.check(name .. ": " .. s[1] .. " is sent", #w.m.sent > 0)
+    T.eq(name .. ": " .. s[1] .. " sends no color", #colored(w), 0)
+    local told = w.proxy:count("LIGHT_COLOR_CHANGED") + w.proxy:count("LIGHT_COLOR_CHANGING")
+    T.eq(name .. ": " .. s[1] .. " tells none", told, 0)
+    T.check(name .. ": " .. s[1] .. " leaves the device in it", near(K.device(w).color.x, color.x, 0.006))
+  end
+end
+
+--- A color set from Control4.
+--- @param w MemoryWorld
+--- @param color LightColor
+local function pick(w, color)
+  K.color(w, color.x, color.y, 0, color.mode == "cct" and K.CCT or K.FULL)
+  w.run(5000)
+end
+
+--- How a light comes to show a color with no pick of it held.
+--- @type {name: string, show: fun(w: MemoryWorld, color: LightColor)}[]
+local ways = {
+  {
+    name = "set by another hand",
+    show = function(w, color)
+      w.m:other({ color = color })
+      w.run(5000)
+    end,
+  },
+  {
+    name = "picked, then the driver reloads",
+    show = function(w, color)
+      pick(w, color)
+      w.restart()
+      w.run(5000)
+    end,
+  },
+  {
+    name = "picked, then the light drops off and comes back",
+    show = function(w, color)
+      pick(w, color)
+      w.m:drop()
+      w.run(60000)
+      w.m:back()
+      w.run(5000)
+    end,
+  },
+  {
+    name = "picked, then Reset Driver",
+    show = function(w, color)
+      pick(w, color)
+      w.light:reset()
+      w.run(1000)
+      w.m:connect()
+      w.run(5000)
+    end,
+  },
+  {
+    name = "set by another hand while the light is away",
+    show = function(w, color)
+      w.m:drop()
+      w.run(1000)
+      w.device:set({ color = color })
+      w.m:back()
+      w.run(5000)
+    end,
+  },
+  {
+    name = "set with the level by a scene",
+    show = function(w, color)
+      local mode = color.mode == "cct" and K.CCT or K.FULL
+      K.scene(w, 7, { { level = 60, color = { x = color.x, y = color.y, mode = mode } } })
+      w.proxy:send("ACTIVATE_SCENE", { SCENE_ID = 7 })
+      w.run(5000)
+    end,
+  },
+}
+
+for _, way in ipairs(ways) do
+  T.section("Dim-To-Warm: a color " .. way.name .. " stays until the light is off, and the next On is the mix again")
+  for _, light in ipairs(LIGHTS) do
+    for _, mode in ipairs(DIM_TO_WARMS) do
+      for _, other in ipairs(others(light.o)) do
+        case(function()
+          local name = light.name .. ", " .. mode.name .. ", " .. other.name
+          local w = K.world(light.o)
+          K.dimToWarm(w, 70, mode.on, mode.dim)
+          way.show(w, other.color)
+          T.check(name .. ": the proxy shows it", near((w.proxy.color or {}).x, other.color.x, 0.006), w.proxy.color)
+          keepsColor(name, w, other.color)
+          w.proxy:send("SET_LEVEL", { LEVEL = 100 })
+          w.run(15000)
+          w.proxy:send("SET_LEVEL", { LEVEL = 20 })
+          w.run(15000)
+          inMix(name .. ", on again", w, mode.on, mode.dim)
+          w.restore()
+        end)
+      end
+    end
+  end
+end
+
+T.section("Dim-To-Warm goes on after a reload, an outage, another hand's level or on, and a stop part way")
+do
+  --- @type {name: string, run: fun(w: MemoryWorld)}[]
+  local events = {
+    {
+      name = "a reload",
+      run = function(w)
+        w.restart()
+      end,
+    },
+    {
+      name = "an outage",
+      run = function(w)
+        w.m:drop()
+        w.run(60000)
+        w.m:back()
+      end,
+    },
+    {
+      name = "an outage in which another hand dims it",
+      run = function(w)
+        w.m:drop()
+        w.device:set({ level = 0.15 })
+        w.m:back()
+      end,
+    },
+    {
+      name = "another hand's level",
+      run = function(w)
+        w.m:other({ level = 0.2 })
+      end,
+    },
+    {
+      name = "another hand's off and on",
+      run = function(w)
+        w.m:other({ on = false })
+        w.run(5000)
+        w.m:other({ on = true, level = 0.5 })
+      end,
+    },
+    {
+      name = "Control4's off, then another hand's on",
+      run = function(w)
+        w.proxy:send("OFF")
+        w.run(9000)
+        w.m:other({ on = true, level = 0.6 })
+      end,
+    },
+    {
+      name = "Control4's off, a reload, then another hand's on",
+      run = function(w)
+        w.proxy:send("OFF")
+        w.run(9000)
+        w.restart()
+        w.run(5000)
+        w.m:other({ on = true, level = 0.6 })
+      end,
+    },
+    {
+      name = "Control4's slow off, then another hand's on",
+      run = function(w)
+        K.target(w, 0, 3000)
+        w.run(12000)
+        w.m:other({ on = true, level = 0.6 })
+      end,
+    },
+    {
+      name = "an outage part way through a slow level",
+      run = function(w)
+        K.target(w, 10, 12000)
+        w.run(3000)
+        w.m:drop()
+        w.run(2000)
+        w.m:back()
+        w.run(15000)
+      end,
+    },
+    {
+      name = "a reload part way through a level",
+      run = function(w)
+        K.target(w, 10, 4000)
+        w.run(2000)
+        w.restart()
+      end,
+    },
+    {
+      name = "a level stopped part way",
+      run = function(w)
+        K.target(w, 10, 4000)
+        w.run(2000)
+        w.proxy:send("SET_BRIGHTNESS_STOP")
+      end,
+    },
+    {
+      name = "a hold from off let go part way",
+      run = function(w)
+        w.proxy:send("OFF")
+        w.run(5000)
+        holdUpFromOff(w)
+      end,
+    },
+  }
+  -- Ends far apart, so a color part way through a fade is well off the line of whites.
+  local cool, warm = { id = 1, origin = 1, mode = K.CCT }, { id = 2, origin = 1, mode = K.CCT }
+  cool.x, cool.y = Color.kelvinToXY(6500)
+  warm.x, warm.y = Color.kelvinToXY(2000)
+  local rgb = K.copy(K.ES)
+  rgb.cct = nil
+  for _, light in ipairs({
+    LIGHTS[1],
+    LIGHTS[2],
+    LIGHTS[3],
+    LIGHTS[4],
+    { name = "a light with color and no color temperature", o = rgb },
+  }) do
+    for _, event in ipairs(events) do
+      case(function()
+        local name = light.name .. ", " .. event.name
+        local w = K.world(light.o)
+        K.dimToWarm(w, 90, cool, warm)
+        event.run(w)
+        w.run(10000)
+        -- The second level overtakes the first part way.
+        for _, level in ipairs({ 60, 25 }) do
+          w.m.sent = {}
+          K.target(w, level, 3000)
+          w.run(1500)
+          T.check(name .. ": a level of " .. level .. " carries the mix", #colored(w) > 0)
+        end
+        w.run(15000)
+        inMix(name, w, cool, warm)
+        w.restore()
+      end)
+    end
+  end
+end
+
+T.section("Dim-To-Warm between colors a light can't all show follows the level from the nearest it shows")
+do
+  -- Blue and green past its corners. A walk stops at the first color it didn't send, so no walked light is among these.
+  local gamut = { { x = 0.675, y = 0.322 }, { x = 0.409, y = 0.518 }, { x = 0.167, y = 0.04 } }
+  local blue, green = { id = 1, origin = 1, x = 0.15, y = 0.06 }, { id = 1, origin = 1, x = 0.3, y = 0.6 }
+  local warm = { id = 2, origin = 1, mode = K.CCT }
+  warm.x, warm.y = Color.kelvinToXY(3200)
+  local ways = {
+    { name = "levels at once", levels = { 97, 94, 60, 30, 5, 80, 100 }, rate = 0, run = 15000 },
+    { name = "levels over a second", levels = { 97, 94, 60, 30, 5, 80, 100 }, rate = 1000, run = 15000 },
+    { name = "each before the last has landed", levels = { 90, 75, 60, 45, 30 }, rate = 2000, run = 700 },
+    {
+      name = "a stop part way",
+      levels = { 60, 30 },
+      rate = 2000,
+      run = 15000,
+      before = function(w)
+        K.target(w, 90, 2000)
+        w.run(900)
+        w.proxy:send("SET_BRIGHTNESS_STOP")
+        w.run(5000)
+      end,
+    },
+    {
+      name = "an outage",
+      levels = { 60, 30 },
+      rate = 0,
+      run = 15000,
+      before = function(w)
+        w.m:drop()
+        w.run(60000)
+        w.m:back()
+        w.run(5000)
+      end,
+    },
+    {
+      name = "a reload",
+      levels = { 60, 30 },
+      rate = 0,
+      run = 15000,
+      before = function(w)
+        w.restart()
+        w.run(5000)
+      end,
+    },
+    {
+      name = "another hand's level",
+      levels = { 60, 30 },
+      rate = 0,
+      run = 15000,
+      before = function(w)
+        w.m:other({ level = 0.5 })
+        w.run(5000)
+      end,
+    },
+  }
+  for _, light in ipairs({ LIGHTS[1], LIGHTS[2], LIGHTS[4], { name = "a light with its own fades", o = K.OWN } }) do
+    for _, ends in ipairs({
+      { "3200 K to blue", blue, warm },
+      { "3200 K to green", green, warm },
+      { "blue to green", green, blue },
+    }) do
+      for _, way in ipairs(ways) do
+        case(function()
+          local name = light.name .. ", " .. ends[1] .. ", " .. way.name
+          local w = K.world(light.o, { gamut = gamut })
+          local on, dim = ends[2], K.copy(ends[3])
+          dim.id = 2
+          K.dimToWarm(w, 100, on, dim)
+          if way.before then
+            way.before(w)
+          end
+          local kept = {}
+          for _, level in ipairs(way.levels) do
+            w.m.sent = {}
+            K.target(w, level, way.rate)
+            w.run(way.run)
+            if #colored(w) == 0 then
+              kept[#kept + 1] = level
+            end
+          end
+          T.eq(name .. ": the levels that carry no mix", kept, {})
+          w.run(15000)
+          local b = way.levels[#way.levels] / 100
+          local mix = { x = dim.x + (on.x - dim.x) * b, y = dim.y + (on.y - dim.y) * b, mode = "xy" }
+          local want, shown = M.nearest(gamut, mix), K.device(w).color
+          T.check(
+            name .. ": it ends in its nearest to the mix",
+            near(shown.x, want.x, 0.01) and near(shown.y, want.y, 0.01),
+            shown
+          )
+          w.m:other({ color = { x = 0.45, y = 0.2, mode = "xy" } })
+          w.run(5000)
+          w.m.sent = {}
+          w.proxy:send("SET_LEVEL", { LEVEL = 50 })
+          w.run(5000)
+          T.eq(name .. ": a color another hand then sets stays", #colored(w), 0)
+          w.restore()
+        end)
+      end
+    end
+  end
+end
+
+T.section("Dim-To-Warm: a white between the Dim and On colors is kept at the next level like any other color")
+do
+  local x, y = Color.kelvinToXY(2650)
+  local between = { x = x, y = y, mode = "cct", kelvin = 2650 }
+  for _, light in ipairs(LIGHTS) do
+    --- @param name string
+    --- @param show fun(w: MemoryWorld)
+    local function shown(name, show)
+      case(function()
+        local w = K.world(light.o)
+        K.dimToWarm(w, 100)
+        show(w)
+        w.m.sent = {}
+        w.proxy:send("SET_LEVEL", { LEVEL = 60 })
+        w.run(5000)
+        T.eq(light.name .. ": " .. name, #colored(w), 0)
+        w.restore()
+      end)
+    end
+    shown("picked", function(w)
+      pick(w, between)
+    end)
+    shown("another hand's after a pick", function(w)
+      pick(w, { x = GREEN.x, y = GREEN.y, mode = "xy" })
+      w.m:other({ color = between })
+      w.run(5000)
+    end)
+    for _, way in ipairs(ways) do
+      shown(way.name, function(w)
+        way.show(w, between)
+      end)
+    end
+  end
+end
+
+T.section("Dim-To-Warm: a color picked is kept through a reload, though it is the mix for the light's level")
+for _, light in ipairs(LIGHTS) do
+  case(function()
+    local w = K.world(light.o)
+    K.dimToWarm(w, 100)
+    local mix = Color.dimToWarm(K.DIM, K.WARM, 60)
+    pick(w, GREEN)
+    w.proxy:send("SET_LEVEL", { LEVEL = 60 })
+    w.run(5000)
+    pick(w, { x = mix.x, y = mix.y, mode = "cct" })
+    w.restart()
+    w.run(5000)
+    w.m.sent = {}
+    w.proxy:send("SET_LEVEL", { LEVEL = 20 })
+    w.run(5000)
+    T.eq(light.name .. ": a level sends no color", #colored(w), 0)
+    w.restore()
+  end)
+end
+
+T.section("Dim-To-Warm: a color another hand sets while a level fades stays at the next level")
+for _, light in ipairs({ LIGHTS[1], LIGHTS[2], LIGHTS[4], { name = "a light with its own fades", o = K.OWN } }) do
+  for _, mode in ipairs({
+    DIM_TO_WARMS[1],
+    { name = "3200 K to blue", on = { id = 1, origin = 1, x = 0.15, y = 0.06 } },
+  }) do
+    case(function()
+      local name = light.name .. ", " .. mode.name
+      local w = K.world(light.o)
+      K.dimToWarm(w, 100, mode.on, DIM_3200)
+      K.target(w, 40, 3000)
+      w.run(1500)
+      w.m:other({ color = { x = GREEN.x, y = GREEN.y, mode = "xy" } })
+      w.run(15000)
+      w.m.sent = {}
+      w.proxy:send("SET_LEVEL", { LEVEL = 70 })
+      w.run(5000)
+      if light == LIGHTS[2] and mode ~= DIM_TO_WARMS[1] then
+        -- Read only once the fade has landed, it may be this light's nearest to a full color it can't show.
+        T.eq(name .. ": taken for the light's answer, so the mix", #colored(w), 1)
+      else
+        T.eq(name .. ": no color sent", #colored(w), 0)
+        T.check(name .. ": the device keeps it", near(K.device(w).color.x, GREEN.x, 0.006), K.device(w).color)
+      end
+      w.restore()
+    end)
+  end
+end
+
+T.section(
+  "Dim-To-Warm: new On and Dim colors, set while the light is on in the old ones' mix, show from the next level"
+)
+for _, light in ipairs(LIGHTS) do
+  case(function()
+    local w = K.world(light.o)
+    K.dimToWarm(w, 80, ON_3200, DIM_3200)
+    local cool, warm = { id = 1, origin = 1, mode = K.CCT }, { id = 2, origin = 1, mode = K.CCT }
+    cool.x, cool.y = Color.kelvinToXY(5000)
+    warm.x, warm.y = Color.kelvinToXY(4000)
+    K.onMode(w, cool, warm)
+    w.proxy:send("SET_LEVEL", { LEVEL = 30 })
+    w.run(15000)
+    inMix(light.name, w, cool, warm)
+    w.restore()
+  end)
+end
+
+T.section(
+  "Dim-To-Warm, a color set outside Control4 while a hold device is off: a level after another hand's on keeps it"
+)
+case(function()
+  -- It drops the Dim color, reports one attribute at a time, and is lit again in the color it was given meanwhile.
+  local o = K.copy(K.ZB)
+  o.colorWhileOff = "hold"
+  o.fade.preOn = false
+  local w = K.world(o)
+  K.dimToWarm(w, 70)
+  w.proxy:send("OFF")
+  w.run(5000)
+  w.m:other({ color = { x = GREEN.x, y = GREEN.y, mode = "xy" } })
+  w.run(5000)
+  w.m:other({ on = true, level = 0.6 })
+  w.run(5000)
+  T.check("the light is on in green", near(K.device(w).color.x, GREEN.x, 0.006), K.device(w))
+  w.m.sent = {}
+  w.proxy:send("SET_LEVEL", { LEVEL = 30 })
+  w.run(5000)
+  T.eq("no color sent", #colored(w), 0)
+  w.restore()
+end)
+
+T.section(
+  "Dim-To-Warm, a color set outside Control4 again after an on whose answer a lost connection swallowed: it stays"
+)
+for _, light in ipairs(LIGHTS) do
+  case(function()
+    local w = K.world(light.o)
+    K.dimToWarm(w, 70)
+    local green = { color = { x = GREEN.x, y = GREEN.y, mode = "xy" } }
+    w.m:other(green)
+    w.run(5000)
+    w.proxy:send("OFF")
+    w.run(9000)
+    w.proxy:send("ON")
+    w.run(45)
+    w.m:drop()
+    w.run(9000)
+    w.m:back()
+    w.run(9000)
+    w.m:other(green)
+    w.run(5000)
+    w.m.sent = {}
+    w.proxy:send("SET_LEVEL", { LEVEL = 30 })
+    w.run(5000)
+    T.eq(light.name .. ": no color sent", #colored(w), 0)
+    w.restore()
+  end)
+end
+
+T.section("Dim-To-Warm, a color set outside Control4 again while an on it never answered is lost: it stays")
+for _, light in ipairs(LIGHTS) do
+  case(function()
+    local w = K.world(light.o)
+    K.dimToWarm(w, 70)
+    local green = { x = GREEN.x, y = GREEN.y, mode = "xy" }
+    w.m:other({ color = green })
+    w.run(5000)
+    w.proxy:send("OFF")
+    w.run(9000)
+    w.proxy:send("ON")
+    w.run(45)
+    w.m:drop()
+    w.run(3000)
+    w.device:set({ color = green })
+    w.run(3000)
+    w.m:back()
+    w.run(9000)
+    w.m.sent = {}
+    w.proxy:send("SET_LEVEL", { LEVEL = 30 })
+    w.run(5000)
+    T.eq(light.name .. ": no color sent", #colored(w), 0)
+    w.restore()
+  end)
+end
+
+T.section(
+  "Dim-To-Warm, a white set outside Control4: it stays though another hand dims it to the level whose mix it is"
+)
+do
+  local retimes = K.copy(K.ES)
+  retimes.fade = { kind = "device", curve = "smootherstep", preOn = true, retimes = true }
+  for _, o in ipairs({ K.ES, retimes }) do
+    case(function()
+      local w = K.world(o)
+      K.dimToWarm(w, 100)
+      local mix = Color.dimToWarm(K.DIM, K.WARM, 40)
+      mix = Color.forDevice({ x = mix.x, y = mix.y, mode = "cct" }, w.m:declaration())
+      w.m:other({ color = mix })
+      w.run(5000)
+      w.m:other({ level = 0.4 })
+      w.run(5000)
+      w.m.sent = {}
+      w.proxy:send("SET_LEVEL", { LEVEL = 80 })
+      w.run(5000)
+      T.eq("no color sent, fades " .. (o.fade.retimes and "re-timed" or "kept"), #colored(w), 0)
+      w.restore()
+    end)
+  end
+end
+
+T.section("Dim-To-Warm, the light turned on by another hand in a color of its own: a level keeps that color")
+for _, light in ipairs(LIGHTS) do
+  case(function()
+    local w = K.world(light.o)
+    K.dimToWarm(w, 70)
+    w.proxy:send("OFF")
+    w.run(5000)
+    w.m:other({ on = true, level = 0.6, color = { x = GREEN.x, y = GREEN.y, mode = "xy" } })
+    w.run(5000)
+    w.m.sent = {}
+    w.proxy:send("SET_LEVEL", { LEVEL = 30 })
+    w.run(5000)
+    T.eq(light.name .. ": no color sent", #colored(w), 0)
+    T.check(light.name .. ": the device keeps it", near(K.device(w).color.x, GREEN.x, 0.006), K.device(w).color)
+    w.restore()
+  end)
+end
+
 --- The color modes told by CHANGED since the mark.
 --- @param w MemoryWorld
 --- @return integer[]
@@ -1043,10 +1689,8 @@ end
 --- A light with color and CCT at 50 % under Dim-To-Warm, set by another hand to a full color at the mix's xy.
 --- @return MemoryWorld
 local function inColorAtMix()
-  local w = K.world(K.ES, {}, 100)
-  K.onMode(w, K.WARM, K.DIM)
-  w.proxy:send("SET_LEVEL", { LEVEL = 50 })
-  w.run(5000)
+  local w = K.world(K.ES)
+  K.dimToWarm(w, 50)
   local mix = w.proxy.color
   w.m:other({ color = { x = mix.x, y = mix.y, mode = "xy" } })
   w.run(3000)
@@ -1058,9 +1702,9 @@ end
 T.section("Dim-To-Warm: a full color at the mix's xy, heard while the mix is out, is the light's own")
 case(function()
   -- The device pushes nothing of its own: the full color is the one report while the level's mix is out.
-  local w = K.world(K.ES, {}, 100)
+  local w = K.world(K.ES)
+  K.dimToWarm(w, 100)
   w.m.o.silent = true
-  K.onMode(w, K.WARM, K.DIM)
   w.proxy:send("SET_LEVEL", { LEVEL = 50 })
   local mix = (colored(w)[1] or {}).color or {}
   w.run(20)

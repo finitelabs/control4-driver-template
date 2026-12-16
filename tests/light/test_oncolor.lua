@@ -39,6 +39,13 @@ end
 
 local OFF = { on = false, level = 0.5, levelRamping = false, colorRamping = false }
 local ON = { on = true, level = 0.5, color = RED, levelRamping = false, colorRamping = false }
+local DIM_TO_WARM = { colorOnMode = "fade", onColor = COOL, dimColor = WARM }
+--- The light on in a color.
+local function lit(color)
+  return { on = true, level = 0.5, color = color, levelRamping = false, colorRamping = false }
+end
+-- On in the color DIM_TO_WARM gives half way.
+local MIXED = lit(Color.forDevice(Color.dimToWarm(WARM, COOL, 50), COLOR_CCT))
 
 local function intent(kind, fields)
   local i = { kind = kind, source = "proxy" }
@@ -138,7 +145,7 @@ do
     near(from({ colorOnMode = "preset", onColor = RED }, nil, { picked = { color = BLUE } }), BLUE)
   )
   T.eq("no on mode: none", from({}), nil)
-  T.eq("a level while on: none, the color goes from where the light has it", from(dimToWarm, ON), nil)
+  T.eq("a level while on: none, the color goes from where the light has it", from(dimToWarm, MIXED), nil)
 end
 
 T.section("the color is in the form the device takes it")
@@ -208,8 +215,7 @@ end
 
 T.section("a level while on carries Dim-To-Warm's color, unless a color was picked")
 do
-  local dimToWarm = { colorOnMode = "fade", onColor = COOL, dimColor = WARM }
-  local choice = OnColor.choose(intent("level", { level = 80 }), inputs({ now = ON, settings = dimToWarm }))
+  local choice = OnColor.choose(intent("level", { level = 80 }), inputs({ now = MIXED, settings = DIM_TO_WARM }))
   T.check(
     "the mix at the new level",
     choice and near(choice.color, Color.forDevice(Color.dimToWarm(WARM, COOL, 80), COLOR_CCT)),
@@ -217,10 +223,10 @@ do
   )
   T.eq("which no one chose now", choice and choice.unchosen, true)
   T.eq(
-    "with a pick it carries none, so there is nothing to choose",
+    "with a pick it carries none, so there is nothing to choose, even a pick of a color Dim-To-Warm gives",
     OnColor.choose(
       intent("level", { level = 80 }),
-      inputs({ now = ON, settings = dimToWarm, picks = { picked = { color = RED } } })
+      inputs({ now = MIXED, settings = DIM_TO_WARM, picks = { picked = { color = MIXED.color } } })
     ),
     nil
   )
@@ -232,12 +238,118 @@ do
     ),
     nil
   )
-  local on = OnColor.choose(intent("on"), inputs({ now = ON, settings = dimToWarm }))
+  local on = OnColor.choose(intent("on"), inputs({ now = MIXED, settings = DIM_TO_WARM }))
   T.check(
     "an On while on carries the mix at the On level",
     on and near(on.color, Color.forDevice(Color.dimToWarm(WARM, COOL, 100), COLOR_CCT)),
     on
   )
+end
+
+--- The Dim-To-Warm color a level of 80 carries for a lit light, or nil.
+--- @param shown LightColor|nil
+--- @param device LightDevice
+--- @param mode table
+--- @param picks table|nil
+--- @return LightColor|nil
+local function carried(shown, device, mode, picks)
+  local choice = OnColor.choose(
+    intent("level", { level = 80 }),
+    inputs({ now = lit(shown), device = device, settings = mode, picks = picks })
+  )
+  return choice and choice.color
+end
+
+T.section("a light showing any other color keeps it: no level, On or off while it is on carries Dim-To-Warm's")
+do
+  for _, c in ipairs({
+    { "blue", BLUE },
+    { "a white cooler than the On color", white(5300) },
+    { "a white warmer than the Dim color", white(2600) },
+  }) do
+    local now = lit(c[2])
+    T.eq(c[1] .. ": a level", carried(c[2], COLOR_CCT, DIM_TO_WARM), nil)
+    local on = OnColor.choose(intent("on"), inputs({ now = now, settings = DIM_TO_WARM }))
+    T.eq(c[1] .. ": an On goes to its level", on and { on.level, on.color, on.unchosen }, { 100, nil, false })
+    for _, off in ipairs({ intent("off"), intent("toggle"), intent("level", { level = 0 }) }) do
+      local choice = OnColor.choose(off, inputs({ now = now, settings = DIM_TO_WARM }))
+      T.eq(c[1] .. ": a " .. off.kind .. " to off", choice, nil)
+    end
+  end
+  local same = { colorOnMode = "fade", onColor = white(3200), dimColor = white(3200) }
+  for _, kelvin in ipairs({ 2700, 3100, 3300, 5000 }) do
+    T.eq("On and Dim both 3200 K, the light at " .. kelvin .. " K", carried(white(kelvin), COLOR_CCT, same), nil)
+  end
+  local redToBlue = { colorOnMode = "fade", onColor = BLUE, dimColor = RED }
+  for _, c in ipairs({ { "green", { x = 0.3, y = 0.6, mode = "xy" } }, { "3000 K", white(3000) } }) do
+    T.eq("red to blue, the light in " .. c[1], carried(c[2], COLOR_CCT, redToBlue), nil)
+  end
+  T.check("no color known yet: the level carries Dim-To-Warm's", carried(nil, COLOR_CCT, DIM_TO_WARM) ~= nil)
+end
+
+T.section("a light sent a Dim-To-Warm color follows its level, whatever it made of that color; in another it doesn't")
+do
+  --- DIM_TO_WARM with what was last sent.
+  local function after(sent)
+    return { colorOnMode = "fade", onColor = COOL, dimColor = WARM, dimToWarm = sent }
+  end
+  T.check("a level", carried(BLUE, COLOR_CCT, after(WARM)) ~= nil)
+  for _, i in ipairs({ intent("on"), intent("off") }) do
+    local choice = OnColor.choose(i, inputs({ now = lit(BLUE), settings = after(WARM) }))
+    T.check("an " .. i.kind, choice ~= nil and choice.color ~= nil, choice)
+  end
+  T.eq("a pick still holds", carried(BLUE, COLOR_CCT, after(WARM), { picked = { color = BLUE } }), nil)
+  T.eq("and no on mode gives no color", carried(BLUE, COLOR_CCT, { dimToWarm = WARM }), nil)
+  T.eq("another color since: none, even at the mix for its level", carried(MIXED.color, COLOR_CCT, after(false)), nil)
+  T.eq("nor with the color not known", carried(nil, COLOR_CCT, after(false)), nil)
+end
+
+T.section("the Dim-To-Warm color an intent sends, false for another and nil for none")
+do
+  --- @param i LightIntent
+  --- @param o table
+  local function sends(i, o)
+    local all = inputs(o)
+    local sent = OnColor.sendsDimToWarm(i, OnColor.choose(i, all), all)
+    return sent and sent.kelvin or sent
+  end
+  local level = intent("level", { level = 60 })
+  local mixAt60 = OnColor.dimToWarm(60, COLOR_CCT, DIM_TO_WARM)
+  for _, c in ipairs({
+    { "an on from off in it", intent("on"), { settings = DIM_TO_WARM }, 5000 },
+    { "a level that carries its mix", level, { now = MIXED, settings = DIM_TO_WARM }, mixAt60.kelvin },
+    { "an off in the Dim color", intent("off"), { now = MIXED, settings = DIM_TO_WARM }, 2700 },
+    { "a level on another color sends none", level, { now = ON, settings = DIM_TO_WARM }, nil },
+    { "nor does a stop", intent("stopLevel"), { now = MIXED, settings = DIM_TO_WARM }, nil },
+    { "a color", intent("color", { color = WARM }), { now = MIXED, settings = DIM_TO_WARM }, false },
+    {
+      "a scene's level and color",
+      intent("level", { level = 60, color = WARM }),
+      { now = MIXED, settings = DIM_TO_WARM },
+      false,
+    },
+    {
+      "a group's level and color, in the light's own mix for that level",
+      intent("level", { level = 60, color = mixAt60 }),
+      { now = ON, settings = DIM_TO_WARM },
+      mixAt60.kelvin,
+    },
+    {
+      "an on in a color picked",
+      intent("on"),
+      { settings = DIM_TO_WARM, picks = { picked = { color = BLUE } } },
+      false,
+    },
+    { "an on in a preset's", intent("on"), { settings = { colorOnMode = "preset", onColor = RED } }, false },
+    {
+      "the proxy's copy of an on's color sends none",
+      intent("color", { color = COOL, presetId = 1, presetOrigin = 1 }),
+      { now = MIXED, settings = DIM_TO_WARM, picks = { followUp = true } },
+      nil,
+    },
+  }) do
+    T.eq(c[1], sends(c[2], c[3]), c[4])
+  end
 end
 
 T.section("an intent that lights nothing and follows nothing has no choice")
@@ -323,7 +435,7 @@ do
     { "a level of 0", intent("level", { level = 0 }) },
     { "a toggle of a lit light", intent("toggle") },
   }) do
-    local choice = OnColor.choose(c[2], inputs({ now = ON, settings = fade }))
+    local choice = OnColor.choose(c[2], inputs({ now = MIXED, settings = fade }))
     T.check(
       c[1] .. ": the Dim color, unchosen",
       choice ~= nil and choice.level == 0 and near(choice.color, WARM) and choice.unchosen == true,
@@ -337,13 +449,13 @@ do
   )
   T.eq(
     "a pick holds Dim-To-Warm off until the off: no Dim color",
-    OnColor.choose(intent("off"), inputs({ now = ON, settings = fade, picks = { picked = { color = BLUE } } })),
+    OnColor.choose(intent("off"), inputs({ now = MIXED, settings = fade, picks = { picked = { color = BLUE } } })),
     nil
   )
   T.eq("without Dim-To-Warm an off chooses nothing", OnColor.choose(intent("off"), inputs({ now = ON })), nil)
   T.eq(
     "on a light with no color, nothing",
-    OnColor.choose(intent("off"), inputs({ now = ON, settings = fade, device = DIMMER })),
+    OnColor.choose(intent("off"), inputs({ now = MIXED, settings = fade, device = DIMMER })),
     nil
   )
 end

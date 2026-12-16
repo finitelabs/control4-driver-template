@@ -9,6 +9,7 @@ local T = require("testlib")
 
 require("c4_shim")
 
+local Color = require("lib.light.color")
 local F = require("c4_fixtures")
 local Fake = require("light_proxy_fake")
 local K = require("behavior_kit")
@@ -238,9 +239,10 @@ end)
 local MEMBERS = { 11, 12, 13 }
 
 --- A group light over the kit, with members whose commands are recorded.
-local function groupWorld()
+--- @param reloaded boolean|nil It keeps the settings of the world before it, as a driver that reloads does.
+local function groupWorld(reloaded)
   local persist = require("lib.persist")
-  for _, key in ipairs(M.KEYS) do
+  for _, key in ipairs(reloaded and {} or M.KEYS) do
     persist:delete(key)
   end
   local clock = F.virtualClock()
@@ -278,7 +280,7 @@ end
 --- @param id integer
 --- @param on boolean
 --- @param level integer
---- @param o table|nil online, dims, color, cct, x, y
+--- @param o table|nil online, dims, color, cct, x, y, mode
 local function state(id, on, level, o)
   o = o or {}
   ExecuteCommand("LIGHT_GROUP_STATE", {
@@ -292,7 +294,7 @@ local function state(id, on, level, o)
     LEVEL = tostring(level),
     X = o.x and tostring(o.x) or nil,
     Y = o.y and tostring(o.y) or nil,
-    MODE = o.x and "xy" or nil,
+    MODE = o.x and (o.mode or "xy") or nil,
   })
 end
 
@@ -453,6 +455,294 @@ case(function()
   g.run(2000)
   g.proxy:send("OFF", {})
   T.eq("off", last().KIND, "off")
+  g.restore()
+end)
+
+--- A preset at a Kelvin, or at an x and y.
+local function preset(id, x, y)
+  if y then
+    return { id = id, origin = 1, x = x, y = y, mode = K.FULL }
+  end
+  local wx, wy = Color.kelvinToXY(x)
+  return { id = id, origin = 1, x = wx, y = wy, mode = K.CCT }
+end
+
+--- A member light: what it can show, and the color it is in.
+local function whites(lo, hi)
+  return { color = false, cct = { minK = lo, maxK = hi } }
+end
+local COLOR_LIGHT = { color = true, cct = { minK = 2000, maxK = 6500 } }
+
+-- Each with a white its lights show for none of its colors.
+for _, c in ipairs({
+  {
+    "most from 2700 K, and the Dim and On colors to both sides of that",
+    { whites(2700, 6500), whites(2700, 6500), whites(2000, 6500) },
+    preset(2, 2000),
+    preset(1, 4000),
+    5500,
+  },
+  {
+    "most from 3000 K, warmer than both ends",
+    { whites(3000, 6500), whites(3000, 6500), whites(2000, 6500) },
+    preset(2, 2000),
+    preset(1, 2700),
+    4000,
+  },
+  {
+    "most to 3000 K, cooler than both ends",
+    { whites(2000, 3000), whites(2000, 3000), whites(2000, 6500) },
+    preset(2, 4000),
+    preset(1, 6500),
+    2500,
+  },
+  {
+    "most white lights, red to orange",
+    { whites(2200, 4000), whites(2200, 4000), COLOR_LIGHT },
+    preset(2, 0.64, 0.33),
+    preset(1, 0.55, 0.4),
+    3500,
+  },
+  {
+    "most white lights, 2700 K to blue",
+    { whites(2200, 4000), whites(2200, 4000), COLOR_LIGHT },
+    preset(2, 2700),
+    preset(1, 0.15, 0.06),
+    2300,
+  },
+  {
+    "shown as its highest light, which is from 3000 K",
+    { whites(3000, 6500), whites(2000, 6500), whites(2000, 6500) },
+    preset(2, 2000),
+    preset(1, 2700),
+    4000,
+    "highest",
+  },
+}) do
+  T.section("a group in Dim-To-Warm follows its level whatever its lights make of the color: " .. c[1])
+  case(function()
+    local g
+    local shown = {}
+    --- Each member tells its state, in the color it makes of the group's.
+    --- @param level integer 0 for off.
+    --- @param online boolean|nil
+    local function tell(level, online)
+      for i, id in ipairs(MEMBERS) do
+        local can, color = c[2][i], shown[i] or {}
+        state(id, level > 0, level, {
+          online = online,
+          color = can.color,
+          cct = { can.cct.minK, can.cct.maxK },
+          x = color.x,
+          y = color.y,
+          mode = color.mode,
+        })
+      end
+    end
+    --- A command to the group, as each member answers it.
+    --- @param cmd string
+    --- @param level integer The level it goes to.
+    --- @return LightColor|nil sent
+    local function command(cmd, level)
+      for i = #g.handed, 1, -1 do
+        g.handed[i] = nil
+      end
+      g.proxy:send(cmd, { LEVEL = level })
+      local p = named(g.handed, "LIGHT_GROUP_COMMAND")[1][3]
+      local sent = p.X and { x = tonumber(p.X), y = tonumber(p.Y), mode = p.MODE, kelvin = tonumber(p.KELVIN) } or nil
+      for i in ipairs(MEMBERS) do
+        shown[i] = sent and Color.forDevice(sent, c[2][i]) or shown[i]
+      end
+      tell(level)
+      g.run(5000)
+      return sent
+    end
+    local dim, on = c[3], c[4]
+    --- @param preset KitPreset
+    --- @return LightColor
+    local function colorOf(preset)
+      return { x = preset.x, y = preset.y, mode = Color.fromProxyMode(preset.mode) }
+    end
+    --- A level, or an off at 0, carries the mix for it.
+    local function follows(name, cmd, level)
+      local sent = command(cmd, level)
+      local want = Color.forDevice(Color.dimToWarm(colorOf(dim), colorOf(on), level), g.light.device)
+      T.check(name .. " carries the mix", Color.alike(sent, want), T.show({ sent = sent or "no color", want = want }))
+    end
+
+    g = groupWorld()
+    g.group:setRule(c[6] or "most")
+    K.onMode(g, on, dim)
+    tell(0)
+    g.run(1000)
+    for _, level in ipairs({ 100, 70, 40, 10, 90 }) do
+      follows("a level of " .. level, "SET_LEVEL", level)
+    end
+    tell(0, false)
+    g.run(1000)
+    tell(90)
+    g.run(1000)
+    follows("a level of 50 once its lights were all away", "SET_LEVEL", 50)
+    g.restore()
+    g = groupWorld(true)
+    g.group:setRule(c[6] or "most")
+    tell(50)
+    g.run(1000)
+    follows("a level of 30 once its driver reloaded", "SET_LEVEL", 30)
+    follows("the off", "OFF", 0)
+    command("SET_LEVEL", 60)
+    local x, y = Color.kelvinToXY(c[5])
+    for i in ipairs(MEMBERS) do
+      shown[i] = { x = x, y = y, mode = "cct" }
+    end
+    tell(60)
+    g.run(1000)
+    T.eq("a white another hand set stays: a level carries no color", command("SET_LEVEL", 30), nil)
+    g.restore()
+  end)
+end
+
+do
+  local DIM, ON = preset(2, 2500), preset(1, 4000)
+  local COOL = {}
+  COOL.x, COOL.y = Color.kelvinToXY(5500)
+  --- The group's color for a level.
+  local function mixAt(level)
+    local b = level / 100
+    return { x = DIM.x + (ON.x - DIM.x) * b, y = DIM.y + (ON.y - DIM.y) * b }
+  end
+  --- A member on at a level in a white, or off at 0.
+  local function tell(id, level, c, online)
+    state(id, level > 0, level, { online = online, color = true, cct = { 2000, 6500 }, x = c.x, y = c.y, mode = "cct" })
+  end
+  for _, c in ipairs({
+    {
+      "each light is dimmed in a Dim-To-Warm of its own",
+      "most",
+      function()
+        for _, id in ipairs(MEMBERS) do
+          tell(id, 30, mixAt(30))
+        end
+      end,
+    },
+    {
+      "the light it shows is set to 5500 K, then goes offline",
+      "highest",
+      function(g)
+        tell(11, 100, COOL)
+        g.run(2000)
+        tell(11, 100, COOL, false)
+      end,
+    },
+    {
+      "the light it shows is set to 5500 K, then off",
+      "highest",
+      function(g)
+        tell(11, 100, COOL)
+        g.run(2000)
+        tell(11, 0, COOL)
+      end,
+    },
+    {
+      "two lights drop off while the third is at 5500 K, and come back",
+      "most",
+      function(g)
+        tell(11, 90, COOL)
+        g.run(2000)
+        tell(12, 90, mixAt(90), false)
+        tell(13, 90, mixAt(90), false)
+        g.run(2000)
+        tell(12, 90, mixAt(90))
+        tell(13, 90, mixAt(90))
+      end,
+    },
+    {
+      "a light at 5500 K joins and leaves",
+      "highest",
+      function(g)
+        g.group:setMembers({ 11, 12, 13, 14 })
+        tell(14, 100, COOL)
+        g.run(2000)
+        g.group:setMembers(MEMBERS)
+      end,
+    },
+  }) do
+    T.section("a group whose lights are back in its mix follows its level again: " .. c[1])
+    case(function()
+      local g = groupWorld()
+      g.group:setRule(c[2])
+      K.onMode(g, ON, DIM)
+      for _, id in ipairs(MEMBERS) do
+        tell(id, 0, mixAt(0))
+      end
+      g.run(1000)
+      g.proxy:send("SET_LEVEL", { LEVEL = 90 })
+      for _, id in ipairs(MEMBERS) do
+        tell(id, 90, mixAt(90))
+      end
+      g.run(5000)
+      c[3](g)
+      g.run(3000)
+      local mark = #g.handed
+      g.proxy:send("SET_LEVEL", { LEVEL = 50 })
+      local x = tonumber(g.handed[mark + 1][3].X)
+      T.check("a level carries the mix", x and near(x, mixAt(50).x, 0.006), g.handed[mark + 1][3])
+      g.restore()
+    end)
+  end
+end
+
+T.section("a group back in its mix, as most of its lights show it, follows its level again")
+case(function()
+  local g = groupWorld()
+  local lights = { whites(3000, 6500), whites(3000, 6500), whites(2000, 6500) }
+  --- Each member at a level in a white, as it shows it.
+  local function tell(level, kelvin)
+    local x, y = Color.kelvinToXY(kelvin)
+    for i, id in ipairs(MEMBERS) do
+      local can = lights[i].cct
+      local c = Color.forDevice({ x = x, y = y, mode = "cct" }, lights[i])
+      state(id, true, level, { color = false, cct = { can.minK, can.maxK }, x = c.x, y = c.y, mode = "cct" })
+    end
+    g.run(5000)
+  end
+  K.onMode(g, preset(1, 2700), preset(2, 2000))
+  tell(80, 5500)
+  tell(60, 2300)
+  local mark = #g.handed
+  g.proxy:send("SET_LEVEL", { LEVEL = 30 })
+  T.check("a level carries the mix", g.handed[mark + 1][3].X ~= nil, g.handed[mark + 1][3])
+  g.restore()
+end)
+
+T.section("a color picked for a group in Dim-To-Warm holds though most of its lights show another for it")
+case(function()
+  local g = groupWorld()
+  local lights = { whites(3000, 6500), whites(3000, 6500), whites(2000, 6500) }
+  K.onMode(g, preset(1, 2700), preset(2, 2000))
+  local x, y = Color.kelvinToXY(2200)
+  --- Each member at 80, in a white as it shows it.
+  local function tell(wx, wy)
+    for i, id in ipairs(MEMBERS) do
+      local can, color = lights[i], Color.forDevice({ x = wx, y = wy, mode = "cct" }, lights[i])
+      state(id, true, 80, {
+        color = false,
+        cct = { can.cct.minK, can.cct.maxK },
+        x = color.x,
+        y = color.y,
+        mode = "cct",
+      })
+    end
+  end
+  tell(Color.kelvinToXY(4000))
+  g.run(1000)
+  K.color(g, x, y, 0, K.CCT)
+  tell(x, y)
+  g.run(5000)
+  T.eq("the group shows the 3000 K of most", C4:ColorXYtoCCT(g.proxy.color.x, g.proxy.color.y), 3000)
+  local mark = #g.handed
+  g.proxy:send("SET_LEVEL", { LEVEL = 30 })
+  T.eq("a level sends no color", { g.handed[mark + 1][3].LEVEL, g.handed[mark + 1][3].X }, { "30" })
   g.restore()
 end)
 
