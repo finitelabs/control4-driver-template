@@ -606,6 +606,98 @@ for _, case in ipairs({
   T.eq(name .. ": at that end", heard(), { rest })
 end
 
+T.section("a blind sent a third way before it is heard is told so, from a level not known")
+do
+  start(0, 0)
+  ask("OPEN")
+  push({ key = 1, level = 0, moving = "opening" })
+  clock = clock + 5000
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
+  clock = clock + 2000
+  heard()
+  saw()
+  ask("CLOSE")
+  T.eq("open, half way, then closed where it set off from", heard(), { "moving nil>0" })
+  T.eq("which fires Closing", saw(), { "Target", "Moving", "Closing" })
+  readFinds({ key = 1, level = 0, moving = "closing" })
+  T.eq("and it is on its way until it stops", heard(), {})
+  push({ key = 1, level = 0, moving = "stopped" })
+  T.eq("there", heard(), { "stopped 0" })
+
+  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true })
+  push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
+  ask("UP")
+  clock = clock + 5000
+  ask("STOP")
+  clock = clock + 500
+  ask("UP")
+  clock = clock + 5000
+  heard()
+  saw()
+  ask("DOWN")
+  T.eq("a blind with no level opened, stopped, opened on and then closed", heard(), { "stopped 1", "moving 1>0" })
+  T.contains("fires Closing too", table.concat(saw(), "|"), "Moving|Closing")
+
+  start(23, 23)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "40" })
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "30" })
+  heard()
+  ask("OPEN")
+  T.eq("one sent on past where it was going is not where it set off from", heard(), { "moving nil>100" })
+
+  start(0, 0)
+  push({ key = 1, level = 0, moving = "opening" })
+  push({ key = 1, level = 0, moving = "closing" })
+  heard()
+  ask("OPEN")
+  T.eq("nor is one that a wall switch turned about before", heard(), { "moving nil>100" })
+
+  start(0, 0)
+  ask("OPEN")
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
+  ask("STOP")
+  at(8)
+  heard()
+  ask("OPEN")
+  T.eq("one heard since its stop is told from there", heard(), { "moving 8>100" })
+
+  start(0, 0)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "60" })
+  ask("STOP")
+  at(0)
+  heard()
+  ask("CLOSE")
+  T.eq("unless it only gave the level it set off from", heard(), { "moving nil>0" })
+end
+
+T.section("a blind that says it is at rest before it sets off is moving once it says so")
+do
+  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true })
+  push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
+  ask("UP")
+  clock = clock + 20000
+  ask("DOWN")
+  heard()
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("closed as it arrives open, it sets off from there", heard(), { "moving 2>0" })
+  push({ key = 1, moving = "closing" })
+  clock = clock + 5000
+  ask("UP")
+  T.eq("and opened again, it is told so", heard(), { "stopped 1", "moving 1>2" })
+
+  start(0, 0)
+  ask("OPEN")
+  clock = clock + 20000
+  ask("CLOSE")
+  push({ key = 1, level = 99, moving = "opening" })
+  push({ key = 1, level = 100, moving = "stopped" })
+  push({ key = 1, level = 100, moving = "closing" })
+  clock = clock + 5000
+  heard()
+  ask("OPEN")
+  T.eq("and so is one heard finishing its way open first", heard(), { "moving nil>100" })
+end
+
 T.section("offline mid-travel: shown stopped where last heard, and a command while offline goes nowhere")
 do
   start(100, 100)

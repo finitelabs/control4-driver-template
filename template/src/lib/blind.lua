@@ -419,11 +419,11 @@ function BlindProxy:go(target)
   local from = not self.stale and self.level or nil
   local run = self.run
   local back, turned = from == target, false
-  if from and run and run.from == from and not run.last and self.told.moving then
-    -- Under way with no level heard yet, it is no longer where it set off from: only a target further on is sure to
-    -- be ahead of it.
+  if from and run and (run.from == nil or run.from == from) and not run.last and self.told.moving then
+    -- Under way with no level heard yet, it is no longer where it was last heard: only a target further on from there
+    -- is sure to be ahead of it.
     local went = run.target
-    turned = not went or (target - went) * (went - from) < 0
+    turned = not (run.from and went) or (target - went) * (went - from) < 0
     from = not turned and from or nil
   end
   self.run = { target = target, from = from ~= target and from or nil, at = C4:GetTime(), id = id, turned = turned }
@@ -625,6 +625,7 @@ function BlindProxy:report(state)
     if moving == "stopped" or state.answer then
       finish(self, level)
     else
+      run.last = level ~= was and level or run.last
       settleAfter(self, STOP_READ_MS)
     end
     return
@@ -639,10 +640,12 @@ function BlindProxy:report(state)
   end
   -- A blind that says it stopped is read once it is at rest, and one that says nothing once it is quiet.
   local settle = moving == "stopped" and STOP_READ_MS or quiet(run)
+  -- One still at rest where it sets off from has not been heard on its way.
+  local onWay = moving ~= "stopped" and level or nil
   if run.from == nil then
     -- Set off from where it is first heard: its travel is timed from here.
     run.from, run.at = level, now
-    run.heard, run.settling, run.last = now, nil, level
+    run.heard, run.settling, run.last = now, nil, onWay
     -- A blind turned about may still be finishing the travel it turned from.
     run.progress = not run.turned
     tellMoving(self, level, run.target)
@@ -658,7 +661,7 @@ function BlindProxy:report(state)
   local toward = towards(run, level)
   if not run.progress and not run.begun and not toward then
     -- The blind has not set off for the target yet (still finishing a travel it turned from): it sets off from here.
-    run.from, run.last = level, level
+    run.from, run.last = level, onWay
     return
   end
   if toward then
