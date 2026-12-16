@@ -9,13 +9,13 @@ local Programming = {}
 --- The namespace every lock's events and conditionals live in.
 Programming.NAMESPACE = "lock"
 
---- The events, in the order Composer lists them.
+--- The events, in the order Composer lists them. Locked and Unlocked are the proxy's: every LOCK_STATUS_CHANGED to
+--- a new status fires its Locked or Unlocked, and LockedManually or LockedProxy (UnlockedManually, UnlockedProxy) as
+--- MANUAL says.
 --- @type { key: string, name: string, description: string }[]
 Programming.EVENTS = {
   { key = "online", name = "Online", description = "When NAME comes online" },
   { key = "offline", name = "Offline", description = "When NAME goes offline" },
-  { key = "locked", name = "Locked", description = "When NAME locks" },
-  { key = "unlocked", name = "Unlocked", description = "When NAME unlocks" },
   { key = "jammed", name = "Jammed", description = "When NAME jams" },
   { key = "low_battery", name = "Low battery", description = "When NAME's battery is low, at most once a day" },
   { key = "confirmed", name = "Command confirmed", description = "When NAME gets where Control4 asked" },
@@ -67,10 +67,16 @@ Programming.CONDITIONALS = {
   },
 }
 
---- From OnDriverLateInit: restore the events saved before, then make or update each.
+--- Events an earlier version made, which the proxy now fires instead.
+Programming.RETIRED = { "locked", "unlocked" }
+
+--- From OnDriverLateInit: restore the events saved before, drop the retired ones, then make or update each.
 --- @param lock Lock
 function Programming.start(lock)
   Events:restoreEvents()
+  for _, key in ipairs(Programming.RETIRED) do
+    Events:deleteEvent(Programming.NAMESPACE, key)
+  end
   for _, event in ipairs(Programming.EVENTS) do
     Events:getOrAddEvent(Programming.NAMESPACE, event.key, event.name, event.description)
   end

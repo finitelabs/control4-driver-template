@@ -91,14 +91,30 @@ end
 T.eq("every event", names, {
   "Online",
   "Offline",
-  "Locked",
-  "Unlocked",
   "Jammed",
   "Low battery",
   "Command confirmed",
   "Command failed",
   "Code used",
 })
+
+T.section("an earlier version's Locked and Unlocked are deleted at start: the proxy fires those")
+R.lock()
+local retired = {
+  [Events:getOrAddEvent(Programming.NAMESPACE, "locked", "Locked", "When NAME locks").eventId] = true,
+  [Events:getOrAddEvent(Programming.NAMESPACE, "unlocked", "Unlocked", "When NAME unlocks").eventId] = true,
+}
+local deleted = 0
+local deleteEvent = C4.DeleteEvent
+C4.DeleteEvent = function(_, id)
+  if retired[id] then
+    deleted = deleted + 1
+  end
+end
+R.current:start()
+C4.DeleteEvent = deleteEvent
+T.eq("both deleted", deleted, 2)
+T.eq("and gone from what is saved", Events:getEvents()[Programming.NAMESPACE].locked, nil)
 
 T.section("the standard conditionals follow the lock's state")
 lock = R.lock()
