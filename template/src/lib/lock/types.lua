@@ -175,6 +175,10 @@ Types.API = 1
 --
 -- lock:reset()
 --   Reset Driver: the commands end, the lock is offline until the next report, and refresh() is asked once.
+--
+-- lock:stop()
+--   From OnDriverDestroyed, before the transport is torn down: nothing more is told or fired, so a driver update
+--   leaves the proxy showing the lock's status rather than a loss.
 
 -----------------------------------------------------------------------------------------------------
 -- The library's own shapes

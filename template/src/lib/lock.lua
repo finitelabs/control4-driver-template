@@ -8,6 +8,7 @@
 ---   made      --start-->                 offline (the proxy is told so, and the device asked)
 ---   offline   --a report-->              online (LOCK_STATUS_INITIALIZE, ONLINE_CHANGED true)
 ---   online    --lost(), reset-->         offline (the commands end; the status is unknown)
+---   any       --stop-->                  stopped (nothing more is told or fired; the proxy keeps its status)
 --- Commands reach the adapter only while online with a known status. A report before start, or one made inside
 --- send or refresh, waits and is taken in order once the library is free.
 
@@ -22,6 +23,7 @@ local Programming = require("lib.lock.programming")
 local Handlers = require("lib.lock.handlers")
 
 require("drivers-common-public.global.lib")
+require("drivers-common-public.global.timer")
 require("lib.utils")
 
 local ADAPTER_METHODS = { "send", "refresh" }
@@ -100,6 +102,7 @@ end
 --- @field adapter LockAdapter
 --- @field given table The profile, checked, with its defaults.
 --- @field started boolean
+--- @field stopped boolean|nil The driver is going away: see stop().
 --- @field online boolean
 --- @field everOnline boolean The lock has been online since start: the next change of it fires an event.
 --- @field settled LockStatus The status the proxy shows; kept while the lock moves.
@@ -191,6 +194,8 @@ end
 function Lock:start()
   -- As a fresh load: the proxy, which keeps its capabilities across a driver update, is told everything again,
   -- and the first report after start fires no Online.
+  self.stopped = false
+  self.proxy.silent = false
   self.proxy.told = { caps = {} }
   self.proxy:readShown()
   self.everOnline = false
@@ -218,7 +223,9 @@ function Lock:report(report)
     log:error("Lock:report: the report is dropped: moving must be locking, unlocking or nil")
     return
   end
-  if not self.started or self.inside then
+  if self.stopped then
+    return
+  elseif not self.started or self.inside then
     self.waiting[#self.waiting + 1] = report
     return
   end
@@ -250,7 +257,9 @@ end
 --- @param answer LockAnswer
 --- @param reason string|nil
 function Lock:answered(id, answer, reason)
-  if not ANSWERS[answer] then
+  if self.stopped then
+    return
+  elseif not ANSWERS[answer] then
     log:error("Lock:answered: %s is not an answer: accepted, refused or invalid_code", tostring(answer))
     return
   end
@@ -267,7 +276,7 @@ end
 --- @param operation LockCodeOperation
 function Lock:used(user, operation)
   user = Sources.clean(user)
-  if not user then
+  if not user or self.stopped then
     return
   end
   self.sources:used(user, operation, C4:GetTime())
@@ -282,7 +291,7 @@ end
 
 --- The connection is gone. Idempotent.
 function Lock:lost()
-  if not self.online then
+  if not self.online or self.stopped then
     return
   end
   self:_offline("the lock went offline")
@@ -291,11 +300,22 @@ end
 
 --- Reset Driver: the commands end, the lock is offline until the next report, and the device is asked.
 function Lock:reset()
-  if self.online then
+  if self.stopped then
+    return
+  elseif self.online then
     self:_offline("the driver was reset")
     Programming.fire("offline")
   end
   self:_refresh()
+end
+
+--- From OnDriverDestroyed, before anything that unbinds the device: the driver is going away, as at a driver
+--- update, so the library tells the proxy and the relay nothing more and fires nothing. The proxy keeps the status
+--- it shows for the next load, where a loss told now would become an unknown status and a History entry.
+function Lock:stop()
+  self.stopped = true
+  self.proxy.silent = true
+  CancelTimer(self.ledger.timer)
 end
 
 -----------------------------------------------------------------------------------------------------
@@ -307,7 +327,9 @@ end
 function Lock:command(action)
   local reason
   local op = action
-  if not self.started or not self.online then
+  if self.stopped then
+    return
+  elseif not self.started or not self.online then
     reason = "the lock is offline"
   elseif action == "toggle" then
     -- The Door Lock sends TOGGLE on every tap, and each acts on where the lock last settled: the status the app
@@ -344,6 +366,9 @@ end
 --- @param params table
 --- @return any
 function Lock:manage(command, params)
+  if self.stopped then
+    return nil
+  end
   return self.manager:handle(command, params)
 end
 
