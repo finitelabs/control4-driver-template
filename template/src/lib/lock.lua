@@ -1,0 +1,497 @@
+--- The lock library: one Control4 lock over a driver's adapter. lib.lock.types is the contract.
+---
+--- Each part owns its state: the Ledger (commands against reports), Sources (who changed the lock), Battery (its
+--- band and the daily alert), LockProxy (what the proxy and the relay were told), Surface (the properties and
+--- variables) and Programming (the events and conditionals). Lock routes each event to its part.
+---
+--- A connection's states, and what moves it:
+---   made      --start-->                 offline (the proxy is told so, and the device asked)
+---   offline   --a report-->              online (LOCK_STATUS_INITIALIZE, ONLINE_CHANGED true)
+---   online    --lost(), reset-->         offline (the commands end; the status is unknown)
+--- Commands reach the adapter only while online with a known status. A report before start, or one made inside
+--- send or refresh, waits and is taken in order once the library is free.
+
+local log = require("lib.logging")
+local Types = require("lib.lock.types")
+local Ledger = require("lib.lock.ledger")
+local Sources = require("lib.lock.sources")
+local Battery = require("lib.lock.battery")
+local LockProxy = require("lib.lock.proxy")
+local Surface = require("lib.lock.surface")
+local Programming = require("lib.lock.programming")
+local Handlers = require("lib.lock.handlers")
+
+require("drivers-common-public.global.lib")
+require("lib.utils")
+
+local ADAPTER_METHODS = { "send", "refresh" }
+
+local STATUSES = { locked = true, unlocked = true, jammed = true, unknown = true }
+local MOVING = { locking = true, unlocking = true }
+local ANSWERS = { accepted = true, refused = true, invalid_code = true }
+
+--- LAST_CODE_ACTION for each code-use operation.
+local CODE_ACTION = { lock = "Locked", unlock = "Unlocked" }
+
+--- The Lock Code a command carries: 1 to 64 characters, none of them a control character.
+--- @param code any
+--- @return string|nil
+local function validCode(code)
+  if type(code) == "string" and #code > 0 and #code <= 64 and not code:find("%c") then
+    return code
+  end
+  return nil
+end
+
+--- @param v any
+--- @return boolean
+local function positiveInteger(v)
+  return type(v) == "number" and v % 1 == 0 and v > 0
+end
+
+--- The profile, checked, with its defaults filled.
+--- @param profile LockProfile
+--- @return table|nil given
+--- @return string[] errors
+local function given(profile)
+  local errors = {}
+  local function check(ok, message)
+    if not ok then
+      errors[#errors + 1] = message
+    end
+  end
+  check(type(profile.backend) == "string" and profile.backend ~= "", "profile.backend must name the lock's backend")
+  check(profile.proxy == nil or positiveInteger(profile.proxy), "profile.proxy must be a binding id")
+  check(profile.windowMs == nil or positiveInteger(profile.windowMs), "profile.windowMs must be a whole ms above 0")
+  check(profile.relay == nil or positiveInteger(profile.relay), "profile.relay must be a binding id")
+  check(profile.commandCode == nil or type(profile.commandCode) == "boolean", "profile.commandCode must be a boolean")
+  local users = profile.users or {}
+  check(type(users) == "table", "profile.users must be a table")
+  local pin = type(users) == "table" and users.pin or nil
+  local pinMin, pinMax = 4, 8
+  if pin ~= nil then
+    check(
+      type(pin) == "table" and positiveInteger(pin.min) and positiveInteger(pin.max) and pin.min <= pin.max,
+      "profile.users.pin must be { min, max } digits, min at most max"
+    )
+    if type(pin) == "table" then
+      pinMin, pinMax = pin.min, pin.max
+    end
+  end
+  local nameMax = type(users) == "table" and users.nameMax or nil
+  check(nameMax == nil or positiveInteger(nameMax), "profile.users.nameMax must be a whole number above 0")
+  if #errors > 0 then
+    return nil, errors
+  end
+  return {
+    backend = profile.backend,
+    proxy = profile.proxy or 5001,
+    windowMs = profile.windowMs or 30000,
+    relay = profile.relay,
+    commandCode = profile.commandCode == true,
+    pin = { min = pinMin, max = pinMax },
+    nameMax = nameMax or 64,
+  },
+    errors
+end
+
+--- One Control4 lock over one adapter.
+--- @class Lock
+--- @field adapter LockAdapter
+--- @field given table The profile, checked, with its defaults.
+--- @field started boolean
+--- @field online boolean
+--- @field everOnline boolean The lock has been online since start: the next change of it fires an event.
+--- @field settled LockStatus The status the proxy shows; kept while the lock moves.
+--- @field moving LockMoving|nil
+--- @field inside boolean The library is inside send or refresh: a report made now waits.
+--- @field waiting LockReport[]
+--- @field ledger LockLedger
+--- @field sources LockSourceTracker
+--- @field battery LockBattery
+--- @field proxy LockProxy
+--- @field manager table|nil Manage Lock, with the adapter's users or history hooks.
+local Lock = {}
+Lock.__index = Lock
+
+Lock.API = Types.API
+
+--- The locks made in this Lua process, in order.
+--- @type Lock[]
+Lock.made = {}
+
+--- Create the lock and own its bindings. Call it once, at the driver chunk's top level.
+--- @param adapter LockAdapter
+--- @param profile LockProfile
+--- @return Lock
+function Lock.new(adapter, profile)
+  for _, method in ipairs(ADAPTER_METHODS) do
+    if type(adapter) ~= "table" or type(adapter[method]) ~= "function" then
+      error(string.format("lib.lock: Lock.new needs an adapter with %s()", method), 2)
+    end
+  end
+  if type(profile) ~= "table" or profile.api ~= Types.API then
+    error(
+      string.format(
+        "lib.lock: the profile names API %s and this library is API %d",
+        tostring(type(profile) == "table" and profile.api or nil),
+        Types.API
+      ),
+      2
+    )
+  end
+  local checked, errors = given(profile)
+  if not checked then
+    error("lib.lock: " .. table.concat(errors, "; "), 2)
+  end
+  if adapter.users ~= nil then
+    local users = adapter.users
+    if type(users) ~= "table" or type(users.read) ~= "function" or type(users.change) ~= "function" then
+      error("lib.lock: adapter.users needs read() and change()", 2)
+    end
+  end
+  if adapter.history ~= nil and type(adapter.history) ~= "function" then
+    error("lib.lock: adapter.history must be a function", 2)
+  end
+  local self = setmetatable({
+    adapter = adapter,
+    given = checked,
+    started = false,
+    online = false,
+    everOnline = false,
+    settled = "unknown",
+    inside = false,
+    waiting = {},
+    sources = Sources.tracker(),
+  }, Lock)
+  self.ledger = Ledger.new(checked.windowMs, function()
+    return self.settled
+  end, function(request, reason)
+    self:_moved(request, reason)
+  end)
+  self.battery = Battery.new(function()
+    Programming.fire("low_battery")
+  end, adapter.lowBattery and function(percent)
+    adapter.lowBattery(adapter, percent)
+  end or nil)
+  self.proxy = LockProxy.new(checked.proxy, checked.relay)
+  if adapter.users or adapter.history then
+    -- lib.lock.manage, which serves both, comes in a later release: fail here, plainly, rather than at its require.
+    error("Lock.new: adapter.users and adapter.history are not served yet: leave them out", 2)
+  end
+  Handlers.register(self)
+  Lock.made[#Lock.made + 1] = self
+  return self
+end
+
+-----------------------------------------------------------------------------------------------------
+-- The driver's calls
+-----------------------------------------------------------------------------------------------------
+
+--- From OnDriverLateInit: make the programming and variables, tell the proxy the lock is offline and what it
+--- offers, and ask the device. Reports given before it are taken then, in order.
+function Lock:start()
+  self.started = true
+  Programming.start(self)
+  Surface.start()
+  Surface.status("unknown", "Unknown", false)
+  self.proxy:online(false)
+  self.proxy:capability("has_internal_history", self.adapter.history ~= nil)
+  if self.manager then
+    self.manager:start()
+  else
+    self.proxy:capability("max_users", 0)
+  end
+  self:_refresh()
+end
+
+--- One device state.
+--- @param report LockReport
+function Lock:report(report)
+  if type(report) ~= "table" or not STATUSES[report.status] then
+    log:error("Lock:report: the report is dropped: status must be locked, unlocked, jammed or unknown")
+    return
+  elseif report.moving ~= nil and not MOVING[report.moving] then
+    log:error("Lock:report: the report is dropped: moving must be locking, unlocking or nil")
+    return
+  end
+  if not self.started or self.inside then
+    self.waiting[#self.waiting + 1] = report
+    return
+  end
+  local first = not self.online
+  if first then
+    self.online = true
+    self.proxy:online(true)
+    if self.everOnline then
+      Programming.fire("online")
+    end
+    self.everOnline = true
+  end
+  if report.moving then
+    if first then
+      -- Where it is moving from is where it settled, so its settling reads as the change it is.
+      self.settled = report.status
+    end
+    self:_movement(report.moving, first)
+  else
+    self:_status(report.status, report.by, first)
+  end
+  self:_battery(report.battery, report.lowBattery)
+  if self.manager then
+    self.manager:reported(first)
+  end
+  self:_takeWaiting()
+end
+
+--- The device's answer to command `id`.
+--- @param id integer
+--- @param answer LockAnswer
+--- @param reason string|nil
+function Lock:answered(id, answer, reason)
+  if not ANSWERS[answer] then
+    log:error("Lock:answered: %s is not an answer: accepted, refused or invalid_code", tostring(answer))
+    return
+  end
+  if answer == "invalid_code" and reason == nil then
+    reason = validCode(Properties and Properties["Lock Code"])
+        and "the lock refused the code: check Lock Code in Properties"
+      or "the lock needs a code: enter Lock Code in Properties"
+  end
+  self.ledger:answered(id, answer, reason or (answer == "refused" and "the lock refused it" or nil))
+end
+
+--- A code use: `user` used their code at the lock.
+--- @param user string
+--- @param operation LockCodeOperation
+function Lock:used(user, operation)
+  user = Sources.clean(user)
+  if not user then
+    return
+  end
+  self.sources:used(user, operation, C4:GetTime())
+  Surface.code(user, CODE_ACTION[operation] or "Used")
+  Programming.fire("code_used")
+end
+
+--- The backend's users changed outside Control4.
+function Lock:usersChanged()
+  if self.manager then
+    self.manager:usersChanged()
+  end
+end
+
+--- The connection is gone. Idempotent.
+function Lock:lost()
+  if not self.online then
+    return
+  end
+  self:_offline("the lock went offline")
+  Programming.fire("offline")
+end
+
+--- Reset Driver: the commands end, the lock is offline until the next report, and the device is asked.
+function Lock:reset()
+  if self.online then
+    self:_offline("the driver was reset")
+    Programming.fire("offline")
+  end
+  self:_refresh()
+end
+
+-----------------------------------------------------------------------------------------------------
+-- The handlers' entry points
+-----------------------------------------------------------------------------------------------------
+
+--- A lock command from Control4: "lock", "unlock" or "toggle".
+--- @param action "lock"|"unlock"|"toggle"
+function Lock:command(action)
+  local reason
+  local op = action
+  if not self.started or not self.online then
+    reason = "the lock is offline"
+  elseif action == "toggle" then
+    if self.moving then
+      op = self.moving == "locking" and "unlock" or "lock"
+    elseif self.settled == "locked" then
+      op = "unlock"
+    elseif self.settled == "unlocked" or self.settled == "jammed" then
+      op = "lock"
+    else
+      reason = "the lock's state is unknown"
+    end
+  elseif self.settled == "unknown" and not self.moving then
+    reason = "the lock's state is unknown"
+  end
+  if reason then
+    log:info("Lock: %s refused: %s", action, reason)
+    Surface.outcome("failed: " .. reason)
+    Programming.fire("failed")
+    return
+  end
+  --- @cast op LockOp
+  local request = self.ledger:ask(op, self.moving ~= nil)
+  local cmd = { id = request.id, op = op }
+  if self.given.commandCode then
+    cmd.code = validCode(Properties and Properties["Lock Code"])
+  end
+  self.ledger:sent(request)
+  self:_call("send", cmd)
+end
+
+--- A Manage Lock command. Returns what the proxy's request returns.
+--- @param command string
+--- @param params table
+--- @return any
+function Lock:manage(command, params)
+  if self.manager then
+    return self.manager:handle(command, params)
+  end
+  return nil
+end
+
+-----------------------------------------------------------------------------------------------------
+-- The parts' follow-up
+-----------------------------------------------------------------------------------------------------
+
+--- The lock moves. The proxy keeps the settled status and names the movement.
+--- @private
+--- @param moving LockMoving
+--- @param first boolean
+function Lock:_movement(moving, first)
+  if not first and self.moving == moving then
+    return
+  end
+  self.moving = moving
+  local label = Types.LABEL[moving]
+  self.proxy:status(first, { LOCK_STATUS = Types.PROXY_STATUS[self.settled], LAST_ACTION_DESCRIPTION = label })
+  if first then
+    self.proxy:relayState(self.settled, false)
+  end
+  Surface.status(self.settled, label, true)
+end
+
+--- The lock settled at `status`.
+--- @private
+--- @param status LockStatus
+--- @param by string|nil
+--- @param first boolean
+function Lock:_status(status, by, first)
+  local before, wasMoving = self.settled, self.moving
+  self.moving = nil
+  self.settled = status
+  local label = Types.LABEL[status]
+  local params = { LOCK_STATUS = Types.PROXY_STATUS[status], LAST_ACTION_DESCRIPTION = label }
+  if first then
+    -- The first state after start or reconnection sets the status without a change, and fires nothing.
+    self.proxy:status(true, params)
+    self.proxy:relayState(status, false)
+    Surface.status(status, label, true)
+    return
+  end
+  if status == before then
+    if wasMoving then
+      -- A movement that settled back where it began ends what Control4 asked for.
+      self.ledger:fail("the lock went back to " .. label:lower())
+      self.proxy:status(false, params)
+      Surface.status(status, label, true)
+    end
+    return
+  end
+  if status == "jammed" then
+    self.ledger:fail("the lock jammed")
+    Programming.fire("jammed")
+  elseif status == "locked" or status == "unlocked" then
+    local commanded = self.ledger:settled(status)
+    params.MANUAL = commanded and "false" or "true"
+    if commanded then
+      params.SOURCE = "Control4"
+      -- A code use the lock reported just before is not this change's.
+      self.sources:source(status, C4:GetTime())
+      self.sources:reset()
+    else
+      local who = self.sources:source(status, C4:GetTime()) or Sources.clean(by)
+      params.SOURCE = who or self.given.backend
+      if who then
+        params.LAST_ACTION_DESCRIPTION = label .. " by " .. who
+      end
+    end
+    Programming.fire(status)
+  end
+  self.proxy:status(false, params)
+  self.proxy:relayState(status, true)
+  Surface.status(status, label, true)
+end
+
+--- @private
+--- @param percent number|nil
+--- @param low boolean|nil
+function Lock:_battery(percent, low)
+  self.battery:heard(percent, low)
+  if self.battery.band and self.battery.percent ~= nil then
+    self.proxy:battery(self.battery.band)
+  end
+  Surface.battery(self.battery.percent, self.battery.low)
+end
+
+--- @private
+--- @param reason string
+function Lock:_offline(reason)
+  self.online = false
+  self.moving = nil
+  self.settled = "unknown"
+  self.ledger:reset(reason)
+  self.sources:reset()
+  -- What the dead connection reported meanwhile is not the lock's state.
+  self.waiting = {}
+  self.proxy:status(true, { LOCK_STATUS = "unknown", LAST_ACTION_DESCRIPTION = "Unavailable" })
+  self.proxy:online(false)
+  Surface.status("unknown", "Unavailable", false)
+end
+
+--- A request's outcome moved: the newest one shows, and each end fires its event.
+--- @private
+--- @param request LockRequest
+--- @param reason string|nil
+function Lock:_moved(request, reason)
+  if request.id == self.ledger.nextId - 1 then
+    Surface.outcome(request.outcome .. (reason and (": " .. reason) or ""))
+  end
+  if request.outcome == "confirmed" then
+    Programming.fire("confirmed")
+  elseif request.outcome == "failed" or request.outcome == "expired" then
+    Programming.fire("failed")
+  end
+end
+
+--- Call an adapter method. Reports it makes meanwhile wait until it returns.
+--- @private
+--- @param method "send"|"refresh"
+--- @param arg any
+function Lock:_call(method, arg)
+  local was = self.inside
+  self.inside = true
+  local ok, err = pcall(self.adapter[method], self.adapter, arg)
+  if not ok then
+    log:error("Lock: adapter:%s raised: %s", method, tostring(err))
+  end
+  self.inside = was
+  if not was then
+    self:_takeWaiting()
+  end
+end
+
+--- @private
+function Lock:_refresh()
+  self:_call("refresh")
+end
+
+--- Take the reports that waited, in order.
+--- @private
+function Lock:_takeWaiting()
+  while self.started and not self.inside and #self.waiting > 0 do
+    self:report(table.remove(self.waiting, 1))
+  end
+end
+
+return Lock

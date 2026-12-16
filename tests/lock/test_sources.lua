@@ -1,0 +1,102 @@
+-- lib.lock: who made a manual change (a code use just before, else the backend's changed-by, else the backend's
+-- name), and the Code used event. The lock-control spec's attribution and code-use scenarios.
+
+local T = require("testlib")
+local R = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "rig.lua")
+local Sources = require("lib.lock.sources")
+
+T.section("cleaning a backend's changed-by")
+T.eq("capitalized", Sources.clean("frank"), "Frank")
+T.eq("trimmed", Sources.clean("  keypad  "), "Keypad")
+T.eq("unknown says nothing", Sources.clean("Unknown"), nil)
+T.eq("empty says nothing", Sources.clean("  "), nil)
+T.eq("not a string", Sources.clean(42), nil)
+T.eq("control characters go", Sources.clean("a\nb"), "A b")
+T.eq("at most 64 characters", #Sources.clean(string.rep("x", 100)), 64)
+
+T.section("a keypad code use names the change it made")
+local lock = R.lock()
+lock:report({ status = "locked" })
+R.clear()
+lock:used("frank", "unlock")
+T.eq("LAST_CODE_USER", R.var("LAST_CODE_USER"), "Frank")
+T.eq("LAST_CODE_ACTION", R.var("LAST_CODE_ACTION"), "Unlocked")
+T.eq("Code used fired", R.fired, { "code_used" })
+R.clock.run(4000)
+lock:report({ status = "unlocked" })
+local changed = R.last("LOCK_STATUS_CHANGED")
+T.eq("SOURCE Frank", changed.SOURCE, "Frank")
+T.eq("LAST_ACTION_DESCRIPTION", changed.LAST_ACTION_DESCRIPTION, "Unlocked by Frank")
+T.eq("MANUAL", changed.MANUAL, "true")
+
+T.section("a code use names at most one change")
+lock:report({ status = "locked" })
+T.eq("the next change is the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+
+T.section("a code use too long before names nothing")
+lock:used("Ana", "lock")
+R.clock.run(15001)
+lock:report({ status = "unlocked" })
+lock:report({ status = "locked" })
+T.eq("the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+
+T.section("a code use for the other operation names nothing")
+lock:used("Ana", "lock")
+lock:report({ status = "unlocked" })
+T.eq("the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+
+T.section("an operation the keypad does not say fits either change")
+R.clock.run(16000)
+lock:used("Ana", "unknown")
+T.eq("LAST_CODE_ACTION Used", R.var("LAST_CODE_ACTION"), "Used")
+lock:report({ status = "locked" })
+T.eq("Ana", R.last("LOCK_STATUS_CHANGED").SOURCE, "Ana")
+
+T.section("a code use reported just after the change is spent on it, and names no later one")
+lock:report({ status = "unlocked" })
+lock:used("Ana", "unlock")
+R.clock.run(1000)
+lock:report({ status = "locked" })
+T.eq("the later change is the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+
+T.section("changed-by from the report when no code use names the change")
+lock:report({ status = "unlocked", by = "thumbturn" })
+T.eq("SOURCE", R.last("LOCK_STATUS_CHANGED").SOURCE, "Thumbturn")
+T.eq("description", R.last("LOCK_STATUS_CHANGED").LAST_ACTION_DESCRIPTION, "Unlocked by Thumbturn")
+
+T.section("changed-by that says nothing: the backend's name")
+lock:report({ status = "locked", by = "unknown" })
+T.eq("SOURCE", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+T.eq("description", R.last("LOCK_STATUS_CHANGED").LAST_ACTION_DESCRIPTION, "Locked")
+
+T.section("a code use before a change Control4 made names nothing later")
+lock:used("Frank", "unlock")
+R.proxy("UNLOCK")
+lock:report({ status = "unlocked" })
+T.eq("Control4's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Control4")
+lock:report({ status = "locked" })
+lock:report({ status = "unlocked" })
+T.eq("the next manual change is the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+
+T.section("the code-use variables exist from the start, empty")
+R.lock()
+T.eq("LAST_CODE_USER", R.var("LAST_CODE_USER"), "")
+T.eq("LAST_CODE_ACTION", R.var("LAST_CODE_ACTION"), "")
+
+T.section("History naming: each moving entry by the first use that made it, once")
+local entries = {
+  { at = 1000, message = "Unlocked", status = "unlocked" },
+  { at = 1100, message = "Locked", status = "locked" },
+  { at = 1200, message = "Unlocked", status = "unlocked", source = "Mobile device" },
+  { at = 1300, message = "Low battery" },
+}
+Sources.name(entries, {
+  { user = "Frank", operation = "unlock", at = 999000 },
+  { user = "Ana", operation = "lock", at = 1099000 },
+  { user = "Bo", operation = "unlock", at = 1199000 },
+})
+T.eq("Frank's unlock", entries[1].source, "Frank")
+T.eq("Ana's lock", entries[2].source, "Ana")
+T.eq("a source the backend gave stays", entries[3].source, "Mobile device")
+T.eq("an entry that moved nothing stays unnamed", entries[4].source, nil)
+T.finish()

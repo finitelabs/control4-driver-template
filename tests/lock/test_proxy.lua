@@ -1,0 +1,157 @@
+-- lib.lock: the connection's lifecycle and what the proxy is told of the lock's status, movement and online state.
+-- The lock-control spec's status, moving and online scenarios.
+
+local T = require("testlib")
+local R = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "rig.lua")
+
+T.section("start: the proxy hears the lock is offline, and the device is asked")
+local lock, adapter = R.lock()
+T.eq("ONLINE_CHANGED false", R.told("ONLINE_CHANGED"), { { STATE = "false" } })
+T.eq("refresh asked once", adapter.refreshes, 1)
+T.falsy("offline", lock.online)
+T.eq("Lock State", Properties["Lock State"], "Unknown")
+T.eq("ONLINE", R.var("ONLINE"), false)
+T.eq("no history offered", R.last("CAPABILITY_CHANGED", nil), { NAME = "max_users", VALUE = "0" })
+
+T.section("first report after start: INITIALIZE, online, no Locked event")
+R.clear()
+lock:report({ status = "locked" })
+T.eq("INITIALIZE locked", R.told("LOCK_STATUS_INITIALIZE"), {
+  { LOCK_STATUS = "locked", LAST_ACTION_DESCRIPTION = "Locked" },
+})
+T.eq("no CHANGED", #R.told("LOCK_STATUS_CHANGED"), 0)
+T.eq("ONLINE_CHANGED true", R.told("ONLINE_CHANGED"), { { STATE = "true" } })
+T.eq("no event fired", R.fired, {})
+T.eq("LOCK_STATE", R.var("LOCK_STATE"), "locked")
+T.eq("Lock State", Properties["Lock State"], "Locked")
+
+T.section("the same status again tells nothing")
+R.clear()
+lock:report({ status = "locked" })
+T.eq("nothing told", R.order(), {})
+
+T.section("a jam: CHANGED fault, Jammed fires")
+lock:report({ status = "unlocked" })
+R.clear()
+lock:report({ status = "jammed" })
+T.eq("CHANGED fault", R.last("LOCK_STATUS_CHANGED"), { LOCK_STATUS = "fault", LAST_ACTION_DESCRIPTION = "Jammed" })
+T.eq("Jammed fired", R.fired, { "jammed" })
+T.eq("JAMMED", R.var("JAMMED"), true)
+
+T.section("a moving lock keeps its settled status")
+lock:report({ status = "locked" })
+R.clear()
+lock:report({ status = "locked", moving = "unlocking" })
+T.eq("status stays locked and names the movement", R.last("LOCK_STATUS_CHANGED"), {
+  LOCK_STATUS = "locked",
+  LAST_ACTION_DESCRIPTION = "Unlocking…",
+})
+T.eq("Lock State names the movement", Properties["Lock State"], "Unlocking…")
+T.eq("LOCK_STATE stays locked", R.var("LOCK_STATE"), "locked")
+R.clear()
+lock:report({ status = "unknown", moving = "unlocking" })
+T.eq("the same movement again tells nothing", R.order(), {})
+lock:report({ status = "unlocked" })
+T.eq("then it settles", R.last("LOCK_STATUS_CHANGED").LOCK_STATUS, "unlocked")
+
+T.section("a lost lock: INITIALIZE unknown, offline, Offline fires")
+R.clear()
+lock:lost()
+T.eq("INITIALIZE unknown", R.told("LOCK_STATUS_INITIALIZE"), {
+  { LOCK_STATUS = "unknown", LAST_ACTION_DESCRIPTION = "Unavailable" },
+})
+T.eq("ONLINE_CHANGED false", R.told("ONLINE_CHANGED"), { { STATE = "false" } })
+T.eq("Offline fired", R.fired, { "offline" })
+T.falsy("offline", lock.online)
+T.eq("Lock State", Properties["Lock State"], "Unavailable")
+R.clear()
+lock:lost()
+T.eq("a second loss tells nothing", R.order(), {})
+
+T.section("connection lost and regained: Online fires on the way back")
+R.clear()
+lock:report({ status = "locked" })
+T.eq("INITIALIZE on the way back", #R.told("LOCK_STATUS_INITIALIZE"), 1)
+T.eq("ONLINE_CHANGED true", R.told("ONLINE_CHANGED"), { { STATE = "true" } })
+T.eq("Online fired", R.fired, { "online" })
+
+T.section("reports before start wait, and are taken in order at start")
+R.fresh()
+local Lock = require("lib.lock")
+local early = R.adapter()
+local waiting = Lock.new(early, { api = 1, backend = "Backend" })
+early.lock = waiting
+waiting:report({ status = "unlocked" })
+waiting:report({ status = "locked" })
+T.eq("nothing told before start", #R.told("LOCK_STATUS_INITIALIZE"), 0)
+waiting:start()
+T.eq("the first waited report initializes", R.told("LOCK_STATUS_INITIALIZE")[1].LOCK_STATUS, "unlocked")
+T.eq("the second changes", R.last("LOCK_STATUS_CHANGED").LOCK_STATUS, "locked")
+
+T.section("a report made inside refresh waits until refresh returns")
+R.fresh()
+local inner = R.adapter()
+local order = {}
+function inner.refresh(self)
+  self.lock:report({ status = "locked" })
+  order[#order + 1] = "refresh returned"
+end
+local nested = Lock.new(inner, { api = 1, backend = "Backend" })
+inner.lock = nested
+local before = #R.told("LOCK_STATUS_INITIALIZE")
+nested:start()
+order[#order + 1] = #R.told("LOCK_STATUS_INITIALIZE") > before and "reported" or "not reported"
+T.eq("refresh returned before the report was taken", order, { "refresh returned", "reported" })
+
+T.section("a report that is no state is dropped")
+R.clear()
+nested:report({ status = "open" })
+nested:report({ status = "locked", moving = "spinning" })
+T.eq("nothing told", R.order(), {})
+
+T.section("reset: offline until the next report, and the device is asked")
+R.clear()
+nested:reset()
+T.eq("INITIALIZE unknown, then the refresh's report", R.told("LOCK_STATUS_INITIALIZE"), {
+  { LOCK_STATUS = "unknown", LAST_ACTION_DESCRIPTION = "Unavailable" },
+  { LOCK_STATUS = "locked", LAST_ACTION_DESCRIPTION = "Locked" },
+})
+T.eq("Offline, then Online", R.fired, { "offline", "online" })
+T.truthy("online again", nested.online)
+T.section("a first report while moving: the proxy shows where it moves from, and its settling is a change")
+lock = R.lock()
+lock:report({ status = "locked", moving = "unlocking" })
+T.eq(
+  "INITIALIZE locked",
+  R.last("LOCK_STATUS_INITIALIZE"),
+  { LOCK_STATUS = "locked", LAST_ACTION_DESCRIPTION = "Unlocking…" }
+)
+R.clear()
+lock:report({ status = "unlocked" })
+local changed = R.last("LOCK_STATUS_CHANGED") or {}
+T.eq("CHANGED unlocked", changed.LOCK_STATUS, "unlocked")
+T.eq("as the door's change", changed.MANUAL, "true")
+T.eq("Unlocked fired, once", R.fired, { "unlocked" })
+
+T.section("a first report while moving back where it was: no change, no event")
+lock = R.lock()
+lock:report({ status = "locked", moving = "unlocking" })
+R.clear()
+lock:report({ status = "locked" })
+T.eq("no event fired", R.fired, {})
+
+T.section("lost() inside send drops what the dead connection reported meanwhile")
+local dying = R.adapter({ answer = false })
+function dying.send(self)
+  self.lock:report({ status = "locked", moving = "unlocking" })
+  self.lock:lost()
+end
+lock = R.lock(nil, dying)
+lock:report({ status = "locked" })
+R.clear()
+R.proxy("UNLOCK")
+T.falsy("offline", lock.online)
+T.eq("ONLINE_CHANGED false, and no true after it", R.told("ONLINE_CHANGED"), { { STATE = "false" } })
+T.eq("the command failed, Offline fired, and no Online", R.fired, { "failed", "offline" })
+
+T.finish()

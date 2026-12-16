@@ -135,6 +135,10 @@ with `copier update`.
   thermostat driver is an adapter over (see
   [Writing a Thermostat Driver](#writing-a-thermostat-driver))
 {%- endif %}
+{%- if 'lock' in vendor_modules.split() %}
+- `lock.lua` and `lock/`: the lock library, which a lock driver is an adapter
+  over (see [Writing a Lock Driver](#writing-a-lock-driver))
+{%- endif %}
 - `github-updater.lua`: GitHub Releases self-updater (OSS builds)
 
 **Vendor libraries (`vendor/`):**
@@ -226,6 +230,11 @@ with `copier update`.
 - `test/thermostat_proxy_fake.lua`, `test/thermostat_rig.lua`,
   `test/thermostat_drivers.lua`, `test/thermostat_conformance.lua` and
   `test/test_thermostat_conformance.lua`, the thermostatV2 conformance kit
+{%- endif %}
+{%- if 'lock' in vendor_modules.split() %}
+- `test/lock_proxy_fake.lua`, `test/lock_rig.lua`, `test/lock_drivers.lua`,
+  `test/lock_conformance.lua` and `test/test_lock_conformance.lua`, the lock
+  conformance kit
 {%- endif %}
 - `.copier-answers.yml`, which Copier maintains; never edit it by hand
 
@@ -873,6 +882,67 @@ repo's own `test/thermostat_rigs.lua`, written to the rig interface in
 its transport, and the cases in `test/thermostat_conformance.lua` judge what a
 fake proxy (`test/thermostat_proxy_fake.lua`) is told and where the device ends.
 A repo with no thermostat driver and no rigs passes with a note.
+
+The library, its kit and its cases are the template's: a change to them goes to
+the template, where its own tests run, and reaches each repo at its next
+`copier update`.
+{%- endif %}
+{%- if 'lock' in vendor_modules.split() %}
+
+## Writing a Lock Driver
+
+`src/lib/lock.lua` owns the Lock proxy: lock, unlock and toggle, the relay that
+follows the lock, what the proxy is told and when, whether each command from
+Control4 got there, who or what moved the lock, the battery bands and the daily
+low-battery alert, and the driver's events, conditionals, variables and
+properties. `src/lib/lock/types.lua` is the contract: what a driver gives the
+library and what it gets back. A lock driver gives it three things:
+
+- A profile, once: the API, the backend's name (who moved the lock when nothing
+  else says), and optionally the proxy binding, a relay binding, how long a
+  command may take (`windowMs`), and `commandCode` when the lock wants a code
+  with each command.
+- An adapter with `send` and `refresh`: it puts each command on its transport
+  and asks the lock for its state. A command carries its `id`, and the driver
+  answers it with `lock:answered(id, answer, reason)` once the device has.
+- `lock:report(report)` for every state the lock reports, `lock:used(user, op)`
+  for each code used at the door, and `lock:lost()` when the connection goes.
+
+`driver.xml` embeds the library's fragments rather than copying them, so a
+change to one reaches every lock at its next `copier update`:
+
+```xml
+<!-- #embed ../../src/lib/lock/xml/properties.xml -->
+<!-- #embed ../../src/lib/lock/xml/lock-code.xml -->   (with commandCode)
+<!-- #embed ../../src/lib/lock/xml/capabilities.xml -->
+<!-- #embed ../../src/lib/lock/xml/connection.xml -->
+<!-- #embed ../../src/lib/lock/xml/relay.xml -->       (with relay = 10)
+```
+
+each in its own section: the properties inside `<properties>`, the capabilities
+inside `<capabilities>` and the connections inside `<connections>`. An embedded
+fragment can't embed another.
+
+`Lock.new(adapter, profile)` runs once, at the driver chunk's top level.
+`lock:start()` runs in `OnDriverLateInit`, after `values:restoreValues()` in
+`OnDriverInit`, and `lock:reset()` from Reset Driver. The library takes `LOCK`,
+`UNLOCK` and `TOGGLE` on the proxy, and the relay's commands, so a driver sets
+no command-keyed RFP for them.
+
+A change that comes after a command from Control4 is Control4's, and the proxy
+hears it as not manual. Any other change is manual, named by the last code used
+at the door, else by the report's `by`, else by the backend. A command the lock
+never carries out fails, or expires after `windowMs`, and fires Command failed.
+
+`test/test_lock_conformance.lua` proves each lock driver over the repo's own
+`test/lock_rigs.lua`, written to the rig interface in `test/lock_rig.lua`. It
+holds each lock `driver.xml` to what its lock needs: the proxy and relay
+connections, the standard properties, a password Lock Code with `commandCode`,
+and no history or user capability the adapter can't serve. Each rig loads its
+driver as it ships and fakes only its transport, and the cases in
+`test/lock_conformance.lua` judge what a fake proxy (`test/lock_proxy_fake.lua`)
+is told and where the device ends. A repo with no lock driver and no rigs passes
+with a note.
 
 The library, its kit and its cases are the template's: a change to them goes to
 the template, where its own tests run, and reaches each repo at its next
