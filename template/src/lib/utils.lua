@@ -461,7 +461,9 @@ local function allRooms()
   return ids
 end
 
---- Shows a proxy in the Navigators of one room and hides it in every other.
+--- Shows a proxy in the Navigators of one room and hides it in every other. Use KeepOnlyInRoom instead: this tells
+--- every room, and a room that is told stores for every light in the project whether it shows there, so each of those
+--- lights is hidden in a room it is moved to later.
 --- @param proxyId integer The proxy to show.
 --- @param roomId integer The room to show it in.
 function ShowOnlyInRoom(proxyId, roomId)
@@ -489,33 +491,17 @@ end
 --- Keeps a proxy to one room: shown in its Navigators and in no other room's, and connected to no other room, so every
 --- other room's Temperature and Temperature Control connection bound to it is freed. One bound to another thermostat is
 --- left alone, as are the given room's own. Only a room that shows it wrongly is told, as a room keeps what it is told
---- when the item is moved: a light, which shows only where it is, then follows a move. Every room is told of a proxy
---- that no list has, as a button tile, which shows nowhere until told.
+--- when the item is moved, and then also stores every light's state, as ShowOnlyInRoom says.
 --- @param proxyId integer The proxy to keep to the room.
 --- @param roomId integer The room to keep it to.
 function KeepOnlyInRoom(proxyId, roomId)
-  local wrong, listed = {}, false
   for _, id in ipairs(allRooms()) do
-    local shown = isShownIn(proxyId, id)
-    listed = listed or shown
-    if shown ~= (id == roomId) then
-      wrong[#wrong + 1] = id
+    local hidden = id ~= roomId
+    if isShownIn(proxyId, id) == hidden then
+      SendToDevice(id, "SET_DEVICE_HIDDEN_STATE", { PROXY_GROUP = "ALL", DEVICE_ID = proxyId, IS_HIDDEN = hidden })
     end
-  end
-  if not listed then
-    ShowOnlyInRoom(proxyId, roomId)
-  else
-    for _, id in ipairs(wrong) do
-      SendToDevice(
-        id,
-        "SET_DEVICE_HIDDEN_STATE",
-        { PROXY_GROUP = "ALL", DEVICE_ID = proxyId, IS_HIDDEN = id ~= roomId }
-      )
-    end
-  end
-  for _, id in ipairs(allRooms()) do
     for _, binding in ipairs(ROOM_THERMOSTAT_BINDINGS) do
-      if id ~= roomId and tointeger(C4:GetBoundProviderDevice(id, binding.id)) == proxyId then
+      if hidden and tointeger(C4:GetBoundProviderDevice(id, binding.id)) == proxyId then
         log:debug("Freeing room %s's %s connection from %s", id, binding.class, proxyId)
         C4:Unbind(id, binding.id)
       end
