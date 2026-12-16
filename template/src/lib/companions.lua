@@ -10,6 +10,7 @@ local deferred = require("deferred")
 local log = require("lib.logging")
 local persist = require("lib.persist")
 
+--- One binding and the companion it is to have. A driver's own class can extend this one with fields for its `wanted`.
 --- @class CompanionNeed
 --- @field binding integer This driver's provider binding the companion belongs on.
 --- @field file string The companion's driver file, as `example_light.c4z`.
@@ -26,12 +27,15 @@ local persist = require("lib.persist")
 --- @field spares? SpareRule Which companions bound to nothing a need can take; none when nil.
 --- @field renameSpares? boolean Whether a spare taken is renamed to the need's name; it keeps its own when not.
 --- @field progress? fun(done: integer, total: integer) Called before each need is worked on.
+--- @field wanted? fun(need: CompanionNeed): boolean Asked just before a new companion is added for a need, with the
+---   need as it was given; false adds none. Not asked for a need that is kept, bound again or given a spare.
 
 --- @class CompanionResult
 --- @field kept integer Needs whose binding was already bound, left alone.
 --- @field rebound integer Needs bound again to the companion they had.
 --- @field spares integer Needs given a spare.
 --- @field added integer Needs given a new companion.
+--- @field unwanted integer Needs `wanted` answered false for, given no companion; not counted as failed.
 --- @field failed integer Needs given no companion: an add that never answered, or a bind that did not hold.
 --- @field missing string[] The driver files the controller could not add, so not on it; their needs got none.
 
@@ -201,10 +205,10 @@ end
 --- InstallDrivers. A binding that is already bound is left alone. Otherwise it gets the companion it had before, if
 --- that companion is still in the project and not bound to anything. If not, it gets a spare that the rule allows. If
 --- there is no spare, a new companion is added in the need's room with the need's name and shown only in that room, and
---- the next add waits ADD_SPACING_MS. An add with no answer within ADD_TIMEOUT_MS counts as failed, and setup moves on
---- to the next need. If that add answers later, its companion takes the binding if the binding is still free. Only
---- spares are renamed, and only with `renameSpares`. Nothing is unbound or removed. Navigators are refreshed at the end
---- if anything was bound.
+--- the next add waits ADD_SPACING_MS. A need `wanted` answers false for gets no new companion. An add with no answer
+--- within ADD_TIMEOUT_MS counts as failed, and setup moves on to the next need. If that add answers later, its
+--- companion takes the binding if the binding is still free. Only spares are renamed, and only with `renameSpares`.
+--- Nothing is unbound or removed. Navigators are refreshed at the end if anything was bound.
 --- @param needs CompanionNeed[]
 --- @param options? CompanionOptions
 --- @return Deferred<CompanionResult, string> result Rejected only when a setup is already running.
@@ -215,7 +219,7 @@ function Companions:setup(needs, options)
   end
   self.running = true
   --- @type CompanionResult
-  local result = { kept = 0, rebound = 0, spares = 0, added = 0, failed = 0, missing = {} }
+  local result = { kept = 0, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} }
   local done = deferred.new()
   local pending, total, missing = {}, #needs, {}
   for i, need in ipairs(needs) do
@@ -241,18 +245,19 @@ function Companions:setup(needs, options)
       RefreshNavs()
     end
     log:info(
-      "Companions: %d kept, %d bound again, %d spares, %d added, %d failed, missing %s",
+      "Companions: %d kept, %d bound again, %d spares, %d added, %d not wanted, %d failed, missing %s",
       result.kept,
       result.rebound,
       result.spares,
       result.added,
+      result.unwanted,
       result.failed,
       IsEmpty(result.missing) and "none" or table.concat(result.missing, ", ")
     )
     done:resolve(result)
   end
 
-  --- @param key "rebound"|"spares"|"added"|"failed"
+  --- @param key "rebound"|"spares"|"added"|"unwanted"|"failed"
   local function count(key)
     result[key] = result[key] + 1
   end
@@ -292,6 +297,10 @@ function Companions:setup(needs, options)
       return nextNeed()
     end
     if missing[need.file] then
+      return nextNeed()
+    end
+    if options.wanted and not options.wanted(need) then
+      count("unwanted")
       return nextNeed()
     end
     return add(need):next(function(added)
