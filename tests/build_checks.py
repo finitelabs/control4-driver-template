@@ -6,6 +6,7 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py driverless DIR        before its first driver, make build and make verify pass as no-ops
     tests/build_checks.py doc-alerts DIR        docs.py renders each GitHub alert as GitHub does, and fmt keeps it
     tests/build_checks.py idempotent DIR        make build, commit, make build: the second build changes nothing
+    tests/build_checks.py doc-titles DIR        each driver's HTML and PDF docs are titled as the PDF is named
     tests/build_checks.py readme-images DIR     README.md links an image, and every ./images/ link resolves
     tests/build_checks.py encrypted DIR         a build that substitutes a secret packages every distribution encrypted
     tests/build_checks.py cloud-monitoring DIR  Cloud Monitoring as CONTRIBUTING.md wires it reaches only DriverCentral
@@ -25,7 +26,9 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from datetime import date
+from html import escape, unescape
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -298,6 +301,59 @@ def idempotent(render):
         return report(["make build is not idempotent: the second build changed the tree"], "")
     print("make build is idempotent")
     return 0
+
+
+def pdf_objects(path):
+    """The PDF's compressed streams unpacked and joined: WeasyPrint keeps the document's title in one."""
+    data = path.read_bytes()
+    unpacked = []
+    for start in re.finditer(rb"stream\r?\n", data):
+        with contextlib.suppress(zlib.error):
+            unpacked.append(zlib.decompressobj().decompress(data[start.end():]))
+    return b"\n".join(unpacked)
+
+
+def doc_titles(render):
+    """Runs on what make build left. No build fails on a wrong title, which only a browser tab or a PDF viewer shows."""
+    problems = []
+    checked = 0
+    for build in distributions(render):
+        for driver in sorted((render / "build" / build / "drivers").iterdir()):
+            shared = driver / ".variant_pdf"
+            name = (
+                shared.read_text(encoding="utf-8")
+                if shared.exists()
+                else ElementTree.parse(driver / "driver.xml").findtext("name")
+            )
+            title = f"{name} Documentation"
+            page = (driver / "www" / "documentation" / "index.html").read_text(encoding="utf-8")
+            if f"<title>{escape(title)}</title>" not in page:
+                problems.append(f"{build}: {driver.name}'s index.html is not titled {title}")
+            pdf = render / "dist" / build / "docs" / f"{title}.pdf"
+            if not pdf.is_file():
+                problems.append(f"{build}: {driver.name} has no {pdf.name}")
+            elif f"/Title ({title})".encode() not in pdf_objects(pdf):
+                problems.append(f"{build}: {pdf.name} is not titled {title}")
+            checked += 1
+    if not checked:
+        problems.append("the build has no driver, so this check tests nothing")
+
+    python = str(render / ".venv" / "bin" / "python3")
+    heading = '# <span style="color:#17BCF2">Supported *Devices*</span> & more\n\n# Second\n'
+    for source, given, want in (
+        (heading, ["Locks & Doors"], "Locks & Doors"),
+        (heading, [], "Supported Devices & more"),
+        ("No heading.\n", [], "index"),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            md = Path(tmp) / "index.md"
+            md.write_text(source, encoding="utf-8")
+            run([python, "tools/docs.py", "md2html", str(md), tmp, *given], render)
+            page = (Path(tmp) / "index.html").read_text(encoding="utf-8")
+        title = unescape(re.search(r"<title>(.*)</title>", page).group(1))
+        if title != want:
+            problems.append(f"md2html titles a page {title}, want {want}")
+    return report(problems, f"The HTML and the PDF of all {checked} built documents are titled as the PDF is named")
 
 
 def release_versions(render):
@@ -579,6 +635,7 @@ CHECKS = {
     "release-versions": release_versions,
     "driverless": driverless,
     "idempotent": idempotent,
+    "doc-titles": doc_titles,
     "readme-images": readme_images,
     "encrypted": encrypted,
     "cloud-monitoring": cloud_monitoring,
