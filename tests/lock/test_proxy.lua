@@ -96,9 +96,10 @@ local updated = R.lock()
 updated:report({ status = "locked" })
 R.clear()
 local again = R.lock()
-R.shown = "locked"
+R.shown, R.shownBand = "locked", "normal"
 again:start()
-again:report({ status = "locked" })
+again:report({ status = "locked", battery = 90 })
+T.eq("no battery notice for the band the proxy shows", #R.told("BATTERY_STATUS_CHANGED"), 0)
 T.eq("no INITIALIZE for the status the proxy shows", #R.told("LOCK_STATUS_INITIALIZE"), 0)
 again:report({ status = "unlocked" })
 T.eq("a change is still told", R.last("LOCK_STATUS_CHANGED").LOCK_STATUS, "unlocked")
