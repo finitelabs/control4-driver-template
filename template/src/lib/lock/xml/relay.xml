@@ -1,0 +1,14 @@
+    <!-- lib.lock: the relay that follows the lock, for profile.relay = 10: closed while locked. -->
+    <connection>
+      <id>10</id>
+      <facing>6</facing>
+      <connectionname>Lock State</connectionname>
+      <type>1</type>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>True</linelevel>
+      <classes>
+        <class><classname>RELAY</classname></class>
+      </classes>
+    </connection>
