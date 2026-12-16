@@ -172,9 +172,10 @@ function BlindProxy:travelMs(from, to)
 end
 
 -- Keep the travel time a whole travel of ours took, per percent, for the next one's ramp rate. One that ended
--- unanswered teaches none, nor does one no level was heard of that a read found over: it can have ended long before.
+-- unanswered teaches none, nor does one no level was heard of that a read found over, as it can have ended long before,
+-- or that was sent again on its way.
 local function learn(self, run, level)
-  local heard = run.progress or run.begun and not run.settling
+  local heard = run.progress or run.begun and not (run.settling or run.mid)
   if self.stale or not run.id or not heard or run.from == nil or math.abs(level - run.from) < LEARN_SPAN then
     return
   end
@@ -341,7 +342,7 @@ local function another(self, from, level, target, going)
   if from ~= nil and target ~= from then
     self.owed = target > from and 100 or 0
   end
-  local near = going and self.features.motion and 0 or ARRIVED
+  local near = going and self.features and self.features.motion and 0 or ARRIVED
   if level ~= nil and math.abs(target - level) <= near then
     log:info("The blind was moved to %d by another hand", level)
     tellStopped(self, level)
@@ -503,7 +504,9 @@ function BlindProxy:go(target)
   end
   local id, mid = send(self, op, target), self.told.moving
   -- A command this one replaces can still be named once the blind is at rest.
-  self.stoppedAt, self.past, self.owed = nil, self.run and self.owed, endFor(target, self.level)
+  local owed = endFor(target, self.level)
+  self.past = self.run and (self.owed ~= owed and self.owed or self.past) or nil
+  self.stoppedAt, self.owed = nil, owed
   if op == "go" then
     self.aim = target
   end
@@ -679,7 +682,7 @@ function BlindProxy:refused(id, unsupported)
     -- It was on its way before the command, and still is.
     self.run = before
     before.settling, before.probe, before.last = nil, nil, run.last or before.last
-    if before.target then
+    if before.target and before.target ~= (run.last or run.from) then
       tellMoving(self, before.last, before.target)
     end
     settleAfter(self, STOP_READ_MS)
@@ -704,8 +707,8 @@ local function news(self, moving, heads, level, target, answer)
     self.stoppedAt = nil
   elseif run and run.stopping then
     self.stoppedAt = now
-  elseif self.word and self.word ~= "stopped" and not (run and run.id and now - run.at < TURN_MS) then
-    -- Said again, or named as our next travel sets off, it is an old one.
+  elseif not run or self.word and self.word ~= "stopped" and not (run.id and now - run.at < TURN_MS) then
+    -- Said again on the way, or named as our next travel sets off, it is an old one.
     self.stoppedAt = now
   end
   if not self.features.position then

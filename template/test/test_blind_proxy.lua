@@ -1418,6 +1418,13 @@ do
   says(1000, 0, "opening")
   readFinds({ key = 1, level = 100, moving = "stopped" })
   T.eq("but not one that a read found over", persist:get("Blind Travel"), { closing = 95 })
+  ask("CLOSE")
+  says(1000, 100, "closing")
+  clock = clock + 6000
+  ask("CLOSE")
+  says(1000, 100, "closing")
+  says(2000, 0, "stopped")
+  T.eq("nor one sent again on its way", persist:get("Blind Travel"), { closing = 95 })
 end
 
 T.section("a command refused by a blind on its way for another")
@@ -1489,6 +1496,18 @@ do
   heard()
   push({ key = 1, level = 20 }, "report", { refused = tostring(second) })
   T.eq("on its way, it goes on to where it was going before both", heard(), { "stopped 20", "moving 20>100" })
+
+  start(101, 0)
+  ask("OPEN")
+  clock = clock + 2000
+  at(90)
+  ask("CLOSE")
+  local id = lastCommand()
+  clock = clock + 2000
+  at(100)
+  heard()
+  push({ key = 1, level = 100, moving = "stopped" }, "report", { refused = tostring(id) })
+  T.eq("refused once it got to the end, it is only shown stopped there", heard(), { "stopped 100" })
 end
 
 T.section("a blind turned about by another hand before it was heard on its way")
@@ -1606,6 +1625,28 @@ do
   push({ key = 1, level = 100, moving = "opening" })
   push({ key = 1, level = 100, moving = "closing" })
   T.eq("but one said long after is", heard(), { "moving 100>0" })
+
+  start(101, 100, TOLD)
+  ask("CLOSE")
+  clock = clock + 1000
+  ask("OPEN")
+  clock = clock + 1000
+  ask("OPEN")
+  clock = clock + 1000
+  at(100)
+  heard()
+  clock = clock + 600
+  push({ key = 1, level = 100, moving = "closing" })
+  T.eq("nor is it with the open sent twice", heard(), {})
+
+  start(101, 60, TOLD)
+  push({ key = 1, level = 60, moving = "stopped" })
+  heard()
+  clock = clock + 20000
+  push({ key = 1, level = 60, moving = "stopped" })
+  clock = clock + 500
+  at(20)
+  T.eq("stop said again at rest, then a new level: it was moved there", heard(), { "stopped 20" })
 end
 
 T.section("another hand's move first heard at the end it heads for: the blind is at rest there")
@@ -1624,6 +1665,14 @@ do
   at(100)
   T.eq("and so at the open end", heard(), { "stopped 100" })
   saw()
+end
+
+T.section("a state before the device has said what it has")
+do
+  local early = require("lib.blind").new(PROXY_BINDING, { send = function() end, refresh = function() end })
+  local ok, err = pcall(early.report, early, { level = 50, moving = "closing" })
+  T.truthy("raises nothing: " .. tostring(err), ok)
+  heard()
 end
 
 --- Unbind the blind's device and bind another, `e`.
