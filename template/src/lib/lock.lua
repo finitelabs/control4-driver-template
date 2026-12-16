@@ -309,14 +309,10 @@ function Lock:command(action)
   if not self.started or not self.online then
     reason = "the lock is offline"
   elseif action == "toggle" then
-    -- The Door Lock sends TOGGLE on every tap: a tap while a command is open reverses that command, as the lock
-    -- has not yet got where it was sent.
-    local open = self.ledger:latest()
-    if open then
-      op = open.op == "lock" and "unlock" or "lock"
-    elseif self.moving then
-      op = self.moving == "locking" and "unlock" or "lock"
-    elseif self.settled == "locked" then
+    -- The Door Lock sends TOGGLE on every tap, and each acts on where the lock last settled: the status the app
+    -- shows, since the proxy is told nothing while the lock moves. Neither a command still open nor a movement
+    -- is reversed, as a cloud backend may carry out the first command and drop a second.
+    if self.settled == "locked" then
       op = "unlock"
     elseif self.settled == "unlocked" or self.settled == "jammed" then
       op = "lock"

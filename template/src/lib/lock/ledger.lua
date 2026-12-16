@@ -125,19 +125,6 @@ function Ledger:find(id)
   return nil
 end
 
---- The newest open request made within the window, if any.
---- @return LockRequest|nil
-function Ledger:latest()
-  local now = C4:GetTime()
-  for i = #self.requests, 1, -1 do
-    local open = self.requests[i]
-    if now - open.at <= self.windowMs then
-      return open
-    end
-  end
-  return nil
-end
-
 --- The device's answer to request `id`. A request for where the lock already is confirms on acceptance.
 --- @param id integer
 --- @param answer LockAnswer
