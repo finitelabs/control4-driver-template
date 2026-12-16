@@ -69,8 +69,8 @@ local P_NO_STOP = "Blind No Stop"
 --- @field level number|nil Where the model has the blind, nil while not known.
 --- @field stale boolean Whether the blind may have moved since it was last heard: a read of it went unanswered.
 --- @field run table|nil The travel under way, { target, from, last, at, id, progress, heard, gap, settling, probe,
---- stopping, turned, begun, reads }: `last` is the last level heard on the way, `id` the command of ours it carries
---- out, and `begun` whether the device has said it is on its way for it.
+--- stopping, turned, begun, way, reads }: `last` is the last level heard on the way, `id` the command of ours it carries
+--- out, `begun` whether the device has said it is on its way for it, and `way` the end it first said it moves to.
 --- @field told table What the proxy shows, { level, moving, target } on its own scale.
 --- @field shownRead boolean Whether what the proxy shows was read since the load or bind.
 --- @field caps string|nil The capabilities last told, as a key.
@@ -335,7 +335,8 @@ local function underway(self, heads, level, target, read)
     -- The device names a target not ours: another hand's, which wins.
     run.id, run.target = nil, target
   end
-  local way = endFor(run.target, moved and level or run.last or run.from)
+  -- Sent to a level from one not known, it goes the way the device first said once it had time to turn.
+  local way = endFor(run.target, moved and level or run.last or run.from) or run.way
   local astray = way ~= nil and way ~= heads
   if early and (renamed or astray) then
     -- The travel before, and ours sets off from here; or another hand's, which the read will tell.
@@ -358,6 +359,9 @@ local function underway(self, heads, level, target, read)
     return
   else
     run.begun = run.begun or way ~= nil
+    if not early then
+      run.way = run.way or heads
+    end
     -- A report of a level back from the last one heard is an older one: a read can have had a newer.
     if moved and (read or not run.last or (level > was) == (heads == 100)) then
       if not read then

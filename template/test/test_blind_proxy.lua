@@ -698,6 +698,24 @@ do
   T.eq("and so is one heard finishing its way open first", heard(), { "moving nil>100" })
 end
 
+T.section("a blind sent to a level it may have passed, then turned about by another hand")
+do
+  start(0, 0)
+  ask("OPEN")
+  clock = clock + 8000
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "30" })
+  heard()
+  clock = clock + 1000
+  push({ key = 1, level = 0, moving = "opening" })
+  clock = clock + 3000
+  push({ key = 1, level = 0, moving = "closing" })
+  clock = clock + 1000
+  push({ key = 1, level = 0, moving = "closing" })
+  T.eq("its own turn is no news", heard(), {})
+  push({ key = 1, level = 0, moving = "opening" })
+  T.eq("and one after that is another hand's", heard(), { "moving nil>100" })
+end
+
 T.section("offline mid-travel: shown stopped where last heard, and a command while offline goes nowhere")
 do
   start(100, 100)
