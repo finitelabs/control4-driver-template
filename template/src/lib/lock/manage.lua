@@ -224,7 +224,7 @@ function Manage:start()
   self.users, self.listed = {}, {}
   self.known, self.unread, self.unreadReason = false, false, nil
   self.available, self.writable, self.forbidden = false, false, false
-  self.reading = nil
+  self.reading, self.note = nil, nil
   self.limit, self.controls = nil, nil
   self:_capabilities()
   self:_status()
@@ -340,6 +340,9 @@ function Manage:_status()
       value = value .. " (read only)"
     end
   end
+  if self.note and self.note ~= "" and self.known and not self.unread then
+    value = value .. "; " .. self.note
+  end
   Surface.property("User Codes", value)
 end
 
@@ -448,6 +451,7 @@ function Manage:_answered(read, found, reason)
     end
     self.available = found.available == true
     self.writable = found.writable == true
+    self.note = type(found.note) == "string" and found.note:gsub("%c", " "):sub(1, 200) or nil
     self.users = self.available and users or {}
     self.known, self.unread, self.unreadReason = true, false, nil
     self:_capabilities()
