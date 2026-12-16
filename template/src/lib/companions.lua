@@ -206,9 +206,9 @@ end
 --- that companion is still in the project and not bound to anything. If not, it gets a spare that the rule allows. If
 --- there is no spare, a new companion is added in the need's room with the need's name and shown only in that room, and
 --- the next add waits ADD_SPACING_MS. A need `wanted` answers false for gets no new companion. An add with no answer
---- within ADD_TIMEOUT_MS counts as failed, and setup moves on to the next need. If that add answers later, its companion
---- takes the binding if the binding is still free. Only spares are renamed, and only with `renameSpares`. Nothing is
---- unbound or removed. Navigators are refreshed at the end if anything was bound.
+--- within ADD_TIMEOUT_MS counts as failed, and setup moves on to the next need. If that add answers later, its
+--- companion takes the binding if the binding is still free. Only spares are renamed, and only with `renameSpares`.
+--- Nothing is unbound or removed. Navigators are refreshed at the end if anything was bound.
 --- @param needs CompanionNeed[]
 --- @param options? CompanionOptions
 --- @return Deferred<CompanionResult, string> result Rejected only when a setup is already running.
