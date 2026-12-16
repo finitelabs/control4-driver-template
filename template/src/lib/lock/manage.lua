@@ -134,6 +134,13 @@ local function numericKey(key)
   return type(key) == "number" and key >= 1 and key % 1 == 0
 end
 
+--- A backend key: a string, or a finite number. Any other number gets an ID as a string key does.
+--- @param key any
+--- @return boolean
+local function validKey(key)
+  return type(key) == "string" or (type(key) == "number" and key == key and key ~= math.huge and key ~= -math.huge)
+end
+
 --- Create a Manage Lock for `lock`. Without the adapter's users hook Users is not offered, and without its
 --- history hook History holds only refused changes.
 --- @param lock Lock
@@ -234,6 +241,10 @@ end
 
 --- The lock went offline: a backend that forbade changes may allow the next lock.
 function Manage:offline()
+  if self.reading then
+    -- A read the backend will not answer now: its waiters hear it failed, and a late answer is dropped.
+    self:_answered(self.reading, nil, "the lock went offline")
+  end
   if self.forbidden then
     self.forbidden = false
     self:_capabilities()
@@ -283,7 +294,8 @@ end
 --- @param name string
 --- @param value any
 function Manage:_secret(name, value)
-  SendSecretToProxy(self.lock.given.proxy, name, value, "NOTIFY")
+  -- Navigator waits for every field of a user, so an empty PASSCODE still goes.
+  SendSecretToProxy(self.lock.given.proxy, name, value, "NOTIFY", true)
 end
 
 --- Whether a change can go to the backend now.
@@ -392,10 +404,12 @@ function Manage:_read(withPins, done)
     answered = true
     self:_answered(read, found, reason)
   end)
-  if not ok and not answered then
-    answered = true
+  if not ok then
     log:error("Lock: the users read raised: %s", tostring(err))
-    self:_answered(read, nil, "the driver failed")
+    if not answered then
+      answered = true
+      self:_answered(read, nil, "the driver failed")
+    end
   end
 end
 
@@ -413,19 +427,14 @@ function Manage:_answered(read, found, reason)
   if ok then
     local users, taken, seen = {}, {}, {}
     for _, user in ipairs(found.users or {}) do
-      if numericKey(user.key) then
+      if type(user) == "table" and numericKey(user.key) then
         taken[user.key] = true
       end
     end
     pins = {}
     for _, user in ipairs(found.users or {}) do
       local key = type(user) == "table" and user.key
-      if
-        (type(key) == "string" or numericKey(key))
-        and not seen[key]
-        and type(user.name) == "string"
-        and type(user.active) == "boolean"
-      then
+      if validKey(key) and not seen[key] and type(user.name) == "string" and type(user.active) == "boolean" then
         seen[key] = true
         local id = self:_id(key, user.revision, taken)
         taken[id] = true
@@ -535,7 +544,7 @@ function Manage:_change(change, what, confirmed)
       return self:_refuse(a.refused, what)
     end
     local record = a.user
-    if type(record) == "table" and (type(record.key) == "string" or numericKey(record.key)) then
+    if type(record) == "table" and validKey(record.key) then
       if change.action == "delete" then
         return confirmed(nil, nil)
       end
@@ -550,9 +559,11 @@ function Manage:_change(change, what, confirmed)
     self:_refuse("the backend refused it", what)
   end
   local ok, err = pcall(self.hooks.change, change, answer)
-  if not ok and not answered then
+  if not ok then
     log:error("Lock: the users change raised: %s", tostring(err))
-    answer({ refused = "the driver failed" })
+    if not answered then
+      answer({ refused = "the driver failed" })
+    end
   end
 end
 
@@ -841,9 +852,11 @@ function Manage:_sendHistory()
     self:_historyXml(kept)
   end
   local ok, err = pcall(hook, now() - Manage.HISTORY_DAYS * 86400, done)
-  if not ok and not answered then
+  if not ok then
     log:error("Lock: the history read raised: %s", tostring(err))
-    done(nil, "the driver failed")
+    if not answered then
+      done(nil, "the driver failed")
+    end
   end
 end
 

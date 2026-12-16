@@ -166,12 +166,13 @@ lock:report({ status = "unlocked" })
 R.proxy("CLOSE", {}, R.RELAY)
 lock:report({ status = "locked" })
 R.proxy("TOGGLE", {}, R.RELAY)
+lock:report({ status = "unlocked" })
 R.proxy("PULSE", {}, R.RELAY)
 local sentOps = {}
 for _, cmd in ipairs(relayAdapter.sent) do
   sentOps[#sentOps + 1] = cmd.op
 end
-T.eq("OPEN unlocks, CLOSE locks, TOGGLE and PULSE toggle", sentOps, { "unlock", "lock", "unlock", "unlock" })
+T.eq("OPEN unlocks, CLOSE locks, TOGGLE and PULSE toggle", sentOps, { "unlock", "lock", "unlock", "lock" })
 
 T.section("no relay: nothing goes to binding 10")
 lock = R.lock()
@@ -184,5 +185,16 @@ lock:report({ status = "unlocked" })
 T.eq("LOW_BATTERY", R.var("LOW_BATTERY"), true)
 T.eq("BATTERY_PERCENT", R.var("BATTERY_PERCENT"), 15)
 T.truthy("the conditional's low", lock.battery.low)
+
+T.section("a report carries only some of the battery: the rest stands")
+lock = R.lock()
+lock:report({ status = "locked", battery = 80 })
+lock:report({ status = "locked", lowBattery = false })
+T.eq("percent kept", R.var("BATTERY_PERCENT"), 80)
+lock:report({ status = "locked", battery = 250, lowBattery = true })
+T.eq("an unusable percent keeps the last", R.var("BATTERY_PERCENT"), 80)
+T.eq("the flag it carried", R.var("LOW_BATTERY"), true)
+lock:report({ status = "locked", battery = 250 })
+T.eq("nothing usable: the flag stands", R.var("LOW_BATTERY"), true)
 
 T.finish()

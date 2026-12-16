@@ -18,9 +18,10 @@ local Lock = require("lib.lock")
 
 -- The commands lib.lock handles on the proxy binding.
 local LIBRARY_COMMANDS = { "LOCK", "UNLOCK", "TOGGLE" }
-for _, command in ipairs(require("lib.lock.handlers").SECRET) do
+for command in pairs(require("lib.lock.manage").COMMANDS) do
   LIBRARY_COMMANDS[#LIBRARY_COMMANDS + 1] = command
 end
+table.sort(LIBRARY_COMMANDS)
 
 local root = D.root()
 local locks = D.locks(root)

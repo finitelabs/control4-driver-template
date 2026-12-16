@@ -437,6 +437,55 @@ local all = R.told("USERS")
 T.eq("both callers answered", #all, 2)
 T.eq("each with the newest read", { listed(all[1])[3].name, listed(all[2])[3].name }, { "Newer", "Newer" })
 
+T.section("a read the lock went offline during is abandoned, and the next report reads again")
+local hb = slots()
+hb.hold = true
+local held = lockWith(hb)
+T.eq("the first report's read is out", #hb.held, 1)
+held:lost()
+T.eq("User Codes says why", Properties["User Codes"], "Could not read users: the lock went offline")
+held:report({ status = "locked" })
+T.eq("read again", #hb.held, 2)
+hb.held[1].done({ available = true, writable = true, users = { { key = 3, name = "Late", active = true } } })
+T.eq("the abandoned answer is dropped", Properties["User Codes"], "Could not read users: the lock went offline")
+hb.held[2].done({ available = true, writable = true, users = { { key = 3, name = "Now", active = true } } })
+T.eq("the new read's answer counts", Properties["User Codes"], "1 user")
+
+T.section("any key a backend gives: 0 or a fraction gets an ID, and a bad entry is passed over")
+local kb = { hooks = {
+  change = function(_, done)
+    done({ refused = "no" })
+  end,
+} }
+function kb.hooks.read(_, done)
+  done({
+    available = true,
+    writable = true,
+    users = { 7, { key = 0, name = "Zero", active = true }, { key = 2.5, name = "Half", active = false } },
+  })
+end
+lockWith(kb)
+users = openUsers()
+local names = {}
+for _, u in pairs(users) do
+  names[#names + 1] = u.name
+end
+table.sort(names)
+T.eq("both listed", names, { "Half", "Zero" })
+
+T.section("an error after the hook answered is logged, and the read still counts")
+local eb = { hooks = {
+  change = function(_, done)
+    done({ refused = "no" })
+  end,
+} }
+function eb.hooks.read(_, done)
+  done({ available = true, writable = true, users = {} })
+  error("after the answer")
+end
+lockWith(eb)
+T.eq("the answer counts", Properties["User Codes"], "0 users")
+
 -----------------------------------------------------------------------------------------------------
 T.section("History: the last week, newest first, a code use naming its change")
 local since

@@ -43,21 +43,19 @@ end
 --- @param low boolean|nil The device's own flag; default the band is critical.
 --- @return boolean bandChanged
 function Battery:heard(percent, low)
-  if percent == nil and low == nil then
-    -- Not reported: the last reading stands.
+  -- Only what the report carries changes: a missing or unusable percent keeps the last one, and a missing flag
+  -- keeps the last flag unless a new percent says it.
+  local band = Battery.band(percent)
+  if band == nil and low == nil then
     return false
   end
-  local band = Battery.band(percent)
-  if band == nil then
-    percent = nil
-  end
-  local changed = band ~= nil and band ~= self.band
-  self.percent = percent
+  local changed = false
   if band ~= nil then
-    self.band = band
-  end
-  if low == nil and band ~= nil then
-    low = band == "critical"
+    changed = band ~= self.band
+    self.percent, self.band = percent, band
+    if low == nil then
+      low = band == "critical"
+    end
   end
   self.low = low
   if low then

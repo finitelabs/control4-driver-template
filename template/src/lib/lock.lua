@@ -309,7 +309,12 @@ function Lock:command(action)
   if not self.started or not self.online then
     reason = "the lock is offline"
   elseif action == "toggle" then
-    if self.moving then
+    -- The Door Lock sends TOGGLE on every tap: a tap while a command is open reverses that command, as the lock
+    -- has not yet got where it was sent.
+    local open = self.ledger:latest()
+    if open then
+      op = open.op == "lock" and "unlock" or "lock"
+    elseif self.moving then
       op = self.moving == "locking" and "unlock" or "lock"
     elseif self.settled == "locked" then
       op = "unlock"
