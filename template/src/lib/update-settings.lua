@@ -1,7 +1,7 @@
 --- Update settings every item of the repo's drivers keeps the same, in DriverCentral and OSS builds. Only the item
---- someone changed, or that adds another, sends the value, as a command the others set without OnPropertyChanged. Director runs
---- OnPropertyChanged for every UPDATE_PROPERTY, an unchanged value too, so each receiver of a pushed property would
---- push it on.
+--- someone changed, or that adds another, sends the value, as a command the others set without OnPropertyChanged.
+--- Director runs OnPropertyChanged for every UPDATE_PROPERTY, an unchanged value too, so each receiver of a pushed
+--- property would push it on.
 
 require("drivers-common-public.global.handlers")
 require("lib.utils")

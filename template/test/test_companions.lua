@@ -331,6 +331,7 @@ T.eq("the file is reported missing, and no need as not wanted", result and { res
 
 T.section("An add that answers after its timeout fails, the next goes on, and the late one takes its binding")
 project()
+Properties["Automatic Updates"] = "Off"
 done = nil
 companions:setup({ need(5012), need(5013) }):next(function(r)
   done = r
@@ -343,6 +344,13 @@ T.eq("one failed and one was added", done and { done.failed, done.added }, { 1, 
 light = consumerOf(5012)
 T.truthy("the late one is bound to the first binding", light)
 T.truthy("and shown only in its room", light and shownOnlyInKitchen(light + 1))
+table.sort(given)
+local other = consumerOf(5013)
+T.eq("both start with this driver's update settings", given, {
+  string.format("%d Automatic Updates=Off", math.min(light, other)),
+  string.format("%d Automatic Updates=Off", math.max(light, other)),
+})
+Properties["Automatic Updates"] = nil
 result = run({ need(5012), need(5013) })
 T.eq("a second setup keeps both", result and { result.kept, result.added }, { 2, 0 })
 T.eq("the project has two", lights(), 2)
