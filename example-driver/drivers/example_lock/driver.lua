@@ -21,11 +21,13 @@ local updateSettings = require("lib.update-settings")
 local TURN_MS = 400
 local REPORT_MS = 40
 
---- The deadbolt's state.
+--- The deadbolt's state, its keypad's users by slot and what it did, newest last.
 --- @class ExampleDeadbolt
 --- @field status LockStatus
 --- @field moving LockMoving|nil
 --- @field battery number
+--- @field codes table<integer, { name: string, pin: string, active: boolean }>
+--- @field log LockHistoryEntry[]
 
 --- example_lock's adapter, whose transport is the deadbolt.
 --- @class ExampleLockAdapter : LockAdapter
@@ -57,6 +59,8 @@ function Adapter:send(cmd)
   end)
   SetTimer("ExampleLock.Turned", TURN_MS, function()
     bolt.status, bolt.moving = to, nil
+    bolt.log[#bolt.log + 1] =
+      { at = C4:GetTime() / 1000, message = to == "locked" and "Locked" or "Unlocked", status = to }
     self:report()
   end)
 end
@@ -68,13 +72,74 @@ function Adapter:refresh()
   end)
 end
 
--- The deadbolt is the only device this driver drives. Its Lock Code goes with each command, and a relay follows it.
-lock = Lock.new(setmetatable({ bolt = { status = "locked", battery = 90 } }, Adapter), {
-  api = 1,
-  backend = "Example deadbolt",
-  relay = 10,
-  commandCode = true,
-})
+--- The keypad's users: a slot is a user's key, so it is their ID in Control4. A change answers with the user as the
+--- keypad now holds them, so the library needs no read to confirm it.
+--- @param bolt ExampleDeadbolt
+--- @return LockUsersHooks
+local function keypad(bolt)
+  return {
+    read = function(withPins, done)
+      local users = {}
+      for slot, code in pairs(bolt.codes) do
+        users[#users + 1] = { key = slot, name = code.name, active = code.active, pin = withPins and code.pin or nil }
+      end
+      done({ available = true, writable = true, users = users })
+    end,
+    change = function(change, done)
+      if change.action == "delete" then
+        bolt.codes[change.key] = nil
+        return done({ user = { key = change.key } })
+      end
+      for slot, code in pairs(bolt.codes) do
+        if code.pin == (change.diff.pin or "") and slot ~= change.key then
+          return done({ refused = "another user on this lock already has that PIN" })
+        end
+      end
+      local slot = change.key
+      if not slot then
+        slot = 1
+        while bolt.codes[slot] do
+          slot = slot + 1
+        end
+      end
+      local code = bolt.codes[slot] or {}
+      code.name, code.pin, code.active = change.desired.name, change.desired.pin, change.desired.active
+      bolt.codes[slot] = code
+      done({ user = { key = slot, name = code.name, active = code.active, pin = code.pin } })
+    end,
+  }
+end
+
+local bolt = {
+  status = "locked",
+  battery = 90,
+  codes = { { name = "Front door", pin = "1357", active = true } },
+  log = {},
+}
+
+-- The deadbolt is the only device this driver drives. Its Lock Code goes with each command, a relay follows it,
+-- and Manage Lock shows its keypad's users and what it did.
+lock = Lock.new(
+  setmetatable({
+    bolt = bolt,
+    users = keypad(bolt),
+    history = function(since, done)
+      local entries = {}
+      for _, entry in ipairs(bolt.log) do
+        if entry.at >= since then
+          entries[#entries + 1] = entry
+        end
+      end
+      done(entries)
+    end,
+  }, Adapter),
+  {
+    api = 1,
+    backend = "Example deadbolt",
+    relay = 10,
+    commandCode = true,
+  }
+)
 
 function OnDriverInit()
   --#ifdef DRIVERCENTRAL

@@ -161,6 +161,36 @@ function C.run(T, rig)
     finish(h)
   end)
 
+  T.section(name .. ": Manage Lock answers every screen, and offers only what the adapter serves")
+  C.case(T, name, function()
+    local h = fresh(rig, { status = "locked" })
+    local adapter = h.lock and h.lock.adapter or {}
+    h.proxy:clear()
+    for _, request in ipairs({
+      { "REQUEST_SETTINGS", "SETTINGS" },
+      { "REQUEST_CUSTOM_SETTINGS", "CUSTOM_SETTINGS" },
+      { "REQUEST_HISTORY", "HISTORY" },
+      { "REQUEST_USERS", "USERS" },
+    }) do
+      h.proxy:command(request[1])
+      h.clock.run(ms)
+      local answer = h.proxy:last(request[2])
+      T.check(name .. ": " .. request[1] .. " is answered", answer ~= nil)
+    end
+    T.eq(
+      name .. ": History is offered with a history hook only",
+      h.proxy.caps.has_internal_history,
+      adapter.history ~= nil and "True" or "False"
+    )
+    if adapter.users == nil then
+      T.eq(name .. ": no users without a users hook", h.proxy.caps.max_users, "0")
+    else
+      local users = h.proxy:last("USERS") or {}
+      T.check(name .. ": USERS is the users list", tostring(users._):match("^<lock_users>") ~= nil)
+    end
+    finish(h)
+  end)
+
   T.section(name .. ": a lost connection takes no command, and the lock comes back")
   C.case(T, name, function()
     local h = fresh(rig, { status = "locked" })

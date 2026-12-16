@@ -36,6 +36,7 @@ src/lib/lock.lua
 src/lib/lock/battery.lua
 src/lib/lock/handlers.lua
 src/lib/lock/ledger.lua
+src/lib/lock/manage.lua
 src/lib/lock/programming.lua
 src/lib/lock/proxy.lua
 src/lib/lock/sources.lua
@@ -44,6 +45,7 @@ src/lib/lock/types.lua
 src/lib/lock/xml/capabilities.xml
 src/lib/lock/xml/connection.xml
 src/lib/lock/xml/lock-code.xml
+src/lib/lock/xml/manage.xml
 src/lib/lock/xml/properties.xml
 src/lib/lock/xml/relay.xml
 src/lib/logging.lua

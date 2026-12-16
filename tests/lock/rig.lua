@@ -55,7 +55,15 @@ end
 
 --- The properties a lock driver.xml declares, as Composer holds them.
 local function seedProperties()
-  for _, name in ipairs({ "Lock State", "Battery", "Low Battery", "Last Update", "Command Outcome", "User Codes" }) do
+  for _, name in ipairs({
+    "Lock State",
+    "Battery",
+    "Low Battery",
+    "Last Update",
+    "Command Outcome",
+    "User Codes",
+    "Last Command Result",
+  }) do
     Properties[name] = ""
   end
   Properties["Lock Code"] = ""
