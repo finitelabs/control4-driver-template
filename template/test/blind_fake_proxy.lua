@@ -125,11 +125,16 @@ function FakeBlindProxy:saw()
   return out
 end
 
---- Its Level (1004), Stopped (1002) and Type (1006) as C4:GetDeviceVariable reads them.
+--- Its Stopped (1002), Level (1004), Target (1005) and Type (1006) as C4:GetDeviceVariable reads them.
 --- @param var integer
 --- @return string|nil
 function FakeBlindProxy:variable(var)
-  return ({ [1004] = tostring(self.level), [1002] = self.stopped and "1" or "0", [1006] = self.type })[var]
+  return ({
+    [1002] = self.stopped and "1" or "0",
+    [1004] = tostring(self.level),
+    [1005] = tostring(self.target),
+    [1006] = self.type,
+  })[var]
 end
 
 return FakeBlindProxy

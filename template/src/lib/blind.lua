@@ -10,8 +10,8 @@
 --- The transport calls :declare(features), :report(state), :refused(id, unsupported) and :offline().
 ---   features = { aspect = "lift" | "tilt", position, go, stop, ends, motion }: whether the device reports its
 ---              level, takes one, takes a stop, takes open and close of their own, and says opening or closing
----              for as long as it moves and only then. Without motion, `moving` is taken for the last command
----              the device was given, which it may go on saying at rest
+---              for as long as it moves and only then. Without motion, `moving` and `target` are taken for the
+---              last command the device was given, which it may give again at any time
 ---   state    = { level, target, moving = "opening" | "closing" | "stopped", partWay, answer }; a device that
 ---              gives a new level only once it stops may go on giving the last one, or none, while `moving` says
 ---              it moves (with motion). partWay = true: one that reports no level says it is at rest at neither end. Without it
@@ -31,7 +31,8 @@ local log = require("lib.logging")
 local persist = require("lib.persist")
 
 local LEVEL_UNKNOWN = 101
-local PROXY_LEVEL_VARIABLE, PROXY_STOPPED_VARIABLE, PROXY_TYPE_VARIABLE = 1004, 1002, 1006
+local PROXY_STOPPED_VARIABLE, PROXY_LEVEL_VARIABLE, PROXY_TARGET_VARIABLE = 1002, 1004, 1005
+local PROXY_TYPE_VARIABLE = 1006
 -- A blind with no level shows closed 0, open 2, and 1 where a stop left it part way.
 local NO_LEVEL_OPEN, NO_LEVEL_PART = 2, 1
 -- The number that sets each type the proxy's variable names; the proxy shows any other as Invalid.
@@ -85,13 +86,18 @@ local P_TYPE = "Blind Type"
 --- @field level number|nil Where the model has the blind, nil while not known.
 --- @field stale boolean Whether the blind may have moved since it was last heard: a read of it went unanswered.
 --- @field run table|nil The travel under way, { target, from, last, at, id, progress, heard, gap, settling, probe,
---- stopping, turned, begun, way, reads }: `last` is the last level heard on the way, `id` the command of ours it carries
---- out, `begun` whether the device has said it is on its way for it, and `way` the end it first said it moves to.
+--- stopping, turned, begun, way, reads, mid }: `last` is the last level heard on the way, `id` the command of ours it carries
+--- out, `begun` whether the device has said it is on its way for it, `way` the end it first said it moves to, and `mid`
+--- whether the blind was shown moving already when the command came.
 --- @field told table What the proxy was told, { level, moving, target } on its own scale; no level where it was told
 --- of a travel from one not known.
 --- @field shows number|nil The level the proxy shows, on its own scale.
---- @field word number|string|nil The last command a device with no motion named, the end it opens or closes to or
---- "stopped", or the way of the last travel; nil while not known.
+--- @field word number|string|nil The last command a device with no motion named: the end it opens or closes to, or
+--- "stopped"; nil while not known.
+--- @field owed number|nil The end the last travel went towards, until such a device names it: it can do so late.
+--- @field aim number|nil The last level such a device was sent to or named as its target.
+--- @field heardAt number|nil When a new level was last heard.
+--- @field stoppedAt number|nil When such a device last said it stopped.
 --- @field shownRead boolean Whether what the proxy shows was read since the load or bind.
 --- @field caps string|nil The capabilities last told, as a key.
 --- @field noGo boolean|nil Whether the blind refused a level as unsupported since the load or bind.
@@ -115,7 +121,6 @@ function BlindProxy.new(binding, adapter)
   self.run = nil
   self.told = {}
   self.shows = nil
-  self.word = nil
   self.shownRead = false
   self.caps = nil
   self.direction = "normal"
@@ -148,12 +153,15 @@ local function scale(self, level)
   return level >= 100 and NO_LEVEL_OPEN or level <= 0 and 0 or NO_LEVEL_PART
 end
 
+-- Whether `direction` turns the level about. The end a blind with no level names is the motor's word, which turning its
+-- level alone leaves true.
+local function turns(self, direction)
+  return direction == "reversed" or direction == "level" and leveled(self)
+end
+
 -- The level the device means, seen from Control4's side of a blind whose level is turned about, and back.
 local function flip(self, level)
-  if level == nil or self.direction == "normal" then
-    return level
-  end
-  return 100 - level
+  return level and turns(self, self.direction) and 100 - level or level
 end
 
 --- The milliseconds a travel from `from` to `to` is expected to take.
@@ -181,9 +189,11 @@ end
 --- keeps the proxy's level, and a Director restart leaves it unknown.
 function BlindProxy:readShown()
   self.shownRead = true
-  local ok, level, stopped = pcall(function()
+  local ok, level, stopped, target = pcall(function()
     local proxy = C4:GetProxyDevices()
-    return C4:GetDeviceVariable(proxy, PROXY_LEVEL_VARIABLE), C4:GetDeviceVariable(proxy, PROXY_STOPPED_VARIABLE)
+    return C4:GetDeviceVariable(proxy, PROXY_LEVEL_VARIABLE),
+      C4:GetDeviceVariable(proxy, PROXY_STOPPED_VARIABLE),
+      C4:GetDeviceVariable(proxy, PROXY_TARGET_VARIABLE)
   end)
   self.told = {}
   if ok then
@@ -191,6 +201,12 @@ function BlindProxy:readShown()
     self.shows = self.told.level
     -- A blind left moving is shown stopped again whatever its level.
     self.told.moving = stopped == "0" or stopped == "false" or nil
+    if self.told.moving and self.shows and self.shows == tonumber(target) then
+      -- Left moving to the level it shows, where it takes no stop: it is stopped just off it first.
+      local off = self.shows <= 1 and self.shows + 1 or self.shows - 1
+      self.told, self.shows = { level = off }, off
+      SendToProxy(self.binding, "STOPPED", { LEVEL = off }, "NOTIFY")
+    end
   end
   log:debug("The proxy shows level %s, stopped %s", tostring(level), tostring(stopped))
 end
@@ -209,7 +225,7 @@ end
 local function tellMoving(self, level, target)
   local shown, to = (level ~= nil or not leveled(self)) and scale(self, level) or nil, scale(self, target)
   local told = self.told
-  if told.moving and told.target == to and told.level == shown then
+  if told.moving and told.target == to and (shown == nil or told.level == shown) then
     return
   end
   local turned = shown ~= nil and told.level ~= nil and told.target ~= nil
@@ -231,6 +247,15 @@ local function tellMoving(self, level, target)
     LEVEL_TARGET = to,
     RAMP_RATE = self:travelMs(level, target),
   }, "NOTIFY")
+end
+
+-- Show a blind that the proxy was left moving at a load or bind stopped where the proxy has it.
+local function stopLeft(self)
+  self:readShown()
+  if self.told.moving then
+    self.told = { level = self.shows }
+    SendToProxy(self.binding, "STOPPED", { LEVEL = self.shows }, "NOTIFY")
+  end
 end
 
 local function cancelTimers(self)
@@ -311,7 +336,7 @@ local function another(self, from, level, target)
   cancelTimers(self)
   target = target or (level > from and 100 or 0)
   if from ~= nil and target ~= from then
-    self.word = target > from and 100 or 0
+    self.owed = target > from and 100 or 0
   end
   if level ~= nil and math.abs(target - level) <= ARRIVED then
     log:info("The blind was moved to %d by another hand", level)
@@ -333,7 +358,7 @@ local function endFor(target, at)
   if target == 0 or target == 100 then
     return target
   end
-  return at and (target > at and 100 or 0) or nil
+  return at and at ~= target and (target > at and 100 or 0) or nil
 end
 
 -- The device says, in a report or the answer to our `read`, that the blind is moving to the end `heads` during a
@@ -381,7 +406,13 @@ local function underway(self, heads, level, target, read)
     settleAfter(self, TURN_MS)
     return
   elseif moved and math.abs(level - run.target) <= ARRIVED then
-    finish(self, level)
+    -- It is there once it says it stopped: it can run on, or another hand can take it past.
+    self.level = level
+    run.last, run.progress, run.begun = level, true, true
+    if level ~= run.target then
+      tellMoving(self, level, run.target)
+    end
+    settleAfter(self, STOP_READ_MS)
     return
   elseif astray then
     if target then
@@ -412,6 +443,9 @@ local function underway(self, heads, level, target, read)
       return
     elseif renamed then
       tellMoving(self, run.last, run.target)
+    elseif not early and not (run.last or run.from) and leveled(self) and endFor(run.target, self.shows) ~= heads then
+      -- The proxy works out opening or closing from the level it shows, which is an old one.
+      tellMoving(self, run.target + (heads == 100 and -1 or 1), run.target)
     end
   end
   if read and run.reads > MOVING_READS then
@@ -453,9 +487,10 @@ function BlindProxy:go(target)
     op = target >= 50 and "open" or "close"
     target = op == "open" and 100 or 0
   end
-  local id = send(self, op, target)
-  if self.level ~= target then
-    self.word = endFor(target, self.level) or self.word
+  local id, mid = send(self, op, target), self.told.moving
+  self.stoppedAt, self.owed = nil, endFor(target, self.level)
+  if op == "go" then
+    self.aim = target
   end
   -- From where the blind is not known, or may have moved since it was heard, the first report says.
   local from = not self.stale and self.level or nil
@@ -468,7 +503,8 @@ function BlindProxy:go(target)
     turned = not (run.from and went) or (target - went) * (went - from) < 0
     from = not turned and from or nil
   end
-  self.run = { target = target, from = from ~= target and from or nil, at = C4:GetTime(), id = id, turned = turned }
+  self.run =
+    { target = target, from = from ~= target and from or nil, at = C4:GetTime(), id = id, turned = turned, mid = mid }
   if from ~= target then
     tellMoving(self, from, target)
   end
@@ -490,6 +526,7 @@ function BlindProxy:stop()
   local id = send(self, "stop")
   self.run = self.run or { from = self.level, at = C4:GetTime() }
   self.run.id, self.run.stopping, self.run.target, self.run.reads = id, true, nil, nil
+  self.run.mid = self.told.moving
   settleAfter(self, STOP_READ_MS)
 end
 
@@ -606,7 +643,49 @@ function BlindProxy:refused(id, unsupported)
     self.noGo, self.features.go = true, false
     tellCapabilities(self)
   end
+  if run.mid then
+    -- It was on its way for an earlier command, and still is.
+    run.id = nil
+    settleAfter(self, STOP_READ_MS)
+    return
+  end
   finish(self, self.level)
+end
+
+-- What a device with no motion says that is news. Its word and its target are the last command it was given, which it
+-- can name late and may name again at any time.
+local function news(self, moving, heads, level, target, answer)
+  local run, now = self.run, C4:GetTime()
+  if target then
+    local again = target == self.aim and not (run and run.target == target)
+    self.aim = target
+    target = not again and target or nil
+  end
+  if not moving then
+    return nil, nil, target
+  end
+  self.stoppedAt = moving == "stopped" and now or nil
+  if not self.features.position then
+    -- The only sign there is of another hand.
+    return moving, heads, target
+  end
+  local word, last, owed = heads or moving, self.word, self.owed
+  self.word = word
+  if word == owed then
+    self.owed = nil
+  end
+  if not heads then
+    return moving, nil, target
+  elseif run and (level == nil or level == self.level) then
+    return nil, nil, target, true
+  end
+  -- It is news only of a blind at rest, and only where it is another one, or the first heard and away from the end the
+  -- blind stands at. The last travel's can come after its final level.
+  local late = word == owed and now - (self.heardAt or 0) < TURN_MS
+  if run or answer or word == last or late or last == nil and level ~= 100 - heads then
+    return nil, nil, target
+  end
+  return moving, heads, target
 end
 
 --- Take the device's state: a report of its own, or the answer to a read.
@@ -628,19 +707,19 @@ function BlindProxy:report(state)
   local heads = moving == "opening" and 100 or moving == "closing" and 0 or nil
   self.stale = self.stale and level == nil
   local run = self.run
-  if moving and not (self.features and self.features.motion) then
-    local word = heads or moving
-    -- Of a blind at rest, the last command it was given is news only where it is another one, or the first heard and
-    -- away from the end it stands at.
-    local news = heads == nil
-      or not run and not state.answer and word ~= self.word and (self.word ~= nil or level == 100 - heads)
-    self.word = word
-    if run and heads and self.features.position and (level == nil or level == self.level) then
+  local now = C4:GetTime()
+  if level ~= nil and level ~= self.level then
+    self.heardAt = now
+  end
+  if self.features and not self.features.motion then
+    local idle
+    moving, heads, target, idle = news(self, moving, heads, level, target, state.answer)
+    if idle then
       return
-    elseif not news then
-      moving, heads = nil, nil
     end
   end
+  -- A device that names its stop as it is told it gives the level it came to rest at after.
+  local settled = self.stoppedAt ~= nil and now - self.stoppedAt < TURN_MS
   local read = run and run.settling and state.answer
   if run and heads then
     underway(self, heads, level, target, read)
@@ -648,7 +727,6 @@ function BlindProxy:report(state)
   end
   local was = self.level
   self.level = level or self.level
-  local now = C4:GetTime()
 
   if read then
     if level == nil or not towards(run, level) then
@@ -666,7 +744,7 @@ function BlindProxy:report(state)
     if moving == "stopped" and run then
       settleAfter(self, STOP_READ_MS)
     elseif heads and not run and (was ~= nil or not leveled(self)) then
-      another(self, was, was, heads)
+      another(self, was, was, target or heads)
     elseif not run and rest(self, state.partWay) == nil then
       self.level = nil
       tellStopped(self, nil)
@@ -677,7 +755,7 @@ function BlindProxy:report(state)
   if not run then
     if target and target ~= level and moving ~= "stopped" then
       another(self, was or level, level, target)
-    elseif was ~= nil and math.abs(level - was) > ARRIVED and not state.answer and moving ~= "stopped" then
+    elseif was ~= nil and math.abs(level - was) > ARRIVED and not (state.answer or settled) and moving ~= "stopped" then
       another(self, was, level, heads)
     elseif heads and heads ~= level then
       -- The device says it set off (a remote's open or close) before any level on the way.
@@ -697,7 +775,10 @@ function BlindProxy:report(state)
   end
   if run.stopping then
     run.heard = now
-    if moving == "stopped" or state.answer then
+    if moving == "stopped" and settled and level == was and not state.answer then
+      -- Where it was before it stopped: the read due finds where it came to rest.
+      return
+    elseif moving == "stopped" or settled or state.answer then
       finish(self, level)
     else
       run.last = level ~= was and level or run.last
@@ -714,7 +795,7 @@ function BlindProxy:report(state)
     return
   end
   -- A blind that says it stopped is read once it is at rest, and one that says nothing once it is quiet.
-  local settle = moving == "stopped" and STOP_READ_MS or quiet(run)
+  local settle = (moving == "stopped" or settled) and STOP_READ_MS or quiet(run)
   -- One still at rest where it sets off from has not been heard on its way.
   local onWay = moving ~= "stopped" and level or nil
   if run.from == nil then
@@ -761,7 +842,9 @@ function BlindProxy:offline()
   local run = self.run
   self.run = nil
   cancelTimers(self)
-  if run or self.told.moving then
+  if not self.shownRead then
+    stopLeft(self)
+  elseif run or self.told.moving then
     tellStopped(self, self.level)
   end
 end
@@ -774,8 +857,8 @@ function BlindProxy:setDirection(direction)
   if direction == self.direction then
     return
   end
-  local turned = (direction == "normal") ~= (self.direction == "normal")
-  self.direction, self.word = direction, nil
+  local turned = turns(self, direction) ~= turns(self, self.direction)
+  self.direction, self.word, self.owed, self.aim = direction, nil, nil, nil
   if turned and self.level ~= nil then
     self.level = 100 - self.level
     if not self.run then
@@ -784,15 +867,27 @@ function BlindProxy:setDirection(direction)
   end
 end
 
---- At late init: what the proxy shows is read at the first state, and the capabilities told again.
+-- Forget what was read of the proxy, and what the last blind said and refused.
+local function forget(self)
+  self.shownRead, self.caps, self.noGo = false, nil, nil
+  self.word, self.owed, self.aim, self.stoppedAt = nil, nil, nil, nil
+end
+
+--- At late init: what the proxy shows is read at the first state, and the capabilities told again. A blind left moving
+--- by the load is shown stopped if none comes.
 function BlindProxy:load()
-  self.shownRead, self.caps, self.noGo, self.word = false, nil, nil, nil
+  forget(self)
+  SetTimer(timer(self, "Shown"), ANSWER_MS, function()
+    if not self.shownRead then
+      stopLeft(self)
+    end
+  end)
 end
 
 --- At a bind or an unbind: what the proxy shows is the last blind's, read again at the first state, and
 --- what it has is told again.
 function BlindProxy:bound()
-  self.shownRead, self.caps, self.noGo, self.word = false, nil, nil, nil
+  forget(self)
   self.level = nil
   self.stale = false
   self.run = nil

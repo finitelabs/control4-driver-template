@@ -527,7 +527,7 @@ do
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "20" })
   T.eq("and so is one nearer, which it may have passed", heard(), { "moving nil>20" })
   readFinds({ key = 1, level = 0, moving = "closing" })
-  T.eq("a device that says it is on its way back to there tells of no other hand", heard(), {})
+  T.eq("a device that says it is on its way back there shows it closing", heard(), { "moving 21>20" })
   push({ key = 1, level = 20, moving = "stopped" })
   T.eq("and it arrives where it was sent", heard(), { "stopped 20" })
 end
@@ -753,7 +753,7 @@ do
   push({ key = 1, level = 0, moving = "closing" })
   clock = clock + 1000
   push({ key = 1, level = 0, moving = "closing" })
-  T.eq("its own turn is no news", heard(), {})
+  T.eq("its own turn shows it closing", heard(), { "moving 31>30" })
   push({ key = 1, level = 0, moving = "opening" })
   T.eq("and one after that is another hand's", heard(), { "moving nil>100" })
 end
@@ -1215,6 +1215,184 @@ do
   end
   T.eq("it is read for two minutes, then shown stopped where it was last heard", reads, 21)
   T.eq("once", heard(), { "stopped 0" })
+end
+
+T.section("a device that names its stop before it gives the level it came to rest at")
+do
+  local TOLD = { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = true, ends = true }
+  start(101, 100, TOLD)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
+  clock = clock + 12000
+  ask("STOP")
+  heard()
+  saw()
+  push({ key = 1, level = 100, moving = "stopped" })
+  clock = clock + 500
+  at(53)
+  T.eq("is shown stopped once, where it did", heard(), { "stopped 53" })
+  T.eq("with no second move", saw(), { "Stopped", "Target", "Level" })
+  clock = clock + 60000
+  push({ key = 1, level = 53, moving = "closing" })
+  T.eq("and its remote's close is told at once", heard(), { "moving 53>0" })
+
+  start(101, 100, TOLD)
+  push({ key = 1, level = 100, moving = "closing" })
+  clock = clock + 4000
+  heard()
+  push({ key = 1, level = 100, moving = "stopped" })
+  clock = clock + 600
+  at(47)
+  T.eq("one its remote stopped gives its level on the way", heard(), { "moving 47>0" })
+  check("and is read soon", delays[QUIET] == 1500, delays[QUIET])
+  readFinds({ key = 1, level = 47 })
+  T.eq("which shows it stopped", heard(), { "stopped 47" })
+  clock = clock + 1000
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "20" })
+  clock = clock + 1500
+  heard()
+  at(40)
+  T.eq("sent on soon after, it is moving", heard(), { "moving 40>20" })
+  check("and not taken for stopped", delays[QUIET] == 6000, delays[QUIET])
+end
+
+T.section("a device that gives the level it was last told again, at rest and on the way")
+do
+  local TOLD = { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = true, ends = true }
+  start(101, 100, TOLD)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "20" })
+  clock = clock + 3000
+  ask("STOP")
+  clock = clock + 1500
+  at(50)
+  heard()
+  clock = clock + 60000
+  push({ key = 1, level = 50, target = 20 })
+  push({ key = 1, level = 50, target = 20 })
+  T.eq("is at rest still", heard(), {})
+  ask("CLOSE")
+  heard()
+  clock = clock + 1000
+  push({ key = 1, level = 50, target = 20 })
+  clock = clock + 1000
+  at(30)
+  clock = clock + 2000
+  at(0)
+  T.eq("and goes where it is sent now", heard(), { "moving 30>0", "stopped 0" })
+  clock = clock + 60000
+  push({ key = 1, level = 0, target = 70 })
+  T.eq("another level is its remote's or its app's", heard(), { "moving 0>70" })
+end
+
+T.section("a device with no level that only names the last command it was given")
+do
+  local TOLD = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true }
+  start(0, nil, TOLD)
+  push({ key = 1 }, "snapshot")
+  ask("UP")
+  push({ key = 1, moving = "opening" })
+  clock = clock + 25000
+  heard()
+  push({ key = 1, moving = "closing" })
+  T.eq("its remote's close on the way is told", heard(), { "stopped 1", "moving 1>0" })
+  readFinds({ key = 1 })
+  T.eq("and it is shown closed", heard(), { "stopped 0" })
+  reload()
+  push({ key = 1 }, "snapshot")
+  heard()
+  push({ key = 1, moving = "opening" })
+  T.eq("its remote's open is told after a driver update too", heard(), { "moving 1>2" })
+end
+
+T.section("a proxy left moving is shown stopped")
+do
+  --- The proxy as an older driver left it: moving to the level it shows.
+  local function stuck(level)
+    showing(level, true)
+    proxy.target, proxy.heading = level, nil
+    reload()
+    heard()
+  end
+  for _, level in ipairs({ 40, 0, 1, 100 }) do
+    start(101, level)
+    stuck(level)
+    saw()
+    at(level, "snapshot")
+    check("at " .. level .. ", where it was stuck", proxy.stopped and proxy.level == level, proxy.level)
+    T.excludes("with no false arrival", table.concat(saw(), "|", 1, 3), level == 1 and "Closed" or "none")
+  end
+
+  start(101, 30)
+  showing(30, true)
+  reload()
+  fire("Blind5001Shown")
+  T.eq("by a load that no state follows", { proxy.stopped, proxy.level }, { true, 30 })
+  showing(30, true)
+  reload()
+  RFP.UPDATE_DISCONNECT(DEVICE_BINDING, "UPDATE_DISCONNECT", {})
+  T.eq("or that finds the device offline", { proxy.stopped, proxy.level }, { true, 30 })
+  saw()
+  fire("Blind5001Shown")
+  T.eq("once", saw(), {})
+end
+
+T.section("a device that says it moves is not there before it says it stopped")
+do
+  start(101, 100)
+  ask("CLOSE")
+  heard()
+  readFinds({ key = 1, level = 16, moving = "closing" })
+  readFinds({ key = 1, level = 1, moving = "closing" })
+  T.eq("a percent off it is moving still", heard(), { "moving 16>0", "moving 1>0" })
+  push({ key = 1, moving = "stopped" })
+  readFinds({ key = 1, level = 0, moving = "stopped" })
+  T.eq("and stopped at the end", heard(), { "stopped 0" })
+
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "56" })
+  clock = clock + 8000
+  heard()
+  for _, level in ipairs({ 57, 70 }) do
+    clock = clock + 1500
+    push({ key = 1, level = level, moving = "opening" })
+  end
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("carried past by another hand it is not stopped on the way", heard(), {
+    "moving 57>56",
+    "stopped 70",
+    "moving 70>100",
+    "stopped 100",
+  })
+end
+
+T.section("a command refused by a blind on its way for another")
+do
+  start(101, 0)
+  ask("OPEN")
+  push({ key = 1, level = 0, moving = "opening" })
+  clock = clock + 6000
+  ask("STOP")
+  local id = lastCommand()
+  heard()
+  saw()
+  push({ key = 1, level = 0, moving = "opening" }, "report", { refused = tostring(id) })
+  T.eq("leaves it moving", heard(), {})
+  for _ = 1, 4 do
+    readFinds({ key = 1, level = 0, moving = "opening" })
+  end
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("until it stops", heard()[1], "stopped 100")
+  T.excludes("and it was never closed", table.concat(saw(), "|"), "Closed")
+end
+
+T.section("Level Only leaves the end a blind with no level names")
+do
+  Properties["Reverse Direction"] = "Level Only"
+  start(101, nil, { key = 1, name = "Blind", aspect = "lift", stop = true, ends = true, motion = true })
+  push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
+  push({ key = 1, moving = "opening" })
+  heard()
+  push({ key = 1, level = 100, moving = "stopped" })
+  T.eq("opened, it is open", heard(), { "stopped 2" })
+  Properties["Reverse Direction"] = "No"
 end
 
 T.section("a device that only names the last command it was given, which it goes on saying at rest")
