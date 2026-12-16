@@ -268,7 +268,7 @@ end
 -- End the travel where the blind came to rest, and show it there.
 local function finish(self, level)
   local run = self.run
-  self.run = nil
+  self.run, self.restAt = nil, C4:GetTime()
   self.level = level
   cancelTimers(self)
   if run and level ~= nil then
@@ -363,7 +363,6 @@ local function copy(run)
   for k, v in pairs(run) do
     out[k] = v
   end
-  out.before = nil
   return out
 end
 
@@ -503,7 +502,8 @@ function BlindProxy:go(target)
     target = op == "open" and 100 or 0
   end
   local id, mid = send(self, op, target), self.told.moving
-  self.stoppedAt, self.owed = nil, endFor(target, self.level)
+  -- A command this one replaces can still be named once the blind is at rest.
+  self.stoppedAt, self.past, self.owed = nil, self.run and self.owed, endFor(target, self.level)
   if op == "go" then
     self.aim = target
   end
@@ -658,7 +658,15 @@ end
 --- @param unsupported boolean|nil
 function BlindProxy:refused(id, unsupported)
   local run = self.run
-  if not run or run.id ~= id then
+  local after = run
+  while after and after.before and after.before.id ~= id do
+    after = after.before
+  end
+  if after and after.before then
+    -- Others followed it: none of them can go back to it.
+    after.before = after.before.before
+    return
+  elseif not run or run.id ~= id then
     return
   end
   log:warn("The blind refused its command%s", unsupported and " as unsupported" or "")
@@ -692,7 +700,14 @@ local function news(self, moving, heads, level, target, answer)
   if not moving then
     return nil, nil, target
   end
-  self.stoppedAt = moving == "stopped" and now or nil
+  if moving ~= "stopped" then
+    self.stoppedAt = nil
+  elseif run and run.stopping then
+    self.stoppedAt = now
+  elseif self.word and self.word ~= "stopped" and not (run and run.id and now - run.at < TURN_MS) then
+    -- Said again, or named as our next travel sets off, it is an old one.
+    self.stoppedAt = now
+  end
   if not self.features.position then
     -- The only sign there is of another hand.
     return moving, heads, target
@@ -710,6 +725,7 @@ local function news(self, moving, heads, level, target, answer)
   -- It is news only of a blind at rest, and only where it is another one, or the first heard and away from the end the
   -- blind stands at. The last travel's can come after its final level.
   local late = word == owed and now - (self.heardAt or 0) < TURN_MS
+    or word == self.past and now - (self.restAt or 0) < TURN_MS
   if run or answer or word == last or late or last == nil and level ~= 100 - heads then
     return nil, nil, target
   end
@@ -886,7 +902,7 @@ function BlindProxy:setDirection(direction)
     return
   end
   local turned = turns(self, direction) ~= turns(self, self.direction)
-  self.direction, self.word, self.owed, self.aim = direction, nil, nil, nil
+  self.direction, self.word, self.owed, self.past, self.aim = direction, nil, nil, nil, nil
   if turned and self.level ~= nil then
     self.level = 100 - self.level
     if not self.run then
@@ -898,7 +914,7 @@ end
 -- Forget what was read of the proxy, and what the last blind said and refused.
 local function forget(self)
   self.shownRead, self.caps, self.noGo = false, nil, nil
-  self.word, self.owed, self.aim, self.stoppedAt = nil, nil, nil, nil
+  self.word, self.owed, self.past, self.aim, self.stoppedAt = nil, nil, nil, nil, nil
 end
 
 --- At late init: what the proxy shows is read at the first state, and the capabilities told again. A blind left moving

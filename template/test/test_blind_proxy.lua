@@ -1452,6 +1452,45 @@ do
   T.eq("which is where it stops", heard(), { "stopped 100" })
 end
 
+T.section("commands close together, all refused")
+do
+  local BARE = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true }
+  local function refusals(ids)
+    for _, id in ipairs(ids) do
+      push({ key = 1 }, "report", { refused = tostring(id) })
+    end
+  end
+  for presses = 2, 3 do
+    start(2, nil, BARE)
+    push({ key = 1 }, "snapshot")
+    ask("DOWN")
+    readFinds({ key = 1 })
+    local ids = {}
+    for n = 1, presses do
+      ask("UP")
+      ids[n] = lastCommand()
+      clock = clock + 200
+    end
+    heard()
+    refusals(ids)
+    T.eq(presses .. " opens, with no level heard: it is closed as before", heard(), { "stopped 0" })
+    check("and nothing is waited for", timers[QUIET] == nil and timers[ANSWER] == nil)
+  end
+
+  start(101, 0)
+  ask("OPEN")
+  clock = clock + 2000
+  at(20)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "10" })
+  local first = lastCommand()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "5" })
+  local second = lastCommand()
+  push({ key = 1, level = 20 }, "report", { refused = tostring(first) })
+  heard()
+  push({ key = 1, level = 20 }, "report", { refused = tostring(second) })
+  T.eq("on its way, it goes on to where it was going before both", heard(), { "stopped 20", "moving 20>100" })
+end
+
 T.section("a blind turned about by another hand before it was heard on its way")
 do
   start(101, 50, { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = true, ends = true })
@@ -1537,6 +1576,36 @@ do
   T.eq("and stopped part way", heard(), { "moving 60>100", "stopped 60" })
   push({ key = 1, level = 60, moving = "closing" })
   T.eq("then close is its remote's too", heard(), { "moving 60>0" })
+
+  start(101, 100, TOLD)
+  push({ key = 1, level = 100, moving = "stopped" })
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "20" })
+  heard()
+  for _, level in ipairs({ 90, 75, 60, 45, 30 }) do
+    clock = clock + 2000
+    push({ key = 1, level = level + 5, moving = "stopped" })
+    clock = clock + 500
+    at(level)
+  end
+  T.excludes("stop said again all the way to a level doesn't show it stopped", table.concat(heard(), "|"), "stopped")
+  clock = clock + 2500
+  at(20)
+  T.eq("before it is there", heard(), { "stopped 20" })
+
+  start(101, 100, TOLD)
+  ask("CLOSE")
+  clock = clock + 1500
+  ask("OPEN")
+  clock = clock + 1500
+  at(100)
+  heard()
+  clock = clock + 600
+  push({ key = 1, level = 100, moving = "closing" })
+  T.eq("a close that an open took the place of, said once it is open again, is no remote's", heard(), {})
+  clock = clock + 20000
+  push({ key = 1, level = 100, moving = "opening" })
+  push({ key = 1, level = 100, moving = "closing" })
+  T.eq("but one said long after is", heard(), { "moving 100>0" })
 end
 
 T.section("another hand's move first heard at the end it heads for: the blind is at rest there")
