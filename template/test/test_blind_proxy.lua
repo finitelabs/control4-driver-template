@@ -1363,6 +1363,46 @@ do
   })
 end
 
+T.section("a motor sent to a level, whose device names its target and gives a level only once it stops")
+do
+  --- What the device says `after` ms after the last, as recorded of a motor.
+  local function says(after, level, moving, target)
+    clock = clock + after
+    push({ key = 1, level = level, moving = moving, target = target })
+  end
+  start(101, 20)
+  persist:set("Blind Travel", { closing = 62 })
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "80" })
+  for _, after in ipairs({ 183, 68, 307, 1084, 1074 }) do
+    says(after, 20, "opening", 80)
+  end
+  clock = clock + 284
+  heard()
+  saw()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "30" })
+  says(173, 20, "closing", 30)
+  T.eq("turned back to one it may have passed, it is closing at once", heard(), { "moving nil>30", "moving 31>30" })
+  T.contains("which fires Closing", table.concat(saw(), "|"), "Closing")
+  for _, after in ipairs({ 70, 140, 573, 1102 }) do
+    says(after, 20, "closing", 30)
+  end
+  says(758, 30, "stopped")
+  T.eq("and stopped there", heard(), { "stopped 30" })
+
+  start(101, 100)
+  persist:set("Blind Travel", { closing = 62 })
+  ask("CLOSE")
+  for _ = 1, 9 do
+    says(1050, 100, "closing")
+  end
+  says(50, 0, "stopped")
+  T.eq("a whole travel teaches how long it takes", persist:get("Blind Travel"), { closing = 95 })
+  ask("OPEN")
+  says(1000, 0, "opening")
+  readFinds({ key = 1, level = 100, moving = "stopped" })
+  T.eq("but not one that a read found over", persist:get("Blind Travel"), { closing = 95 })
+end
+
 T.section("a command refused by a blind on its way for another")
 do
   start(101, 0)

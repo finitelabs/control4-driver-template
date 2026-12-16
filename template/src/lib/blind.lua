@@ -171,10 +171,11 @@ function BlindProxy:travelMs(from, to)
   return math.floor(math.abs(to - (from or (to > 50 and 0 or 100))) * per)
 end
 
--- Keep the travel time a whole travel of ours took, per percent, for the next one's ramp rate; one
--- that ended unanswered teaches none.
+-- Keep the travel time a whole travel of ours took, per percent, for the next one's ramp rate. One that ended
+-- unanswered teaches none, nor does one no level was heard of that a read found over: it can have ended long before.
 local function learn(self, run, level)
-  if self.stale or not run.id or not run.progress or run.from == nil or math.abs(level - run.from) < LEARN_SPAN then
+  local heard = run.progress or run.begun and not run.settling
+  if self.stale or not run.id or not heard or run.from == nil or math.abs(level - run.from) < LEARN_SPAN then
     return
   end
   local span = math.abs(level - run.from)
@@ -389,8 +390,9 @@ local function underway(self, heads, level, target, read)
     return
   end
 
-  local early = run.id and not run.begun and not run.progress and now - run.at < TURN_MS
   local renamed = target ~= nil and target ~= run.target
+  -- One that names our target tells of our travel, not of the one before.
+  local early = run.id and (renamed or not target) and not (run.begun or run.progress) and now - run.at < TURN_MS
   if renamed and not early then
     -- The device names a target not ours: another hand's, which wins.
     run.id, run.target = nil, target
