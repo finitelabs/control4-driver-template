@@ -247,6 +247,63 @@ local function lights()
   return n
 end
 
+T.section("'wanted' is asked just before each add, and a need it turns down is passed over")
+project({ [500] = existing("Island", KITCHEN), [510] = existing("Pantry", KITCHEN) })
+Bind(ME, 5010, 500, 5002, "EXAMPLE_LIGHT")
+local needs = {}
+for i, name in ipairs({ "Island", "Pantry", "Porch", "Desk", "Stairs", "Hall" }) do
+  needs[i] = need(5009 + i, name)
+  needs[i].spot = name:lower()
+end
+local asked, steps = {}, {}
+result = run(needs, {
+  spares = "room",
+  wanted = function(asking)
+    asked[#asked + 1] = string.format("%s with %d in the project", asking.spot, lights())
+    return asking.spot ~= "porch" and asking.spot ~= "hall"
+  end,
+  progress = function(at, total)
+    steps[#steps + 1] = string.format("%d/%d", at, total)
+  end,
+})
+T.eq("it is asked for each need about to get a new one, after the add before it", asked, {
+  "porch with 2 in the project",
+  "desk with 2 in the project",
+  "stairs with 3 in the project",
+  "hall with 4 in the project",
+})
+T.eq("the others get their companions, and nothing counts as failed", result, {
+  kept = 1,
+  rebound = 0,
+  spares = 1,
+  added = 2,
+  unwanted = 2,
+  failed = 0,
+  missing = {},
+})
+T.truthy("the ones wanted are bound", consumerOf(5013) and consumerOf(5014))
+T.eq("the ones turned down have nothing", consumerOf(5012) or consumerOf(5015), nil)
+T.eq("nothing was added for them", lights(), 4)
+T.eq("progress counts every need", steps, { "1/6", "2/6", "3/6", "4/6", "5/6", "6/6" })
+result = run({ need(5012, "Porch") })
+T.eq("a later setup that wants it adds it", result and result.added, 1)
+
+T.section("'wanted' is not asked again for a driver file the controller doesn't have")
+project()
+ShimSetDriverFiles({})
+asked = {}
+result = run({ need(5012), need(5013) }, {
+  wanted = function(asking)
+    asked[#asked + 1] = asking.binding
+    return true
+  end,
+})
+T.eq("it is asked for the first only", asked, { 5012 })
+T.eq("the file is reported missing, and no need as not wanted", result and { result.missing, result.unwanted }, {
+  { LIGHT },
+  0,
+})
+
 T.section("An add that answers after its timeout fails, the next goes on, and the late one takes its binding")
 project()
 done = nil
