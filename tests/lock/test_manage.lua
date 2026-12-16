@@ -399,6 +399,23 @@ for _, c in ipairs(R.told("CAPABILITY_CHANGED")) do
 end
 T.eq("a lost connection does", caps.can_add_remove_user, "True")
 
+T.section("a start again, as on a driver update, offers no users until a read says so")
+local again = lockWith(slots())
+R.clear()
+again:start()
+caps = {}
+for _, c in ipairs(R.told("CAPABILITY_CHANGED")) do
+  caps[c.NAME] = c.VALUE
+end
+T.eq("max_users 0", caps.max_users, "0")
+T.eq("no add", caps.can_add_remove_user, "False")
+again:report({ status = "locked" })
+caps = {}
+for _, c in ipairs(R.told("CAPABILITY_CHANGED")) do
+  caps[c.NAME] = c.VALUE
+end
+T.eq("the next report's read offers them", caps.max_users, "250")
+
 -----------------------------------------------------------------------------------------------------
 T.section("Overlapping reads: only the newest answer counts, and every caller gets it")
 local ob = slots()

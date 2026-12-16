@@ -189,6 +189,14 @@ end
 --- From OnDriverLateInit: make the programming and variables, tell the proxy the lock is offline and what it
 --- offers, and ask the device. Reports given before it are taken then, in order.
 function Lock:start()
+  -- As a fresh load: the proxy, which keeps its capabilities across a driver update, is told everything again,
+  -- and the first report after start fires no Online.
+  self.proxy.told = { caps = {} }
+  self.everOnline = false
+  if self.online then
+    -- Started again, as Director does on a driver update: the lock is offline until its next report.
+    self:_offline("the driver started again")
+  end
   self.started = true
   Programming.start(self)
   Surface.start()
