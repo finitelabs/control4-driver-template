@@ -94,10 +94,12 @@ local function told()
 end
 
 T.section("Only a room that shows a proxy wrongly is told")
-connected({})
-showing({ [OFFICE] = { LIGHT = PROXY } })
-KeepOnlyInRoom(PROXY, OFFICE)
-T.eq("a light, which shows in its own room only, is left to follow a move", told(), {})
+for _, list in ipairs({ "LIGHT", "BLIND", "COMFORT", "SECURITY", "WATCH", "LISTEN", "CAMERA", "POOL" }) do
+  connected({})
+  showing({ [OFFICE] = { [list] = PROXY } })
+  KeepOnlyInRoom(PROXY, OFFICE)
+  T.eq("one that shows in its own room's " .. list .. " list only is left to follow a move", told(), {})
+end
 showing({ [KITCHEN] = { COMFORT = HALL }, [OFFICE] = { COMFORT = HALL }, [GARAGE] = { COMFORT = HALL } })
 KeepOnlyInRoom(HALL, OFFICE)
 T.eq("a thermostat, which shows everywhere, is hidden in the other rooms", told(), { kitchen = true, garage = true })

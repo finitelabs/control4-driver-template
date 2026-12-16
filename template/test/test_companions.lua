@@ -122,25 +122,33 @@ T.eq("it is shown in the kitchen and hidden in the office", shown, {
 T.eq("Navigators are refreshed once", refreshed, 1)
 
 T.section("A new light, which shows in its own room only, is told nothing, so it can be moved")
-project()
-ShimSetUIRequest(function(room, request)
-  return room == KITCHEN and request == "GET_LIGHT_DEVICES" and "<id>" .. tostring((light or 0) + 1) .. "</id>" or ""
-end)
 do
-  local addDevice = C4.AddDevice
+  local addDevice, new = C4.AddDevice, nil
   function C4:AddDevice(file, room, name, done)
     return addDevice(self, file, room, name, function(id, ...)
-      light = id
+      new = id
       return done(id, ...)
     end)
   end
-  result = run({ need(5012) })
+  ShimSetUIRequest(function(room, request)
+    return room == KITCHEN and request == "GET_LIGHT_DEVICES" and new and "<id>" .. new + 1 .. "</id>" or ""
+  end)
+  for _, late in ipairs({ false, true }) do
+    project()
+    companions:setup({ need(5012) })
+    if late then
+      ShimFireTimers()
+    end
+    ShimAnswerAdds()
+    ShimFireTimers()
+    local when = late and "added after its timeout" or "added in time"
+    T.truthy(when .. ": it is on its binding", consumerOf(5012))
+    T.eq(when .. ": no room is told", shown, {})
+    T.eq(when .. ": Navigators are refreshed", refreshed, 1)
+  end
   C4.AddDevice = addDevice
+  ShimSetUIRequest(nil)
 end
-ShimSetUIRequest(nil)
-T.eq("it is added", result and result.added, 1)
-T.eq("no room is told", shown, {})
-T.eq("and Navigators are refreshed", refreshed, 1)
 
 T.section("A need's own room is where a new one goes")
 project()
