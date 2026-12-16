@@ -1051,9 +1051,10 @@ fragment can't embed another.
 
 `Lock.new(adapter, profile)` runs once, at the driver chunk's top level.
 `lock:start()` runs in `OnDriverLateInit`, after `values:restoreValues()` in
-`OnDriverInit`, and `lock:reset()` from Reset Driver. The library takes `LOCK`,
-`UNLOCK` and `TOGGLE` on the proxy, and the relay's commands, so a driver sets
-no command-keyed RFP for them.
+`OnDriverInit`, `lock:reset()` from Reset Driver, and `lock:stop()` first in
+`OnDriverDestroyed`, so tearing the transport down at a driver update is not
+reported as a lost lock. The library takes `LOCK`, `UNLOCK` and `TOGGLE` on the
+proxy, and the relay's commands, so a driver sets no command-keyed RFP for them.
 
 A change that comes after a command from Control4 is Control4's, and the proxy
 hears it as not manual. Any other change is manual, named by the last code used

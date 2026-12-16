@@ -11,6 +11,7 @@ local LOCK_STATUS_VARIABLE = 1000
 --- @class LockProxy
 --- @field binding integer
 --- @field relay integer|nil
+--- @field silent boolean|nil The driver is going away: nothing more is sent.
 --- @field told { online: boolean|nil, band: string|nil, relay: string|nil, status: string|nil, caps: table<string, string> }
 
 --- @param binding integer
@@ -24,6 +25,9 @@ end
 --- @param command string
 --- @param params table
 function LockProxy:_notify(command, params)
+  if self.silent then
+    return
+  end
   C4:SendToProxy(self.binding, command, params, "NOTIFY")
 end
 
@@ -89,7 +93,7 @@ function LockProxy:relayState(status, transition)
     return
   end
   local state = status == "locked" and "CLOSED" or status == "unlocked" and "OPENED" or nil
-  if state == nil or (transition and self.told.relay == state) then
+  if self.silent or state == nil or (transition and self.told.relay == state) then
     return
   end
   self.told.relay = state

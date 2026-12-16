@@ -286,6 +286,9 @@ end
 --- @param name string
 --- @param value any
 function Manage:_tell(name, value)
+  if self.lock.stopped then
+    return
+  end
   C4:SendToProxy(self.lock.given.proxy, name, value, "NOTIFY")
 end
 
@@ -294,6 +297,9 @@ end
 --- @param name string
 --- @param value any
 function Manage:_secret(name, value)
+  if self.lock.stopped then
+    return
+  end
   -- Navigator waits for every field of a user, so an empty PASSCODE still goes.
   SendSecretToProxy(self.lock.given.proxy, name, value, "NOTIFY", true)
 end
