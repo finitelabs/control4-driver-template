@@ -11,12 +11,11 @@ Programming.NAMESPACE = "lock"
 
 --- The events, in the order Composer lists them. Locked and Unlocked are the proxy's: every LOCK_STATUS_CHANGED to
 --- a new status fires its Locked or Unlocked, and LockedManually or LockedProxy (UnlockedManually, UnlockedProxy) as
---- MANUAL says.
+--- MANUAL says. Jammed is the proxy's Fault, which fires on the change to fault.
 --- @type { key: string, name: string, description: string }[]
 Programming.EVENTS = {
   { key = "online", name = "Online", description = "When NAME comes online" },
   { key = "offline", name = "Offline", description = "When NAME goes offline" },
-  { key = "jammed", name = "Jammed", description = "When NAME jams" },
   { key = "low_battery", name = "Low battery", description = "When NAME's battery is low, at most once a day" },
   { key = "confirmed", name = "Command confirmed", description = "When NAME gets where Control4 asked" },
   { key = "failed", name = "Command failed", description = "When NAME does not get where Control4 asked" },
@@ -68,7 +67,7 @@ Programming.CONDITIONALS = {
 }
 
 --- Events an earlier version made, which the proxy now fires instead.
-Programming.RETIRED = { "locked", "unlocked" }
+Programming.RETIRED = { "locked", "unlocked", "jammed" }
 
 --- From OnDriverLateInit: restore the events saved before, drop the retired ones, then make or update each.
 --- @param lock Lock

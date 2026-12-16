@@ -41,7 +41,7 @@ lock:report({ status = "unlocked" })
 R.clear()
 lock:report({ status = "jammed" })
 T.eq("CHANGED fault", R.last("LOCK_STATUS_CHANGED"), { LOCK_STATUS = "fault", LAST_ACTION_DESCRIPTION = "Jammed" })
-T.eq("Jammed fired", R.fired, { "jammed" })
+T.eq("no event of the library's: the proxy fires Fault", R.fired, {})
 T.eq("JAMMED", R.var("JAMMED"), true)
 
 T.section("a moving lock keeps its settled status, and the proxy is not told: an unchanged status adds History")
