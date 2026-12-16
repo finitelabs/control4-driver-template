@@ -121,6 +121,27 @@ T.eq("it is shown in the kitchen and hidden in the office", shown, {
 })
 T.eq("Navigators are refreshed once", refreshed, 1)
 
+T.section("A new light, which shows in its own room only, is told nothing, so it can be moved")
+project()
+ShimSetUIRequest(function(room, request)
+  return room == KITCHEN and request == "GET_LIGHT_DEVICES" and "<id>" .. tostring((light or 0) + 1) .. "</id>" or ""
+end)
+do
+  local addDevice = C4.AddDevice
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(id, ...)
+      light = id
+      return done(id, ...)
+    end)
+  end
+  result = run({ need(5012) })
+  C4.AddDevice = addDevice
+end
+ShimSetUIRequest(nil)
+T.eq("it is added", result and result.added, 1)
+T.eq("no room is told", shown, {})
+T.eq("and Navigators are refreshed", refreshed, 1)
+
 T.section("A need's own room is where a new one goes")
 project()
 run({ need(5012, "Desk Lamp", OFFICE) })

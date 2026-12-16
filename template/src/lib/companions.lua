@@ -186,7 +186,7 @@ local function add(need)
       -- Counted as failed, it is still this binding's: it is given the binding now when that is still free.
       if added then
         log:warn("Companions: %s was added as %s after its timeout", need.file, deviceId)
-        ShowOnlyInRoom(added.proxy or added.id, roomOf(need))
+        KeepOnlyInRoom(added.proxy or added.id, roomOf(need))
         if boundTo(need.binding) == nil and unbound(added.id, need.consumer) and connect(need, added.id) then
           RefreshNavs()
         end
@@ -206,11 +206,11 @@ end
 --- Gives each need's binding a companion, one need at a time. Each companion's driver file is installed first with
 --- InstallDrivers. A binding that is already bound is left alone. Otherwise it gets the companion it had before, if
 --- that companion is still in the project and not bound to anything. If not, it gets a spare that the rule allows. If
---- there is no spare, a new companion is added in the need's room with the need's name and shown only in that room, and
+--- there is no spare, a new companion is added in the need's room with the need's name and kept to that room, and
 --- the next add waits ADD_SPACING_MS. A need `wanted` answers false for gets no new companion. An add with no answer
 --- within ADD_TIMEOUT_MS counts as failed, and setup moves on to the next need. If that add answers later, its
 --- companion takes the binding if the binding is still free. Only spares are renamed, and only with `renameSpares`.
---- Nothing is unbound or removed. Navigators are refreshed at the end if anything was bound.
+--- No companion is unbound or removed. Navigators are refreshed at the end if anything was bound.
 --- @param needs CompanionNeed[]
 --- @param options? CompanionOptions
 --- @return Deferred<CompanionResult, string> result Rejected only when a setup is already running.
@@ -312,7 +312,7 @@ function Companions:setup(needs, options)
         return nextNeed()
       end
       taken[added.id] = true
-      ShowOnlyInRoom(added.proxy or added.id, roomOf(need))
+      KeepOnlyInRoom(added.proxy or added.id, roomOf(need))
       if boundTo(need.binding) ~= nil then
         -- An earlier add for this binding answered late and took it while this one was asked for.
         log:warn("Companions: binding %s was taken already; %s is left bound to nothing", need.binding, added.id)
