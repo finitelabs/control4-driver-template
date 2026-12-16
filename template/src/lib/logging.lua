@@ -417,8 +417,8 @@ end
 
 local log = Log:new()
 
--- The vendored dispatchers and timers, and deferred, catch a Lua error in a driver's callback and hand it to these
--- hooks. Cloud Monitoring wraps them while it is enabled.
+-- The vendored dispatchers, timers and WebSocket, and deferred, catch a Lua error in a driver's callback and hand it
+-- to these hooks. Cloud Monitoring wraps them while it is enabled.
 ON_HANDLER_ERROR = ON_HANDLER_ERROR or function(source, err)
   log:error("%s Lua error: %s", source, err)
 end
