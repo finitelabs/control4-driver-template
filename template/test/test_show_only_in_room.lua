@@ -110,12 +110,12 @@ T.eq("one moved after that is shown in its new room and hidden in the old", told
 connected({})
 showing({ [KITCHEN] = { COMFORT = HALL * 10 } })
 KeepOnlyInRoom(HALL, OFFICE)
-T.eq("a proxy in no list, as a button tile, has every room told", told(), {
-  kitchen = true,
+T.eq("a proxy in no list, as a button tile, which shows nowhere until told, has its own room told", told(), {
   office = false,
-  garage = true,
 })
-showing(nil)
+
+-- From here on the office is wrong to hide them and the other two to show them, so each room is told.
+showing({ [KITCHEN] = { COMFORT = HALL, LIGHT = PROXY }, [GARAGE] = { COMFORT = HALL, LIGHT = PROXY } })
 
 T.section("A thermostat every free room took is left its own room, and another's room is left alone")
 connected({ [KITCHEN] = HALL, [OFFICE] = HALL, [GARAGE] = SPARE })
