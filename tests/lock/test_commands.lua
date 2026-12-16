@@ -160,10 +160,8 @@ lock:report({ status = "unlocked", moving = "locking" })
 R.clear()
 lock:report({ status = "unlocked" })
 T.eq("failed", Properties["Command Outcome"], "failed: the lock went back to unlocked")
-T.eq("the status is told settled", R.last("LOCK_STATUS_CHANGED"), {
-  LOCK_STATUS = "unlocked",
-  LAST_ACTION_DESCRIPTION = "Unlocked",
-})
+T.eq("the proxy, never told of the movement, is told nothing", R.last("LOCK_STATUS_CHANGED"), nil)
+T.eq("Lock State is settled again", Properties["Lock State"], "Unlocked")
 T.eq("no Unlocked event", R.count("unlocked"), 0)
 
 T.section("the window comes from the profile")

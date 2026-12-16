@@ -44,14 +44,11 @@ T.eq("CHANGED fault", R.last("LOCK_STATUS_CHANGED"), { LOCK_STATUS = "fault", LA
 T.eq("Jammed fired", R.fired, { "jammed" })
 T.eq("JAMMED", R.var("JAMMED"), true)
 
-T.section("a moving lock keeps its settled status")
+T.section("a moving lock keeps its settled status, and the proxy is not told: an unchanged status adds History")
 lock:report({ status = "locked" })
 R.clear()
 lock:report({ status = "locked", moving = "unlocking" })
-T.eq("status stays locked and names the movement", R.last("LOCK_STATUS_CHANGED"), {
-  LOCK_STATUS = "locked",
-  LAST_ACTION_DESCRIPTION = "Unlocking…",
-})
+T.eq("nothing to the proxy", R.order(), {})
 T.eq("Lock State names the movement", Properties["Lock State"], "Unlocking…")
 T.eq("LOCK_STATE stays locked", R.var("LOCK_STATE"), "locked")
 R.clear()
