@@ -656,7 +656,7 @@ function BlindProxy:report(state)
     return
   end
   local toward = towards(run, level)
-  if not run.progress and not toward then
+  if not run.progress and not run.begun and not toward then
     -- The blind has not set off for the target yet (still finishing a travel it turned from): it sets off from here.
     run.from, run.last = level, level
     return

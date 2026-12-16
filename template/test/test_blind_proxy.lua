@@ -1000,6 +1000,17 @@ do
   T.eq("and a read that says the same shows another hand's move", heard(), { "moving nil>0" })
 end
 
+T.section("a blind that says it is on its way and then stops past its target is shown stopped there")
+for _, case in ipairs({ { "a few percent on", 47 }, { "closed by another hand", 1 } }) do
+  start(101, 100)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "50" })
+  push({ key = 1, level = 100, moving = "closing" })
+  heard()
+  clock = clock + 12000
+  push({ key = 1, level = case[2], moving = "stopped" })
+  T.eq(case[1], heard(), { "stopped " .. case[2] })
+end
+
 T.section("a stopped blind that its device says is moving on is in another hand")
 do
   start(101, 100)
