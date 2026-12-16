@@ -88,6 +88,9 @@ function C4:SendToProxy(id, cmd, params)
     local p = params or {}
     told[#told + 1] = FakeBlindProxy.describe(cmd, p)
     proxy:take(cmd, p)
+    if cmd == "MOVING" and proxy.level == proxy.target then
+      check("never told of a move to the level it shows, which no stop there would end", false, told[#told])
+    end
   end
 end
 
@@ -127,7 +130,16 @@ local function lastCommand()
   end
 end
 
-local LIFT = { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = true, ends = true }
+local LIFT = {
+  key = 1,
+  name = "Blind",
+  aspect = "lift",
+  position = true,
+  go = true,
+  stop = true,
+  ends = true,
+  motion = true,
+}
 local entity = LIFT
 
 --- The device's state pushed over the binding: a report of its own unless `change` says otherwise.
@@ -173,6 +185,7 @@ local function start(shows, level, e)
   showing(shows or 101)
   persist:delete("Blind Travel")
   persist:delete("Blind No Stop")
+  persist:delete("Blind Type")
   reload()
   if level ~= nil then
     at(level, "snapshot")
@@ -186,7 +199,6 @@ do
     "online false",
     "online true",
     "has level true, discrete true",
-    "type -1",
     "stopped 40",
   })
   T.eq("which fires what any first level does", saw(), { "Stopped", "Target", "Level" })
@@ -197,7 +209,6 @@ do
     "online false",
     "online true",
     "has level true, discrete true",
-    "type -1",
   })
   T.eq("and nothing fires", saw(), {})
   at(40, "answer")
@@ -310,6 +321,28 @@ do
   saw()
 end
 
+T.section("a read left unanswered, then a command to the level shown: the proxy is not left moving")
+do
+  start(40, 40)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "60" })
+  clock = clock + 12000
+  fire(QUIET)
+  clock = clock + 15000
+  fire(ANSWER)
+  T.contains("shown where it was last heard", table.concat(heard(), "|"), "moving 40>60|stopped 40")
+  sent()
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "40" })
+  T.eq("it is sent there", sent(), { "go 40" })
+  T.eq("and shown there already", heard(), {})
+  clock = clock + 2000
+  at(52)
+  T.eq("heard further off, it is moving there", heard(), { "moving 52>40" })
+  clock = clock + 2000
+  at(40)
+  T.eq("until it arrives", heard(), { "stopped 40" })
+  check("where the proxy shows it stopped", proxy.stopped, proxy.level)
+end
+
 T.section("a travel that ends a percent short and then reports its last percent is still ours, at rest")
 do
   start(100, 100)
@@ -365,7 +398,7 @@ do
   clock = clock + 5000
   at(90)
   T.eq("a level no command asked for is moving to the end it heads for", heard(), { "moving 90>0" })
-  T.eq("which fires what a move of ours does", saw(), { "Target", "Moving", "Closing", "Level" })
+  T.eq("which fires what a move of ours does", saw(), { "Level", "Target", "Moving", "Closing" })
   clock = clock + 1000
   at(80)
   clock = clock + 1000
@@ -425,7 +458,7 @@ do
     "has level true, discrete false",
     "stopped 100",
   })
-  T.eq("which fires Stopped, Target Changed and Level Changed", saw(), { "Stopped", "Target", "Level" })
+  T.eq("which fires what a stop at that end does", saw(), { "Stopped", "Target", "Level", "Opened" })
   at(100)
   T.eq("the device's next state does not give the level control back", heard(), {})
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "70" })
@@ -480,7 +513,7 @@ do
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "80" })
   T.eq("one further on is", heard(), { "moving 0>50", "moving 0>80" })
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
-  T.eq("a turn about back to there is a move from a level not known", heard(), { "moving nil>0" })
+  T.eq("a turn about back to there is a move from just off it", heard(), { "moving 1>0" })
   clock = clock + 1000
   at(5)
   T.eq("the blind is heard on its way back", heard(), { "moving 5>0" })
@@ -554,7 +587,7 @@ do
     clock = clock + 400
     heard()
     ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
-    T.eq("it is moving back from a level not known", heard(), { "moving nil>100" })
+    T.eq("it is moving back, from just off where it was", heard(), { "moving 99>100" })
     check("and read once a motor would be at rest", delays[QUIET] == 1500, delays[QUIET])
   end
 
@@ -579,10 +612,10 @@ end
 
 T.section("a blind stopped and then sent back before it is heard at rest is moving back")
 for _, case in ipairs({
-  { "a blind with a level", LIFT, "100", "0", { "moving nil>0" }, "stopped 0" },
+  { "a blind with a level", LIFT, "100", "0", { "moving 1>0" }, "stopped 0" },
   {
     "a blind with none",
-    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true },
+    { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true },
     "2",
     "0",
     { "stopped 1", "moving 1>0" },
@@ -606,7 +639,7 @@ for _, case in ipairs({
   T.eq(name .. ": at that end", heard(), { rest })
 end
 
-T.section("a blind sent a third way before it is heard is told so, from a level not known")
+T.section("a blind sent a third way before it is heard is told so")
 do
   start(0, 0)
   ask("OPEN")
@@ -617,14 +650,15 @@ do
   heard()
   saw()
   ask("CLOSE")
-  T.eq("open, half way, then closed where it set off from", heard(), { "moving nil>0" })
-  T.eq("which fires Closing", saw(), { "Target", "Moving", "Closing" })
+  T.eq("open, half way, then closed where it set off from", heard(), { "moving 1>0" })
+  T.eq("which fires Closing", saw(), { "Level", "Target", "Closing" })
   readFinds({ key = 1, level = 0, moving = "closing" })
   T.eq("and it is on its way until it stops", heard(), {})
   push({ key = 1, level = 0, moving = "stopped" })
   T.eq("there", heard(), { "stopped 0" })
+  check("where the proxy shows it stopped", proxy.stopped, proxy.level)
 
-  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true })
+  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true })
   push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
   ask("UP")
   clock = clock + 5000
@@ -667,12 +701,12 @@ do
   at(0)
   heard()
   ask("CLOSE")
-  T.eq("unless it only gave the level it set off from", heard(), { "moving nil>0" })
+  T.eq("unless it only gave the level it set off from", heard(), { "moving 1>0" })
 end
 
 T.section("a blind that says it is at rest before it sets off is moving once it says so")
 do
-  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true })
+  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true })
   push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
   ask("UP")
   clock = clock + 20000
@@ -742,14 +776,13 @@ end
 
 T.section("a blind with no level: closed 0, open 2, and part way 1 after a stop")
 do
-  local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true }
+  local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
   start(101, nil, bare)
   push({ key = 1 }, "snapshot")
   T.eq("the proxy is told it has no level, and a blind not yet moved is part way", heard(), {
     "online false",
     "online true",
     "has level false, discrete false",
-    "type -1",
     "stopped 1",
   })
   sent()
@@ -775,7 +808,7 @@ end
 
 T.section("a blind with no level that says where it stopped: at an end, or part way")
 do
-  local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true }
+  local bare = { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true }
   local PART = { key = 1, moving = "stopped", partWay = true }
   --- The blind closed, and then opened by a wall switch.
   local function opening()
@@ -839,7 +872,7 @@ end
 T.section("a stop for a blind with no level that is at rest leaves it shown as it was")
 for _, case in ipairs({ { "one that names its ends", 100 }, { "one that never does" } }) do
   local name, rest = case[1], { key = 1, level = case[2], moving = "stopped" }
-  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true })
+  start(0, nil, { key = 1, name = "Blind", aspect = "lift", position = false, go = false, stop = true, ends = true, motion = true })
   push({ key = 1, level = 0, moving = "stopped" }, "snapshot")
   ask("UP")
   heard()
@@ -1019,7 +1052,7 @@ for _, case in ipairs({ { "the level it set off from", 0 }, { "no level" } }) do
   heard()
   ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "0" })
   T.eq(name .. ": closed on its way open, it goes to the device", sent(), { "close" })
-  T.eq(name .. ": and is moving there from a level not known", heard(), { "moving nil>0" })
+  T.eq(name .. ": and is moving there from just off it", heard(), { "moving 1>0" })
   going("closing")
   readGoing("closing")
   T.eq(name .. ": the end it set off from is not where it is yet", heard(), {})
@@ -1091,7 +1124,7 @@ do
   push({ key = 1, level = 0, moving = "opening" })
   heard()
   push({ key = 1, level = 0, moving = "closing" })
-  T.eq("one turned with no level heard on the way is closing from a level not known", heard(), { "moving nil>0" })
+  T.eq("one turned with no level heard on the way is closing from just off the end", heard(), { "moving 1>0" })
 
   start(101, 0)
   push({ key = 1, level = 0, target = 100, moving = "opening" })
@@ -1170,6 +1203,69 @@ do
   T.eq("once", heard(), { "stopped 0" })
 end
 
+T.section("a device that only names the last command it was given, which it goes on saying at rest")
+do
+  local TOLD = { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = true, ends = true }
+  for _, change in ipairs({ "report", "answer" }) do
+    local function says(level, moving)
+      push({ key = 1, level = level, moving = moving }, change)
+    end
+
+    start(101, 0, TOLD)
+    ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+    says(0, "opening")
+    clock = clock + 2000
+    at(40)
+    clock = clock + 2000
+    at(100)
+    heard()
+    says(100, "opening")
+    says(100, "opening")
+    T.eq(change .. ": open said after the final level, and again at the end, is no news", heard(), {})
+
+    ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "40" })
+    clock = clock + 2000
+    at(70)
+    clock = clock + 2000
+    at(40)
+    heard()
+    says(40, "closing")
+    says(40, "closing")
+    T.eq(change .. ": nor is close said at rest part way, where it was sent", heard(), {})
+    check(change .. ": and no read is left armed", timers[QUIET] == nil and timers[ANSWER] == nil)
+
+    start(101, 50, TOLD)
+    heard()
+    says(50, "opening")
+    T.eq(change .. ": the first heard since the load, of one at rest part way, says nothing either", heard(), {})
+  end
+
+  start(101, 0, TOLD)
+  ask("SET_LEVEL_TARGET", { LEVEL_TARGET = "100" })
+  heard()
+  for _, held in ipairs({ 0, 45 }) do
+    clock = clock + 36000
+    fire(QUIET)
+    push({ key = 1, level = held, moving = "opening" }, "answer")
+    push({ key = 1, level = 45 }, "answer")
+  end
+  T.eq("stopped on its way at the wall, it is shown stopped though it still says open", heard(), { "stopped 45" })
+  check("and is not read again", timers[QUIET] == nil and timers[ANSWER] == nil)
+
+  start(101, 0, TOLD)
+  heard()
+  push({ key = 1, level = 0, moving = "opening" })
+  T.eq("open said at the closed end is its remote's", heard(), { "moving 0>100" })
+  clock = clock + 2000
+  at(60)
+  push({ key = 1, level = 60, moving = "stopped" })
+  fire(QUIET)
+  at(60, "answer")
+  T.eq("and stopped part way", heard(), { "moving 60>100", "stopped 60" })
+  push({ key = 1, level = 60, moving = "closing" })
+  T.eq("then close is its remote's too", heard(), { "moving 60>0" })
+end
+
 T.section("another hand's move first heard at the end it heads for: the blind is at rest there")
 do
   start(100, 100)
@@ -1209,7 +1305,6 @@ do
   T.eq("and a proxy showing the new blind's level is told only what that blind has", heard(), {
     "online true",
     "has level true, discrete true",
-    "type -1",
   })
 end
 
@@ -1225,7 +1320,36 @@ do
   rebind(LIFT)
   heard()
   at(50, "snapshot")
-  T.contains("a lift bound after a tilt is its own type again", table.concat(heard(), "|"), "type -1")
+  T.contains("a lift bound after a tilt is told its own type again", table.concat(heard(), "|"), "type 0")
+  T.eq("which the proxy shows", proxy.type, "Shade")
+  rebind(LIFT)
+  heard()
+  at(50, "snapshot")
+  T.excludes("once", table.concat(heard(), "|"), "type")
+
+  start(101, 50)
+  proxy.type = "Curtain"
+  rebind(tilt)
+  at(50, "snapshot")
+  reload()
+  at(50, "snapshot")
+  T.eq("a tilt is a louver still after a driver update", proxy.type, "Louver")
+  rebind(LIFT)
+  at(50, "snapshot")
+  T.eq("and the type picked in Composer comes back with a lift", proxy.type, "Curtain")
+
+  rebind(tilt)
+  at(50, "snapshot")
+  proxy.type = "Shutter"
+  rebind(LIFT)
+  at(50, "snapshot")
+  T.eq("unless another was picked since", proxy.type, "Shutter")
+
+  start(101, 50)
+  proxy.type = "Louver"
+  rebind(LIFT)
+  at(50, "snapshot")
+  T.eq("a lift picked as a louver stays one", proxy.type, "Louver")
 
   start(101, 50, { key = 1, name = "Blind", aspect = "lift", position = true, go = true, stop = false, ends = true })
   heard()
