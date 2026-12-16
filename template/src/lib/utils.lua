@@ -461,7 +461,9 @@ local function allRooms()
   return ids
 end
 
---- Shows a proxy in the Navigators of one room and hides it in every other.
+--- Shows a proxy in the Navigators of one room and hides it in every other. Use KeepOnlyInRoom instead: this tells
+--- every room, and a room that is told stores for every light in the project whether it shows there, so each of those
+--- lights is hidden in a room it is moved to later.
 --- @param proxyId integer The proxy to show.
 --- @param roomId integer The room to show it in.
 function ShowOnlyInRoom(proxyId, roomId)
@@ -488,9 +490,8 @@ end
 
 --- Keeps a proxy to one room: shown in its Navigators and in no other room's, and connected to no other room, so every
 --- other room's Temperature and Temperature Control connection bound to it is freed. One bound to another thermostat is
---- left alone, as are the given room's own. Only a room that shows it wrongly is told. A room keeps what it is told
---- when the item is moved, and as it is told, it stores for every light in the project whether it shows there: each of
---- those lights is hidden in that room if it is moved there later.
+--- left alone, as are the given room's own. Only a room that shows it wrongly is told, as a room keeps what it is told
+--- when the item is moved, and then also stores every light's state, as ShowOnlyInRoom says.
 --- @param proxyId integer The proxy to keep to the room.
 --- @param roomId integer The room to keep it to.
 function KeepOnlyInRoom(proxyId, roomId)
