@@ -24,19 +24,23 @@ end
 
 --- The proxy's device and the LockStatus it shows (variable 1000): nil as after a Director restart, kept across a
 --- driver update. Each LOCK_STATUS notice sets it, as the proxy does.
-R.PROXY_DEVICE, R.shown = 9001, nil
+R.PROXY_DEVICE, R.shown, R.shownBand = 9001, nil, nil
 C4.GetProxyDevices = function()
   return R.PROXY_DEVICE
 end
 C4.GetDeviceVariable = function(_, device, variable)
   if device == R.PROXY_DEVICE and variable == 1000 then
     return R.shown
+  elseif device == R.PROXY_DEVICE and variable == 1001 then
+    return R.shownBand
   end
 end
 local sendToProxy = C4.SendToProxy
 C4.SendToProxy = function(self, id, cmd, params, ...)
   if id == R.PROXY and (cmd == "LOCK_STATUS_INITIALIZE" or cmd == "LOCK_STATUS_CHANGED") then
     R.shown = params.LOCK_STATUS
+  elseif id == R.PROXY and cmd == "BATTERY_STATUS_CHANGED" then
+    R.shownBand = params.BATTERY_STATUS
   end
   return sendToProxy(self, id, cmd, params, ...)
 end
@@ -103,7 +107,7 @@ function R.fresh()
   values:reset()
   Events:reset()
   R.clear()
-  R.shown = nil
+  R.shown, R.shownBand = nil, nil
   seedProperties()
 end
 

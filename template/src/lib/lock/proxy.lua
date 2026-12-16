@@ -5,8 +5,9 @@ require("lib.utils")
 local LockProxy = {}
 LockProxy.__index = LockProxy
 
--- The proxy's LockStatus variable.
-local LOCK_STATUS_VARIABLE = 1000
+-- The proxy's LockStatus and BatteryStatus variables.
+local LOCK_STATUS_VARIABLE, BATTERY_STATUS_VARIABLE = 1000, 1001
+local BANDS = { normal = true, warning = true, critical = true }
 
 --- @class LockProxy
 --- @field binding integer
@@ -36,13 +37,19 @@ function LockProxy:forget()
   self.told = { caps = {} }
 end
 
---- Read the status the proxy shows, as a load finds it: a driver update keeps it, and a Director restart leaves
---- it empty.
+--- Read the status and battery band the proxy shows, as a load finds them: a driver update keeps them, and a
+--- Director restart leaves them empty. Each notice of either adds a History entry, so neither is told again.
 function LockProxy:readShown()
-  local ok, shown = pcall(function()
-    return C4:GetDeviceVariable(C4:GetProxyDevices(), LOCK_STATUS_VARIABLE)
+  local ok, status, band = pcall(function()
+    local proxy = C4:GetProxyDevices()
+    return C4:GetDeviceVariable(proxy, LOCK_STATUS_VARIABLE), C4:GetDeviceVariable(proxy, BATTERY_STATUS_VARIABLE)
   end)
-  self.told.status = ok and type(shown) == "string" and shown ~= "" and shown:lower() or nil
+  local function shown(value)
+    return ok and type(value) == "string" and value ~= "" and value:lower() or nil
+  end
+  self.told.status = shown(status)
+  band = shown(band)
+  self.told.band = BANDS[band] and band or nil
 end
 
 --- The lock's status. `initialize` sets it without a change: the first after start or reconnection, or a loss.
