@@ -9,6 +9,7 @@ require("lib.utils")
 local deferred = require("deferred")
 local log = require("lib.logging")
 local persist = require("lib.persist")
+local updateSettings = require("lib.update-settings")
 
 --- One binding and the companion it is to have. A driver's own class can extend this one with fields for its `wanted`.
 --- @class CompanionNeed
@@ -156,7 +157,7 @@ local function spare(need, rule, taken)
   return lowest
 end
 
---- Adds a companion in the need's room with its name.
+--- Adds a companion in the need's room with its name and this driver's update settings.
 --- @param need CompanionNeed
 --- @return Deferred<{ id: integer, proxy: integer|nil }|nil, string> added Nil when the controller could not add the
 --- file; rejected when it never answered.
@@ -179,6 +180,7 @@ local function add(need)
         end
       end
       added = { id = deviceId, proxy = proxy or proxyOf(deviceId) }
+      updateSettings:give(deviceId)
     end
     if settled then
       -- Counted as failed, it is still this binding's: it is given the binding now when that is still free.

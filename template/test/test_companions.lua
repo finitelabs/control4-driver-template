@@ -16,13 +16,15 @@ local LIGHT = "example_light.c4z"
 local KITCHEN, OFFICE = 10, 11
 local OTHER_HUB = 200
 
-local refreshed, shown = 0, {}
+local refreshed, shown, given = 0, {}, {}
 function RefreshNavs()
   refreshed = refreshed + 1
 end
 function C4:SendToDevice(id, command, params)
   if command == "SET_DEVICE_HIDDEN_STATE" then
     shown[#shown + 1] = string.format("%d %d %s", id, params.DEVICE_ID, tostring(params.IS_HIDDEN))
+  elseif command == "SET_UPDATE_SETTING" then
+    given[#given + 1] = string.format("%d %s=%s", id, params.Name, params.Value)
   end
 end
 
@@ -59,7 +61,7 @@ local function project(devices)
   ShimSetRoom(KITCHEN)
   ShimSetDriverFiles({ LIGHT })
   companions:reset()
-  refreshed, shown = 0, {}
+  refreshed, shown, given = 0, {}, {}
 end
 
 --- A companion already in the project.
@@ -227,6 +229,29 @@ T.eq("then it is added", ShimPendingAdds(), 1)
 ShimAnswerAdds()
 ShimFireTimers()
 T.eq("both are added", done and done.added, 2)
+
+T.section("A new companion starts with this driver's update settings, and no other is sent them")
+project({ [500] = existing("Island", KITCHEN), [510] = existing("Pantry", KITCHEN) })
+Bind(ME, 5010, 500, 5002, "EXAMPLE_LIGHT")
+Properties["Automatic Updates"], Properties["Update Channel"] = "Off", "Prerelease"
+companions:setup({ need(5010), need(5011), need(5012), need(5013) }, { spares = "room" })
+ShimAnswerAdds()
+light = consumerOf(5012)
+table.sort(given)
+T.eq("as soon as it is added", given, {
+  string.format("%d Automatic Updates=Off", light),
+  string.format("%d Update Channel=Prerelease", light),
+})
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("the next one too", #given, 4)
+Properties["Update Channel"] = nil
+project()
+run({ need(5012) })
+T.eq("but for one this driver doesn't have", given, { string.format("%d Automatic Updates=Off", consumerOf(5012)) })
+Properties["Automatic Updates"] = nil
 
 T.section("A second setup while one runs is refused")
 project()
