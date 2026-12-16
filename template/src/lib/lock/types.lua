@@ -55,6 +55,9 @@ Types.API = 1
 ---   waited for. Default 30000.
 --- @field relay integer|nil A RELAY binding that follows the lock: closed while locked. nil: none.
 --- @field commandCode boolean|nil Default false. true: a password Lock Code property's code goes with each command.
+--- @field unexplainedManual boolean|nil Default true: a change neither Control4 asked for nor anything names goes as
+---   MANUAL true, so the proxy fires Locked/Unlocked Manually, and Control4's own fire Locked/Unlocked Proxy. false,
+---   for a driver that cannot tell its commands from other changes: MANUAL false, so it fires Locked/Unlocked Proxy.
 --- @field users LockUserLimits|nil The limits Manage Lock holds names and PINs to. Read only with adapter.users.
 
 -----------------------------------------------------------------------------------------------------

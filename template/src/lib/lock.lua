@@ -67,6 +67,10 @@ local function given(profile)
   check(profile.windowMs == nil or positiveInteger(profile.windowMs), "profile.windowMs must be a whole ms above 0")
   check(profile.relay == nil or positiveInteger(profile.relay), "profile.relay must be a binding id")
   check(profile.commandCode == nil or type(profile.commandCode) == "boolean", "profile.commandCode must be a boolean")
+  check(
+    profile.unexplainedManual == nil or type(profile.unexplainedManual) == "boolean",
+    "profile.unexplainedManual must be a boolean"
+  )
   local users = profile.users or {}
   check(type(users) == "table", "profile.users must be a table")
   local pin = type(users) == "table" and users.pin or nil
@@ -91,6 +95,7 @@ local function given(profile)
     windowMs = profile.windowMs or 30000,
     relay = profile.relay,
     commandCode = profile.commandCode == true,
+    unexplainedManual = profile.unexplainedManual ~= false,
     pin = { min = pinMin, max = pinMax },
     nameMax = nameMax or 64,
   },
@@ -425,10 +430,9 @@ function Lock:_status(status, by, first)
   end
   if status == "jammed" then
     self.ledger:fail("the lock jammed")
-    Programming.fire("jammed")
   elseif status == "locked" or status == "unlocked" then
     local commanded = self.ledger:settled(status)
-    params.MANUAL = commanded and "false" or "true"
+    params.MANUAL = (commanded or not self.given.unexplainedManual) and "false" or "true"
     if commanded then
       params.SOURCE = "Control4"
       -- A code use the lock reported just before is not this change's.
