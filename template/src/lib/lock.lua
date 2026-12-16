@@ -192,6 +192,7 @@ function Lock:start()
   -- As a fresh load: the proxy, which keeps its capabilities across a driver update, is told everything again,
   -- and the first report after start fires no Online.
   self.proxy.told = { caps = {} }
+  self.proxy:readShown()
   self.everOnline = false
   if self.online then
     -- Started again, as Director does on a driver update: the lock is offline until its next report.
@@ -415,7 +416,6 @@ function Lock:_status(status, by, first)
         params.LAST_ACTION_DESCRIPTION = label .. " by " .. who
       end
     end
-    Programming.fire(status)
   end
   self.proxy:status(false, params)
   self.proxy:relayState(status, true)

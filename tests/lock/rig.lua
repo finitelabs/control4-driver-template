@@ -22,6 +22,25 @@ C4.SendToProxy = function(_, id, cmd, params)
   R.sent[#R.sent + 1] = { id = id, cmd = cmd, params = params }
 end
 
+--- The proxy's device and the LockStatus it shows (variable 1000): nil as after a Director restart, kept across a
+--- driver update. Each LOCK_STATUS notice sets it, as the proxy does.
+R.PROXY_DEVICE, R.shown = 9001, nil
+C4.GetProxyDevices = function()
+  return R.PROXY_DEVICE
+end
+C4.GetDeviceVariable = function(_, device, variable)
+  if device == R.PROXY_DEVICE and variable == 1000 then
+    return R.shown
+  end
+end
+local sendToProxy = C4.SendToProxy
+C4.SendToProxy = function(self, id, cmd, params, ...)
+  if id == R.PROXY and (cmd == "LOCK_STATUS_INITIALIZE" or cmd == "LOCK_STATUS_CHANGED") then
+    R.shown = params.LOCK_STATUS
+  end
+  return sendToProxy(self, id, cmd, params, ...)
+end
+
 -- Director keeps Properties as the driver last set them.
 C4.UpdateProperty = function(_, name, value)
   Properties[name] = value
@@ -84,6 +103,7 @@ function R.fresh()
   values:reset()
   Events:reset()
   R.clear()
+  R.shown = nil
   seedProperties()
 end
 
