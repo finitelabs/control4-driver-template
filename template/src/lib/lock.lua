@@ -364,8 +364,11 @@ function Lock:_movement(moving, first)
   end
   self.moving = moving
   local label = Types.LABEL[moving]
-  self.proxy:status(first, { LOCK_STATUS = Types.PROXY_STATUS[self.settled], LAST_ACTION_DESCRIPTION = label })
+  -- Only the first report tells the proxy of a movement. A LOCK_STATUS_CHANGED whose status is unchanged adds a
+  -- History entry for the status it names, so a lock starting to unlock would read as locked again there; the
+  -- proxy keeps where the lock settled until it settles again. Lock State still names the movement.
   if first then
+    self.proxy:status(true, { LOCK_STATUS = Types.PROXY_STATUS[self.settled], LAST_ACTION_DESCRIPTION = label })
     self.proxy:relayState(self.settled, false)
   end
   Surface.status(self.settled, label, true)
@@ -391,9 +394,9 @@ function Lock:_status(status, by, first)
   end
   if status == before then
     if wasMoving then
-      -- A movement that settled back where it began ends what Control4 asked for.
+      -- A movement that settled back where it began ends what Control4 asked for. The proxy was never told of
+      -- the movement, so it is told nothing: an unchanged status would add a History entry.
       self.ledger:fail("the lock went back to " .. label:lower())
-      self.proxy:status(false, params)
       Surface.status(status, label, true)
     end
     return
