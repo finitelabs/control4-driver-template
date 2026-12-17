@@ -210,10 +210,10 @@ end
 
 --- @class DriverPackage
 --- @field name string The driver's file name, such as `example_light.c4z`.
---- @field body? string The .c4z file's contents. When nil, the copy this driver carries in its package is used.
+--- @field body? string The .c4z file's contents. When nil, the copy this driver embeds in its package is used.
 
--- The folder in a host's package where `make package` puts the drivers it carries.
-local CARRIED_DIR = "c4z"
+-- The folder in a host's package where `make package` puts the drivers it embeds.
+local EMBEDDED_DIR = "c4z"
 
 --- Returns a driver version as a number. Versions are build dates, such as 20261125.
 --- @param version string|nil
@@ -231,13 +231,13 @@ local function bodyToInstall(package)
     return package.body
   end
   local unpacked = versionNumber(GetDriverVersion(package.name))
-  local carried = versionNumber(C4:GetDriverConfigInfo("version"))
+  local embedded = versionNumber(C4:GetDriverConfigInfo("version"))
   UnlockC4ZRoot()
   C4:FileSetDir("C4Z_ROOT")
-  if C4:FileExists(package.name) and (unpacked == nil or carried == nil or unpacked >= carried) then
+  if C4:FileExists(package.name) and (unpacked == nil or embedded == nil or unpacked >= embedded) then
     return nil
   end
-  C4:FileSetDir("C4Z", CARRIED_DIR)
+  C4:FileSetDir("C4Z", EMBEDDED_DIR)
   local body = FileRead(package.name)
   return not IsEmpty(body) and body or nil
 end
@@ -265,7 +265,7 @@ end
 
 --- Installs drivers the same way an update in Composer does. Each package is written to the controller's driver store,
 --- then Director is asked (on port 5020) to update the project's devices that use each file. A package with no body is
---- the copy this driver carries in its own package. It is installed only when the store doesn't have it, or when the
+--- the copy this driver embeds in its own package. It is installed only when the store doesn't have it, or when the
 --- project's devices run an older version than this driver. A file being replaced is first copied to `<name>.bak` in
 --- the store. If the new file doesn't read back, the old contents are put back and nothing is sent to Director; the
 --- copy is kept, and the error names it, only when the old contents don't read back either. Director is

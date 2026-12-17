@@ -312,6 +312,30 @@ function F.repoRoot()
   return root
 end
 
+--- The hosts the embedded_drivers answer of an answers file names, each once, in order. The answers file folds a long
+--- answer onto indented lines, which are read as part of it.
+--- @param text string The answers file.
+--- @return string[]
+function F.embeddedHosts(text)
+  local found, value = false, {}
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    if found and line:match("^%s+%S") then
+      value[#value + 1] = line
+    elseif found then
+      break
+    elseif line:match("^embedded_drivers:") then
+      found, value[1] = true, line:sub(#"embedded_drivers:" + 1)
+    end
+  end
+  local hosts, seen = {}, {}
+  for host in table.concat(value, " "):gsub("['\"]", ""):gmatch("([^%s:]+):%S+") do
+    if not seen[host] then
+      seen[host], hosts[#hosts + 1] = true, host
+    end
+  end
+  return hosts
+end
+
 --- The capabilities of a driver.xml, by name, as C4:GetCapabilityById answers them: an element's text, a nested
 --- element's inner XML, "" for an empty one.
 --- @param xml string

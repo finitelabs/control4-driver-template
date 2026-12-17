@@ -1,0 +1,4 @@
+# Two hosts, one named three times and one loading lib.companions through a module of its own. The answer is long
+# enough that the answers file folds it, with the second host only on the folded line: each host's embedded drivers
+# must still reach lib.embedded-drivers and its package, and test_driver_restores must still check that host.
+embedded_drivers: example:example_embedded_one example:example_embedded_three example:example_embedded_four example_second_host:example_embedded_two

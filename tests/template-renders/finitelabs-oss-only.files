@@ -13,11 +13,11 @@ requirements.txt
 resources/Driver Icons.sketch
 src/constants.lua
 src/lib/bindings.lua
-src/lib/carried-drivers.lua
 src/lib/companions.lua
 src/lib/conditionals.lua
 src/lib/driver-filenames.lua
 src/lib/drivercentral.lua
+src/lib/embedded-drivers.lua
 src/lib/events.lua
 src/lib/github-updater.lua
 src/lib/http.lua
@@ -37,13 +37,13 @@ test/run_test.sh
 test/test_bindings.lua
 test/test_c4_shim.lua
 test/test_callback_errors.lua
-test/test_carried_drivers.lua
 test/test_companions.lua
 test/test_conditionals_sort_order.lua
 test/test_deferred.lua
 test/test_device_id_list.lua
 test/test_dispatch.lua
 test/test_driver_restores.lua
+test/test_embedded_drivers.lua
 test/test_events_text.lua
 test/test_github_updater.lua
 test/test_http_limits.lua

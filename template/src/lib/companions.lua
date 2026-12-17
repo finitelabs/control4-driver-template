@@ -10,7 +10,7 @@ local deferred = require("deferred")
 local log = require("lib.logging")
 local persist = require("lib.persist")
 local updateSettings = require("lib.update-settings")
-local carriedDrivers = require("lib.carried-drivers")
+local embeddedDrivers = require("lib.embedded-drivers")
 
 --- One binding and the companion it is to have. A driver's own class can extend this one with fields for its `wanted`.
 --- @class CompanionNeed
@@ -274,15 +274,15 @@ function Companions:setup(needs, options)
   for i, need in ipairs(needs) do
     pending[i] = need
   end
-  local carried, seen, setUp, addedFrom, unknown = {}, {}, {}, {}, {}
+  local install, seen, setUp, addedFrom, unknown = {}, {}, {}, {}, {}
   for _, need in ipairs(needs) do
     if not seen[need.file] then
       seen[need.file] = true
-      table.insert(carried, { name = need.file })
+      table.insert(install, { name = need.file })
       unknown[need.file] = IsEmpty(C4:GetDevicesByC4iName(need.file) or {})
     end
   end
-  InstallDrivers(carried)
+  InstallDrivers(install)
   -- A companion some binding had is never another's spare.
   local taken = {}
   for _, id in pairs(remembered()) do
@@ -425,15 +425,15 @@ function Companions:setup(needs, options)
   return done
 end
 
---- Installs the drivers this host carries in its own package, as InstallDrivers does: each only when the store
+--- Installs the drivers this host embeds in its own package, as InstallDrivers does: each only when the store
 --- doesn't have it or the project's items of it run an older version than this driver. Only the item of this driver's
---- file with the lowest id does, so a project with many of them checks once. A driver that carries none does nothing.
-local function installCarried()
+--- file with the lowest id does, so a project with many of them checks once. A driver that embeds none does nothing.
+local function installEmbedded()
   local own = C4.GetDriverFileName and C4:GetDriverFileName()
-  local files = own and carriedDrivers[own]
+  local files = own and embeddedDrivers[own]
   if IsEmpty(files or {}) then
-    if not IsEmpty(carriedDrivers) then
-      log:info("Companions: %s is not a driver that carries others under its build name", tostring(own))
+    if not IsEmpty(embeddedDrivers) then
+      log:info("Companions: %s is not a driver that embeds others under its build name", tostring(own))
     end
     return
   end
@@ -448,7 +448,7 @@ local function installCarried()
     packages[#packages + 1] = { name = file }
   end
   InstallDrivers(packages):next(nil, function(err)
-    log:warn("Companions: could not install the drivers this driver carries: %s", tostring(err))
+    log:warn("Companions: could not install the drivers this driver embeds: %s", tostring(err))
   end)
 end
 
@@ -456,16 +456,16 @@ end
 --- from OnDriverLateInit. Nothing is recorded until then. An item that has no record yet records `known` as set up: an
 --- item updated from a version that kept none, whose devices are set up already, by hand or by an older setup. A new
 --- item has no devices yet, so it records none. It holds after a reboot, a restore or a replaced file too. At every
---- call, a host installs the drivers it carries, from `embedded_drivers`; a host makes no install of its own.
+--- call, a host installs the drivers it embeds, from `embedded_drivers`; a host makes no install of its own.
 --- @param known? string[] The keys of the devices this item already has, from what persists, never the network.
 function Companions:begin(known)
   if persist:get(RECORD_KEY) == nil then
     persist:set(RECORD_KEY, {})
     markKeys(known or {})
   end
-  local ok, err = pcall(installCarried)
+  local ok, err = pcall(installEmbedded)
   if not ok then
-    log:error("Companions: could not install the drivers this driver carries: %s", tostring(err))
+    log:error("Companions: could not install the drivers this driver embeds: %s", tostring(err))
   end
 end
 

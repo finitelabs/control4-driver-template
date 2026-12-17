@@ -1,6 +1,6 @@
 -- Every driver restores each library it loads that keeps saved state, in the init that library names in its
 -- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events and lib.companions from OnDriverLateInit. A host
--- in the embedded_drivers answer loads lib.companions, whose begin installs the drivers it carries. The template owns
+-- in the embedded_drivers answer loads lib.companions, whose begin installs the drivers it embeds. The template owns
 -- this file.
 --
 -- For each drivers/*/driver.lua, test/driver_restores_probe.lua loads the driver in a fresh process, as its OSS
@@ -96,24 +96,14 @@ end
 pipe:close()
 table.sort(folders)
 
--- The hosts in the embedded_drivers answer, which a long answer folds onto indented lines.
+-- The hosts in the embedded_drivers answer.
 local hosts = {}
 local answers = io.open(root .. "/.copier-answers.yml")
 if answers then
-  local found, value = false, {}
-  for line in answers:lines() do
-    if found and line:match("^%s+%S") then
-      value[#value + 1] = line
-    elseif found then
-      break
-    elseif line:match("^embedded_drivers:") then
-      found, value[1] = true, line:sub(#"embedded_drivers:" + 1)
-    end
-  end
-  answers:close()
-  for host in table.concat(value, " "):gsub("['\"]", ""):gmatch("([^%s:]+):%S+") do
+  for _, host in ipairs(F.embeddedHosts(answers:read("*a"))) do
     hosts[host] = true
   end
+  answers:close()
 end
 
 if #folders == 0 then
@@ -157,7 +147,7 @@ for _, folder in ipairs(folders) do
       for _, restore in ipairs(seen.restores) do
         companions = companions or restore.name == "lib.companions"
       end
-      T.check(folder .. ": carries drivers, so loads lib.companions, whose begin installs them", companions)
+      T.check(folder .. ": embeds drivers, so loads lib.companions, whose begin installs them", companions)
     end
   end
 end
