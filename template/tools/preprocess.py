@@ -535,40 +535,34 @@ def embedded_pairs(answers: Path) -> list[tuple[str, list[str]]]:
 
 
 def carried_drivers(
-    drivers_dir: Path, pairs: list[tuple[str, list[str]]]
+    packages: dict[str, str], pairs: list[tuple[str, list[str]]]
 ) -> dict[str, list[str]]:
     """
-    Each host's package name and the package names of the drivers it carries,
-    read from the `<Driver name>` of each folder's `driver.c4zproj`, already
-    processed for this build. A folder this build has no driver for is left out.
+    Each host's package name and the package names of the drivers it carries.
+
+    Args:
+        packages: Each driver folder's package name, as `package_names` reads them
+        pairs: Each host folder and the folders it carries, as `embedded_pairs`
+            reads them; a folder this build has no driver for is left out
     """
-
-    def package(folder: str) -> str | None:
-        project = drivers_dir / folder / "driver.c4zproj"
-        if not project.is_file():
-            return None
-        match = re.search(r'<Driver\b[^>]*\bname="([^"]+)"', project.read_text())
-        return match.group(1) if match else None
-
     carried = {}
     for host, names in pairs:
-        host_package = package(host)
-        packages = [p for p in (package(name) for name in names) if p]
-        if host_package and packages:
-            carried[host_package] = packages
+        found = [packages[name] for name in names if name in packages]
+        if host in packages and found:
+            carried[packages[host]] = found
     return carried
 
 
-def packaged_driver_names(drivers_dir: Path, conditions: set[str]) -> list[str]:
+def package_names(drivers_dir: Path, conditions: set[str]) -> dict[str, str]:
     """
-    The `.c4z` names a build packages: each driver's `driver.c4zproj`, its
-    directives resolved for this build, names its package in `<Driver name>`.
+    Each driver folder's package name: its `driver.c4zproj`, its directives
+    resolved for this build, names its package in `<Driver name>`.
 
     Args:
         drivers_dir: The build's drivers directory, after variant expansion
         conditions: Set of enabled conditions
     """
-    names = []
+    names = {}
     for driver_dir in sorted(drivers_dir.iterdir()):
         project = driver_dir / "driver.c4zproj"
         if not project.is_file():
@@ -577,8 +571,19 @@ def packaged_driver_names(drivers_dir: Path, conditions: set[str]) -> list[str]:
         match = re.search(r'<Driver\b[^>]*\bname="([^"]+)"', project.read_text())
         if not match:
             raise ValueError(f"{project} names no <Driver name>")
-        names.append(match.group(1))
-    return sorted(names)
+        names[driver_dir.name] = match.group(1)
+    return names
+
+
+def packaged_driver_names(drivers_dir: Path, conditions: set[str]) -> list[str]:
+    """
+    The `.c4z` names a build packages, as `package_names` reads them.
+
+    Args:
+        drivers_dir: The build's drivers directory, after variant expansion
+        conditions: Set of enabled conditions
+    """
+    return sorted(package_names(drivers_dir, conditions).values())
 
 
 def process_directory(
@@ -960,9 +965,10 @@ def main():
     # Expand template variants before processing conditionals
     expand_variants(build_dir / "drivers")
 
-    driver_names = packaged_driver_names(build_dir / "drivers", conditions)
+    packages = package_names(build_dir / "drivers", conditions)
+    driver_names = sorted(packages.values())
     carried = carried_drivers(
-        build_dir / "drivers", embedded_pairs(repo_root / ".copier-answers.yml")
+        packages, embedded_pairs(repo_root / ".copier-answers.yml")
     )
 
     # Copy and process src directory

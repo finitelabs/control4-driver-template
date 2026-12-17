@@ -142,7 +142,9 @@ class CarriedDriversTest(unittest.TestCase):
         pairs = preprocess.embedded_pairs(root / ".copier-answers.yml")
         self.assertEqual(pairs, [("hub", ["hub_light", "gone"]), ("other", ["x"])])
         self.assertEqual(
-            preprocess.carried_drivers(root / "drivers", pairs),
+            preprocess.carried_drivers(
+                preprocess.package_names(root / "drivers", {"OSS"}), pairs
+            ),
             {"hub.main": ["hub.light"]},
         )
 
