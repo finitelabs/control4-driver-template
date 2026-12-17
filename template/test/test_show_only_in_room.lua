@@ -1,5 +1,5 @@
--- ShowOnlyInRoom, KeepOnlyInRoom and KeepOnlyInThisRoom (src/lib/utils.lua): every room's Navigators get the proxy's
--- hidden state, shown in one room only, and no other room stays connected to it.
+-- ShowOnlyInRoom, ShowInRoom, KeepOnlyInRoom and KeepOnlyInThisRoom (src/lib/utils.lua): which rooms are told to show
+-- or hide a proxy, and which stay connected to it.
 --
 -- Run from the driver root:
 --   make test
@@ -92,6 +92,15 @@ local function told()
   end
   return found
 end
+
+T.section("ShowInRoom tells the room only when none of its lists has the proxy, and no other room")
+connected({})
+showing({ [KITCHEN] = { COMFORT = HALL }, [OFFICE] = { COMFORT = HALL }, [GARAGE] = { COMFORT = HALL } })
+ShowInRoom(HALL, OFFICE)
+T.eq("a thermostat, which shows everywhere, is left so", told(), {})
+showing({ [KITCHEN] = { COMFORT = HALL } })
+ShowInRoom(HALL, OFFICE)
+T.eq("one its room doesn't show is shown there, and stays shown in the other", told(), { office = false })
 
 T.section("Only a room that shows a proxy wrongly is told")
 for _, list in ipairs({ "LIGHT", "BLIND", "COMFORT", "SECURITY", "WATCH", "LISTEN", "CAMERA", "POOL" }) do
