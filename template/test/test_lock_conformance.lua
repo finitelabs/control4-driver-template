@@ -16,14 +16,69 @@ local C = require("lock_conformance")
 local D = require("lock_drivers")
 local Lock = require("lib.lock")
 
--- The commands lib.lock handles on the proxy binding.
-local LIBRARY_COMMANDS = { "LOCK", "UNLOCK", "TOGGLE" }
-for command in pairs(require("lib.lock.manage").COMMANDS) do
-  LIBRARY_COMMANDS[#LIBRARY_COMMANDS + 1] = command
+-- The commands lib.lock handles on the proxy binding and on a relay's.
+local LIBRARY_COMMANDS = {}
+for _, commands in ipairs({
+  { LOCK = true, UNLOCK = true, TOGGLE = true },
+  require("lib.lock.manage").COMMANDS,
+  require("lib.lock.handlers").RELAY,
+}) do
+  for command in pairs(commands) do
+    LIBRARY_COMMANDS[command] = true
+  end
 end
-table.sort(LIBRARY_COMMANDS)
+LIBRARY_COMMANDS = (function(set)
+  local list = {}
+  for command in pairs(set) do
+    list[#list + 1] = command
+  end
+  table.sort(list)
+  return list
+end)(LIBRARY_COMMANDS)
 
 local root = D.root()
+
+-- The kit's own check: a fragment pasted in place of its #embed, or one embedded mid-line where the build's
+-- preprocessor leaves it alone, is caught even though every name it holds is there.
+do
+  T.section("the kit: driver.xml embeds the library's fragments, each on a line of its own")
+  local dir = root .. "/src/lib/lock/xml/"
+  local lock = { given = { proxy = 5001 }, adapter = {} }
+  local function raw(capabilities)
+    return table.concat({
+      "<devicedata><config><properties>",
+      "  <!-- #embed ../../src/lib/lock/xml/properties.xml -->",
+      "</properties></config><capabilities>",
+      capabilities,
+      "</capabilities><connections>",
+      "  <!-- #embed ../../src/lib/lock/xml/connection.xml -->",
+      "</connections></devicedata>",
+    }, "\n")
+  end
+  local function problems(text)
+    -- Two folders down from the root, as a driver's folder is: the path resolves only through folders that exist.
+    return D.problems(lock, D.expand(text, root .. "/src/lib/"), text)
+  end
+  local function capsEmbed(list)
+    for _, p in ipairs(list) do
+      if p:match("capabilities%.xml") then
+        return true
+      end
+    end
+    return false
+  end
+  T.eq("embedded, nothing is wrong", problems(raw("  <!-- #embed ../../src/lib/lock/xml/capabilities.xml -->")), {})
+  local file = assert(io.open(dir .. "capabilities.xml", "rb"))
+  local pasted = file:read("*a")
+  file:close()
+  T.check("pasted, the missing embed is caught", capsEmbed(problems(raw(pasted))))
+  T.check(
+    "mid-line, the build expands nothing and the kit catches it",
+    capsEmbed(problems(raw("  <x/><!-- #embed ../../src/lib/lock/xml/capabilities.xml -->")))
+  )
+  T.check("left out, it is caught", capsEmbed(problems(raw(""))))
+end
+
 local locks = D.locks(root)
 local rigsFile = io.open(root .. "/test/lock_rigs.lua")
 local hasRigs = rigsFile ~= nil
@@ -45,13 +100,14 @@ for _, folder in ipairs(locks) do
   for _, cmd in ipairs(LIBRARY_COMMANDS) do
     RFP[cmd] = nil
   end
+  local raw = D.raw(root, folder) or ""
   local xml = D.xml(root, folder) or ""
   D.seedProperties(xml)
   local restoreConfig = D.answerConfig(xml)
   local lock, err = D.load(root, folder)
   T.check(folder .. ": driver.lua loads and makes its lock", lock ~= nil, err)
   if lock then
-    T.eq(folder .. ": driver.xml holds what the lock needs", D.problems(lock, xml), {})
+    T.eq(folder .. ": driver.xml holds what the lock needs", D.problems(lock, xml, raw), {})
   end
   restoreConfig()
   local taken = {}

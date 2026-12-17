@@ -8,7 +8,7 @@ require("drivers-common-public.global.handlers")
 local Handlers = {}
 
 --- What each relay command asks of the lock.
-local RELAY = { CLOSE = "lock", OPEN = "unlock", TOGGLE = "toggle", TRIGGER = "toggle", PULSE = "toggle" }
+Handlers.RELAY = { CLOSE = "lock", OPEN = "unlock", TOGGLE = "toggle", TRIGGER = "toggle", PULSE = "toggle" }
 
 --- The Manage Lock commands, whose parameters can hold a PIN: their trace never shows the parameters.
 Handlers.SECRET = { "ADD_USER", "EDIT_USER", "DELETE_USER", "USERS", "SET_ADMIN_CODE", "SET_CUSTOM_SETTINGS" }
@@ -35,7 +35,7 @@ function Handlers.register(lock)
   end
   if given.relay then
     RFP[given.relay] = function(_idBinding, strCommand, _tParams, _args)
-      local action = RELAY[strCommand]
+      local action = Handlers.RELAY[strCommand]
       if action then
         lock:command(action)
       end

@@ -20,21 +20,50 @@ end
 
 D.root = F.repoRoot
 
+--- A whole-line `<!-- #embed path -->` directive's path, or nil: the build's preprocessor (tools/preprocess.py)
+--- expands only a directive alone on its line, so neither does the kit.
+--- @param line string
+--- @return string|nil
+local function embedPath(line)
+  return line:match("^%s*<!%-%-%s*#embed%s+(%S+)%s*%-%->%s*$")
+end
+
+--- `raw` with each whole-line #embed replaced by the fragment it names, relative to `dir`, as the build's
+--- preprocessor does.
+--- @param raw string
+--- @param dir string
+--- @return string
+function D.expand(raw, dir)
+  local out = {}
+  for line in (raw .. "\n"):gmatch("(.-)\r?\n") do
+    local rel = embedPath(line)
+    if rel then
+      out[#out + 1] = read(dir .. rel) or ("<!-- missing " .. rel .. " -->")
+    else
+      out[#out + 1] = line
+    end
+  end
+  return table.concat(out, "\n")
+end
+
+--- The driver's driver.xml as written, before any #embed is expanded.
+--- @param root string
+--- @param folder string
+--- @return string|nil
+function D.raw(root, folder)
+  return read(string.format("%s/drivers/%s/driver.xml", root, folder))
+end
+
 --- driver.xml with each #embed replaced by the fragment it names, as the build's preprocessor does.
 --- @param root string
 --- @param folder string
 --- @return string|nil
 function D.xml(root, folder)
-  local dir = string.format("%s/drivers/%s/", root, folder)
-  local xml = read(dir .. "driver.xml")
-  if not xml then
+  local raw = D.raw(root, folder)
+  if not raw then
     return nil
   end
-  return (
-    xml:gsub("<!%-%-%s*#embed%s+(%S+)%s*%-%->", function(rel)
-      return read(dir .. rel) or ("<!-- missing " .. rel .. " -->")
-    end)
-  )
+  return D.expand(raw, string.format("%s/drivers/%s/", root, folder))
 end
 
 --- Every driver folder under drivers/ whose driver.xml names the lock proxy, sorted.
@@ -121,13 +150,57 @@ local function property(xml, name)
   return nil
 end
 
+--- The library's fragments a whole line of `raw` embeds, by name (`properties` for src/lib/lock/xml/properties.xml).
+--- @param raw string
+--- @return table<string, boolean>
+local function embedded(raw)
+  local names = {}
+  for line in (raw .. "\n"):gmatch("(.-)\r?\n") do
+    local name = (embedPath(line) or ""):match("src/lib/lock/xml/([%w%-]+)%.xml$")
+    if name then
+      names[name] = true
+    end
+  end
+  return names
+end
+
+--- The library's fragments `lock` needs its driver.xml to embed: a fragment pasted in place of its #embed passes
+--- every name check today and goes stale at the library's next change.
+--- @param lock Lock
+--- @return string[]
+function D.fragments(lock)
+  local given, adapter = lock.given, lock.adapter
+  local names = { "properties", "capabilities" }
+  if given.proxy == 5001 then
+    names[#names + 1] = "connection"
+  end
+  if given.relay == 10 then
+    names[#names + 1] = "relay"
+  end
+  if given.commandCode then
+    names[#names + 1] = "lock-code"
+  end
+  if adapter.users ~= nil then
+    names[#names + 1] = "manage"
+  end
+  return names
+end
+
 --- What driver.xml gets wrong for `lock`, empty when nothing.
 --- @param lock Lock
---- @param xml string
+--- @param xml string driver.xml with its #embed directives expanded (D.xml).
+--- @param raw string driver.xml as written (D.raw).
 --- @return string[]
-function D.problems(lock, xml)
+function D.problems(lock, xml, raw)
   local problems = {}
   local given, adapter = lock.given, lock.adapter
+  local has = embedded(raw)
+  for _, name in ipairs(D.fragments(lock)) do
+    if not has[name] then
+      problems[#problems + 1] =
+        string.format("no whole-line <!-- #embed ../../src/lib/lock/xml/%s.xml --> (a pasted copy goes stale)", name)
+    end
+  end
   if not hasConnection(xml, given.proxy, "LOCK") then
     problems[#problems + 1] = string.format("no LOCK connection with id %d, the profile's proxy", given.proxy)
   end
