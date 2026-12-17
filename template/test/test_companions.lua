@@ -90,23 +90,25 @@ local function run(needs, options)
   return result
 end
 
---- Whether the kitchen, which doesn't list a proxy here, was told to show it and the office told nothing of it.
+--- Whether the kitchen, which doesn't list a proxy here, was told to show it and no room was told to hide it.
 --- @param proxy integer
 --- @return boolean
-local function shownOnlyInKitchen(proxy)
-  local seen = {}
+local function shownInKitchen(proxy)
+  local seen = false
   for _, line in ipairs(shown) do
-    seen[line] = true
+    if line:find("true", 1, true) then
+      return false
+    end
+    seen = seen or line == string.format("%d %d false", KITCHEN, proxy)
   end
-  return seen[string.format("%d %d false", KITCHEN, proxy)] == true
-    and seen[string.format("%d %d true", OFFICE, proxy)] == nil
+  return seen
 end
 
 local function consumerOf(binding)
   return next(C4:GetBoundConsumerDevices(ME, binding) or {})
 end
 
-T.section("A binding with no companion gets a new one, named, in this driver's room, shown only there")
+T.section("A binding with no companion gets a new one, named, in this driver's room, shown there")
 project()
 local result = run({ need(5012, "Kitchen Pendant") })
 local light = consumerOf(5012)
@@ -145,6 +147,36 @@ do
     T.eq(when .. ": no room is told", shown, {})
     T.eq(when .. ": Navigators are refreshed", refreshed, 1)
   end
+  C4.AddDevice = addDevice
+  ShimSetUIRequest(nil)
+end
+
+T.section("A new thermostat, which shows in every room and takes each free one, is left so")
+do
+  local TEMPERATURE, TEMPERATURE_CONTROL, SELECTION = 12, 13, 7000
+  local addDevice, proxy = C4.AddDevice, nil
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(id, ...)
+      proxy = id + 1
+      for _, free in ipairs({ KITCHEN, OFFICE }) do
+        C4:Bind(proxy, SELECTION, free, TEMPERATURE, "TEMPERATURE")
+        C4:Bind(proxy, SELECTION, free, TEMPERATURE_CONTROL, "TEMPERATURE_CONTROL")
+      end
+      ShimSetUIRequest(function(_, request)
+        return request == "GET_COMFORT_DEVICES" and "<id>" .. proxy .. "</id>" or ""
+      end)
+      return done(id, ...)
+    end)
+  end
+  project()
+  run({ need(5012, "Hall") })
+  T.truthy("it is on its binding", consumerOf(5012))
+  T.eq("no room is told", shown, {})
+  T.eq("both rooms stay connected to it", {
+    C4:GetBoundProviderDevice(KITCHEN, TEMPERATURE),
+    C4:GetBoundProviderDevice(OFFICE, TEMPERATURE),
+    C4:GetBoundProviderDevice(OFFICE, TEMPERATURE_CONTROL),
+  }, { proxy, proxy, proxy })
   C4.AddDevice = addDevice
   ShimSetUIRequest(nil)
 end
@@ -371,7 +403,7 @@ ShimFireTimers()
 T.eq("one failed and one was added", done and { done.failed, done.added }, { 1, 1 })
 light = consumerOf(5012)
 T.truthy("the late one is bound to the first binding", light)
-T.truthy("and shown only in its room", light and shownOnlyInKitchen(light + 1))
+T.truthy("and shown in its room", light and shownInKitchen(light + 1))
 table.sort(given)
 local other = consumerOf(5013)
 T.eq("both start with this driver's update settings", given, {
@@ -406,7 +438,7 @@ for id in pairs(C4:GetDevices({ C4iNames = LIGHT })) do
     left = id
   end
 end
-T.truthy("the one left bound to nothing is shown only in its room", left and shownOnlyInKitchen(left + 1))
+T.truthy("the one left bound to nothing is shown in its room", left and shownInKitchen(left + 1))
 
 T.section("A companion whose bind does not hold is bound again by the next setup, not added beside")
 project()
@@ -416,7 +448,7 @@ result = run({ need(5012) })
 C4.Bind = bind
 T.eq("it failed", result and result.failed, 1)
 local only = next(C4:GetDevices({ C4iNames = LIGHT }))
-T.truthy("it is shown only in its room", only and shownOnlyInKitchen(only + 1))
+T.truthy("it is shown in its room", only and shownInKitchen(only + 1))
 result = run({ need(5012) })
 T.eq("the next setup binds it again", result and { result.rebound, result.added }, { 1, 0 })
 T.eq("the project has one", lights(), 1)

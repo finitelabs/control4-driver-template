@@ -488,6 +488,17 @@ local function isShownIn(proxyId, roomId)
   return false
 end
 
+--- Shows a proxy in a room's Navigators when none of the room's lists has it, as for a button tile, which shows in no
+--- room by itself. No other room is told anything, so a thermostat still shows in every room. A room that is told also
+--- stores every light's state, as ShowOnlyInRoom says, so one that already shows the proxy is not told.
+--- @param proxyId integer The proxy to show.
+--- @param roomId integer The room to show it in.
+function ShowInRoom(proxyId, roomId)
+  if not isShownIn(proxyId, roomId) then
+    SendToDevice(roomId, "SET_DEVICE_HIDDEN_STATE", { PROXY_GROUP = "ALL", DEVICE_ID = proxyId, IS_HIDDEN = false })
+  end
+end
+
 --- Keeps a proxy to one room: shown in its Navigators and in no other room's, and connected to no other room, so every
 --- other room's Temperature and Temperature Control connection bound to it is freed. One bound to another thermostat is
 --- left alone, as are the given room's own. Only a room that shows it wrongly is told, as a room keeps what it is told
