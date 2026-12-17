@@ -19,6 +19,7 @@ local updateSettings = require("lib.update-settings")
 --- @field class string The binding's class.
 --- @field name string The name a new companion gets.
 --- @field room? integer The room a new companion goes in, and a "room" spare is taken from: this driver's when nil.
+--- @field key? string The device or part the need is for, stable across starts: `setupNew` sets up a need once by it.
 
 --- @alias SpareRule
 --- | "room" # A companion bound to nothing in the need's room.
@@ -47,6 +48,8 @@ Companions.__index = Companions
 
 -- The companion each binding was last bound to, as { [binding] = deviceId }.
 local PERSIST_KEY = "Companions"
+-- The keys of the needs set up, as { [key] = true }. Stored empty, never nil, once begin has run.
+local RECORD_KEY = "CompanionsSetUp"
 -- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5000
 local ADD_TIMEOUT_MS = 30000
@@ -59,6 +62,24 @@ end
 --- @return table<string, integer>
 local function remembered()
   return persist:get(PERSIST_KEY, {}) or {}
+end
+
+--- @return table<string, boolean>
+local function record()
+  return persist:get(RECORD_KEY, {}) or {}
+end
+
+--- @param keys (string|nil)[]
+local function markKeys(keys)
+  local saved, changed = record(), persist:get(RECORD_KEY) == nil
+  for _, key in pairs(keys) do
+    if key ~= nil and not saved[key] then
+      saved[key], changed = true, true
+    end
+  end
+  if changed then
+    persist:set(RECORD_KEY, saved)
+  end
 end
 
 --- @param binding integer
@@ -175,7 +196,8 @@ local function add(need)
     if deviceId and deviceId ~= 0 then
       local proxy
       for _, node in pairs(type(info) == "table" and info.ChildNodes or {}) do
-        if node.Name == "proxy" then
+        if node.Name == "proxy" and proxy == nil then
+          -- The first is the driver's main proxy, as Director lists them in driver.xml's order.
           proxy = tointeger(node.Value)
         end
       end
@@ -211,7 +233,10 @@ end
 --- false for gets no new companion. An add with no answer within ADD_TIMEOUT_MS counts as failed, and setup moves on to
 --- the next need. If that add answers later, its
 --- companion takes the binding if the binding is still free. Only spares are renamed, and only with `renameSpares`.
---- No companion is unbound or removed. Navigators are refreshed at the end if anything was bound.
+--- No companion is unbound or removed. Navigators are refreshed at the end if anything was bound. Each need with a
+--- `key` that ends with a companion on its binding is recorded as set up, for `setupNew`. A driver file with no
+--- companion in the project before is installed again at the end if one was added from it: the store's copy had no
+--- version to compare until then.
 --- @param needs CompanionNeed[]
 --- @param options? CompanionOptions
 --- @return Deferred<CompanionResult, string> result Rejected only when a setup is already running.
@@ -228,11 +253,12 @@ function Companions:setup(needs, options)
   for i, need in ipairs(needs) do
     pending[i] = need
   end
-  local carried, seen = {}, {}
+  local carried, seen, setUp, addedFrom, unknown = {}, {}, {}, {}, {}
   for _, need in ipairs(needs) do
     if not seen[need.file] then
       seen[need.file] = true
       table.insert(carried, { name = need.file })
+      unknown[need.file] = IsEmpty(C4:GetDevicesByC4iName(need.file) or {})
     end
   end
   InstallDrivers(carried)
@@ -244,8 +270,17 @@ function Companions:setup(needs, options)
 
   local function finish()
     self.running = false
+    markKeys(setUp)
     if result.rebound + result.spares + result.added > 0 then
       RefreshNavs()
+    end
+    if not IsEmpty(addedFrom) then
+      -- A copy in the store with no companion of it had no version to compare until one was made from it.
+      local again = {}
+      for file in pairs(addedFrom) do
+        again[#again + 1] = { name = file }
+      end
+      InstallDrivers(again)
     end
     log:info(
       "Companions: %d kept, %d bound again, %d spares, %d added, %d not wanted, %d failed, missing %s",
@@ -278,12 +313,18 @@ function Companions:setup(needs, options)
     if current then
       remember(need.binding, current)
       result.kept = result.kept + 1
+      setUp[#setUp + 1] = need.key
       return nextNeed()
     end
     local id = previous(need)
     if id then
       taken[id] = true
-      count(connect(need, id) and "rebound" or "failed")
+      if connect(need, id) then
+        count("rebound")
+        setUp[#setUp + 1] = need.key
+      else
+        count("failed")
+      end
       return nextNeed()
     end
     id = spare(need, options.spares, taken)
@@ -291,6 +332,7 @@ function Companions:setup(needs, options)
       taken[id] = true
       if connect(need, id) then
         count("spares")
+        setUp[#setUp + 1] = need.key
         if options.renameSpares then
           RenameDevice(proxyOf(id) or id, need.name)
         end
@@ -313,6 +355,7 @@ function Companions:setup(needs, options)
         return nextNeed()
       end
       taken[added.id] = true
+      addedFrom[need.file] = unknown[need.file] or nil
       ShowInRoom(added.proxy or added.id, roomOf(need))
       if boundTo(need.binding) ~= nil then
         -- An earlier add for this binding answered late and took it while this one was asked for.
@@ -320,6 +363,7 @@ function Companions:setup(needs, options)
         count("failed")
       elseif connect(need, added.id) then
         count("added")
+        setUp[#setUp + 1] = need.key
       else
         count("failed")
       end
@@ -335,9 +379,64 @@ function Companions:setup(needs, options)
   return done
 end
 
---- Forgets the companion each binding had, as when the device behind the bindings changes.
+--- Starts the record of the needs set up, the first time it is called: call it at every start, before any setup, from
+--- OnDriverLateInit. An item that has no record yet records `known` as set up: an item updated from a version that kept
+--- none, whose devices are set up already, by hand or by an older setup. A new item has no devices yet, so it records
+--- none. Going by the record, not by how the driver started, holds after a reboot, a restore or a replaced file too.
+--- @param known? string[] The keys of the devices this item already has.
+function Companions:begin(known)
+  if persist:get(RECORD_KEY) == nil then
+    markKeys(known or {})
+  end
+end
+
+--- Sets up the needs whose key is not recorded as set up, as `setup` does: a device found for the first time. A need
+--- set up once is left alone after that, so a companion the integrator deletes is not added again by itself. A need
+--- with no key is passed over. Run `setup` to set up every need, as an action.
+--- @param needs CompanionNeed[]
+--- @param options? CompanionOptions
+--- @return Deferred<CompanionResult, string> result
+function Companions:setupNew(needs, options)
+  local saved, fresh = record(), {}
+  for _, need in ipairs(needs) do
+    if need.key ~= nil and not saved[need.key] then
+      fresh[#fresh + 1] = need
+    end
+  end
+  return self:setup(fresh, options)
+end
+
+--- Records devices as set up without a need, such as one whose companion another driver has.
+--- @param keys string[]
+function Companions:markDone(keys)
+  markKeys(keys)
+end
+
+--- Forgets that devices were set up, so `setupNew` sets them up again: a device whose connection went and came back.
+--- @param keys string[]
+function Companions:forget(keys)
+  local saved, changed = record(), false
+  for _, key in ipairs(keys) do
+    if saved[key] then
+      saved[key], changed = nil, true
+    end
+  end
+  if changed then
+    persist:set(RECORD_KEY, saved)
+  end
+end
+
+--- Forgets every device set up, but not the companion each binding had, so companions left bound to nothing are bound
+--- again rather than added beside: another device in the same item.
+function Companions:forgetAll()
+  persist:set(RECORD_KEY, {})
+end
+
+--- Forgets the companion each binding had and every device set up, as at Reset Driver, which deletes the bindings:
+--- their ids can be another device's next.
 function Companions:reset()
   persist:set(PERSIST_KEY, nil)
+  persist:set(RECORD_KEY, {})
 end
 
 return Companions:new()

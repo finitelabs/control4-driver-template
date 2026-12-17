@@ -10,6 +10,7 @@ local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
 local companions = require("lib.companions")
+local persist = require("lib.persist")
 
 local ME = C4:GetDeviceID()
 local LIGHT = "example_light.c4z"
@@ -613,5 +614,162 @@ T.eq("a setup still adds", result and result.added, 1)
 result = run({ need(5013, "Island") })
 T.eq("and the next setup runs too", result and result.added, 1)
 C4.FileSetDir = setDir
+
+
+--- A need with a key.
+--- @param binding integer
+--- @param key string
+--- @return CompanionNeed
+local function keyed(binding, key)
+  local n = need(binding, key)
+  n.key = key
+  return n
+end
+
+--- A project with no record yet, as an item that starts for the first time or was updated from a version with none.
+--- @param devices? table<integer, table>
+local function unrecorded(devices)
+  project(devices)
+  persist:delete("CompanionsSetUp")
+end
+
+--- Deletes a binding's companion, as an integrator does in Composer.
+--- @param binding integer
+local function delete(binding)
+  local id = consumerOf(binding)
+  C4:Unbind(id, 5002)
+  ShimSetDeviceHidden(id, true)
+end
+
+--- @param needs CompanionNeed[]
+--- @return CompanionResult|nil
+local function runNew(needs)
+  local result
+  companions:setupNew(needs):next(function(r)
+    result = r
+  end)
+  for _ = 1, 20 do
+    if result then
+      break
+    end
+    ShimAnswerAdds()
+    ShimFireTimers()
+  end
+  return result
+end
+
+T.section("A new item sets up each device once: one deleted later isn't added again by itself")
+unrecorded()
+companions:begin({})
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+T.eq("both are added", result and result.added, 2)
+delete(5012)
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall"), keyed(5014, "desk") })
+T.eq("only the new device gets one", result and { result.added, result.kept }, { 1, 0 })
+T.eq("the deleted one stays deleted", consumerOf(5012), nil)
+result = run({ keyed(5012, "porch"), keyed(5013, "hall"), keyed(5014, "desk") })
+T.eq("the action adds it again", result and { result.added, result.kept }, { 1, 2 })
+
+T.section("An item updated from a version with no record adds nothing for the devices it had")
+unrecorded()
+companions:begin({ "porch", "hall" })
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall"), keyed(5014, "desk") })
+T.eq("only the device found after the update gets one", result and result.added, 1)
+T.eq("the ones it had, set up by hand or not at all, are left alone", consumerOf(5012) or consumerOf(5013), nil)
+
+T.section("begin records only once, so a later start changes nothing")
+unrecorded()
+companions:begin({})
+companions:begin({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("the device is still new", result and result.added, 1)
+
+T.section("A setup that gives no companion records nothing, so the next one tries again")
+unrecorded()
+companions:begin({})
+ShimSetDriverFiles({})
+ShimFiles("C4Z_ROOT")[LIGHT], ShimFiles("C4Z/c4z")[LIGHT] = nil, nil
+result = runNew({ keyed(5012, "porch") })
+T.eq("the file is missing", result and result.missing, { LIGHT })
+ShimSetDriverFiles({ LIGHT })
+result = runNew({ keyed(5012, "porch") })
+T.eq("the next setup adds it", result and result.added, 1)
+unrecorded()
+companions:begin({})
+companions:setupNew({ keyed(5012, "porch") }, {
+  wanted = function()
+    return false
+  end,
+})
+result = runNew({ keyed(5012, "porch") })
+T.eq("one turned down by wanted is added later", result and result.added, 1)
+
+T.section("A need with no key is passed over by setupNew")
+unrecorded()
+companions:begin({})
+result = runNew({ need(5012) })
+T.eq("nothing is added", result and result.added, 0)
+
+T.section("markDone, forget, forgetAll and reset")
+unrecorded()
+companions:begin({})
+companions:markDone({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("a device marked done gets nothing", result and result.added, 0)
+companions:forget({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("a device forgotten is set up again", result and result.added, 1)
+local porch = consumerOf(5012)
+C4:Unbind(porch, 5002)
+companions:forgetAll()
+result = runNew({ keyed(5012, "porch") })
+T.eq("after forgetAll the companion it had is bound again, not added beside", result and result.rebound, 1)
+T.eq("it is the same companion", consumerOf(5012), porch)
+C4:Unbind(porch, 5002)
+companions:reset()
+result = runNew({ keyed(5012, "porch") })
+T.eq("after reset the device is set up again, with a new companion", result and result.added, 1)
+companions:begin({ "porch" })
+T.eq("and a start after reset doesn't mark devices done", lights(), 2)
+
+T.section("A companion with two proxies is shown by its first")
+project()
+do
+  local addDevice = C4.AddDevice
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(id, info, ...)
+      if type(info) == "table" and info.ChildNodes then
+        table.insert(info.ChildNodes, { Name = "proxy", Value = tostring(id + 50), Attributes = {}, ChildNodes = {} })
+      end
+      return done(id, info, ...)
+    end)
+  end
+  run({ need(5012) })
+  C4.AddDevice = addDevice
+end
+light = consumerOf(5012)
+T.eq("its first proxy is shown in its room", shown, { string.format("%d %d false", KITCHEN, light + 1) })
+
+T.section("A file the store had, whose version wasn't known, is installed again once a companion is added from it")
+project()
+ShimSetDriverFiles({})
+restore = store({ stored = "older package", carried = CARRIED, version = "20261125" })
+tcp = F.captureTcpClient()
+do
+  local addDevice = C4.AddDevice
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(...)
+      ShimFiles("C4Z_ROOT/example_light")["driver.xml"] = "<devicedata><version>20261101</version></devicedata>"
+      return done(...)
+    end)
+  end
+  result = run({ need(5012) })
+  C4.AddDevice = addDevice
+end
+T.eq("one was added", result and result.added, 1)
+T.eq("Director is asked to update it", updatesSent(tcp), 1)
+T.eq("the store has the carried copy", ShimFiles("C4Z_ROOT")[LIGHT], CARRIED)
+tcp.restore()
+restore()
 
 T.finish()

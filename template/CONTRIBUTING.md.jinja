@@ -73,7 +73,8 @@ with `copier update`.
 - `bindings.lua`: binding management
 - `companions.lua`: gives each of a hub driver's bindings a companion driver,
   one at a time: the one it had, a spare, or a new one, named, shown in its own
-  room and given this driver's update settings
+  room and given this driver's update settings; records the devices set up, so
+  each is set up once (see [Adding Companion Drivers](#adding-companion-drivers))
 - `conditionals.lua`: conditional/programming UI management; gives each one a
   `sort_order`
 {%- if cloud_diagnostics %}
@@ -687,6 +688,46 @@ a fresh process and runs `OnDriverInit`, then `OnDriverLateInit`. A driver fails
 when its code loads one of these libraries and doesn't call its restore in that
 init. A driver that loads none owes none. A new library that keeps saved state
 declares its own `RESTORE`, and the test covers it with no list to update.
+
+## Adding Companion Drivers
+
+A hub driver gives each device it finds a companion driver with
+`lib.companions`. Each need names the binding, the companion's driver file and
+consumer binding, its class and name, and a `key`: the device or part it is for,
+the same at every start.
+
+- `companions:setupNew(needs)` is what the driver runs by itself, once a device
+  list is complete. It sets up only the needs whose key isn't recorded yet, so a
+  device gets a companion once. A companion the integrator deletes is not added
+  again by itself.
+- `companions:setup(needs)` is the driver's action: every need gets a companion,
+  and a binding that has one is left alone.
+- Each need that ends with a companion on its binding is recorded, by either.
+  One that failed, whose file is missing, or that `wanted` turned down, is not,
+  so the next `setupNew` tries it again.
+
+The driver calls `companions:begin(known)` at every start, from
+`OnDriverLateInit`, before any setup. Only the first call does anything: it
+records `known`, the keys of the devices the item already has. An item updated
+from a version with no record has its devices set up already, by hand or not at
+all, and so an update adds nothing. A new item has no devices yet and records
+none. A reboot, a restored project or a file replaced in Composer finds the
+record kept, so none of them adds anything either.
+
+```lua
+function OnDriverLateInit()
+  companions:begin(knownDeviceKeys())
+end
+```
+
+- `companions:markDone(keys)` records devices with no need, such as one whose
+  companion another driver has.
+- `companions:forget(keys)` lets `setupNew` set devices up again, as when a
+  device's connection goes and comes back.
+- `companions:forgetAll()`, for another device in the same item, forgets every
+  device but not the companions, so one left bound to nothing is bound again.
+- `companions:reset()`, for Reset Driver, which deletes the bindings, forgets
+  both. Setup then runs again for every device.
 {%- if 'light' in vendor_modules.split() %}
 
 ## Writing a Light Driver
