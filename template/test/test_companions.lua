@@ -1101,6 +1101,34 @@ do
   T.eq("no install is asked for", installs, 0)
 end
 
+T.section("roomNamed finds the room a name names, by whole words, the longest")
+ShimSetDevices({
+  [10] = { deviceName = "Bathroom", driverFileName = "roomdevice.c4i" },
+  [11] = { deviceName = "Master Bathroom", driverFileName = "roomdevice.c4i" },
+  [12] = { deviceName = "Den", driverFileName = "roomdevice.c4i" },
+  [13] = { deviceName = "Kid's Room", driverFileName = "roomdevice.c4i" },
+})
+T.eq("the longest of two that match", companions.roomNamed("Master Bathroom Floor"), 11)
+T.eq("case ignored", companions.roomNamed("bathroom heat"), 10)
+T.eq("not inside a word", companions.roomNamed("Garden Lights"), nil)
+T.eq("punctuation ignored", companions.roomNamed("Kid's Room: Floor"), 13)
+T.eq("none", companions.roomNamed("Sunroom"), nil)
+
+T.section("markGone renames the companion of a device that is gone, once, and takes it off when it is back")
+project({ [500] = existing("Island", KITCHEN), [510] = existing("Pantry", KITCHEN) })
+Bind(ME, 5012, 500, 5002, "EXAMPLE_LIGHT")
+Bind(ME, 5013, 510, 5002, "EXAMPLE_LIGHT")
+local GONE = " - REMOVED"
+companions:markGone({ [5012] = true, [5013] = false }, GONE)
+T.eq("the gone one is renamed", C4:GetDeviceDisplayName(501), "Island - REMOVED")
+T.eq("the other is left", C4:GetDeviceDisplayName(511), "Pantry")
+companions:markGone({ [5012] = true }, GONE)
+T.eq("only once", C4:GetDeviceDisplayName(501), "Island - REMOVED")
+companions:markGone({ [5012] = false }, GONE)
+T.eq("back, the suffix comes off", C4:GetDeviceDisplayName(501), "Island")
+companions:markGone({ [5014] = true }, GONE)
+T.eq("a binding with no companion changes nothing", C4:GetDeviceDisplayName(511), "Pantry")
+
 T.section("A companion with two proxies is shown by its first")
 project()
 do
