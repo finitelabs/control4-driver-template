@@ -10,6 +10,7 @@ local T = require("testlib")
 require("c4_shim")
 local F = require("c4_fixtures")
 local companions = require("lib.companions")
+local persist = require("lib.persist")
 
 local ME = C4:GetDeviceID()
 local LIGHT = "example_light.c4z"
@@ -613,5 +614,386 @@ T.eq("a setup still adds", result and result.added, 1)
 result = run({ need(5013, "Island") })
 T.eq("and the next setup runs too", result and result.added, 1)
 C4.FileSetDir = setDir
+
+--- A need with a key.
+--- @param binding integer
+--- @param key string
+--- @return CompanionNeed
+local function keyed(binding, key)
+  local n = need(binding, key)
+  n.key = key
+  return n
+end
+
+--- A project with no record yet, as an item that starts for the first time or was updated from a version with none.
+--- @param devices? table<integer, table>
+local function unrecorded(devices)
+  project(devices)
+  persist:delete("CompanionsSetUp")
+end
+
+--- Deletes a binding's companion, as an integrator does in Composer.
+--- @param binding integer
+local function delete(binding)
+  local id = consumerOf(binding)
+  C4:Unbind(id, 5002)
+  ShimSetDeviceHidden(id, true)
+end
+
+--- @param needs CompanionNeed[]
+--- @return CompanionResult|nil
+local function runNew(needs)
+  local result
+  companions:setupNew(needs):next(function(r)
+    result = r
+  end)
+  for _ = 1, 20 do
+    if result then
+      break
+    end
+    ShimAnswerAdds()
+    ShimFireTimers()
+  end
+  return result
+end
+
+T.section("A new item sets up each device once: one deleted later isn't added again by itself")
+unrecorded()
+companions:begin({})
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+T.eq("both are added", result and result.added, 2)
+delete(5012)
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall"), keyed(5014, "desk") })
+T.eq("only the new device gets one", result and { result.added, result.kept }, { 1, 0 })
+T.eq("the deleted one stays deleted", consumerOf(5012), nil)
+result = run({ keyed(5012, "porch"), keyed(5013, "hall"), keyed(5014, "desk") })
+T.eq("the action adds it again", result and { result.added, result.kept }, { 1, 2 })
+
+T.section("An item updated from a version with no record adds nothing for the devices it had")
+unrecorded()
+companions:begin({ "porch", "hall" })
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall"), keyed(5014, "desk") })
+T.eq("only the device found after the update gets one", result and result.added, 1)
+T.eq("the ones it had, set up by hand or not at all, are left alone", consumerOf(5012) or consumerOf(5013), nil)
+
+T.section("begin records only once, so a later start changes nothing")
+unrecorded()
+companions:begin({})
+companions:begin({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("the device is still new", result and result.added, 1)
+
+T.section("A setup that gives no companion records nothing, so the next one tries again")
+unrecorded()
+companions:begin({})
+ShimSetDriverFiles({})
+ShimFiles("C4Z_ROOT")[LIGHT], ShimFiles("C4Z/c4z")[LIGHT] = nil, nil
+result = runNew({ keyed(5012, "porch") })
+T.eq("the file is missing", result and result.missing, { LIGHT })
+ShimSetDriverFiles({ LIGHT })
+result = runNew({ keyed(5012, "porch") })
+T.eq("the next setup adds it", result and result.added, 1)
+unrecorded()
+companions:begin({})
+companions:setupNew({ keyed(5012, "porch") }, {
+  wanted = function()
+    return false
+  end,
+})
+result = runNew({ keyed(5012, "porch") })
+T.eq("one turned down by wanted is added later", result and result.added, 1)
+
+T.section("A need with no key is passed over by setupNew")
+unrecorded()
+companions:begin({})
+result = runNew({ need(5012) })
+T.eq("nothing is added", result and result.added, 0)
+
+T.section("markDone, forget, forgetAll and reset")
+unrecorded()
+companions:begin({})
+companions:markDone({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("a device marked done gets nothing", result and result.added, 0)
+companions:forget({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("a device forgotten is set up again", result and result.added, 1)
+local porch = consumerOf(5012)
+C4:Unbind(porch, 5002)
+companions:forgetAll()
+result = runNew({ keyed(5012, "porch") })
+T.eq("after forgetAll the companion it had is bound again, not added beside", result and result.rebound, 1)
+T.eq("it is the same companion", consumerOf(5012), porch)
+result = runNew({ keyed(5012, "porch") })
+T.eq("one bound again is recorded, so the next run passes it over", result and { result.kept, result.rebound }, {
+  0,
+  0,
+})
+local reset = consumerOf(5012)
+C4:Unbind(reset, 5002)
+companions:reset()
+companions:begin({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("after reset, and a start, the device is set up again, with a new companion", result and result.added, 1)
+
+T.section("A need kept or given a spare is recorded")
+unrecorded({ [500] = existing("Pantry", KITCHEN), [510] = existing("Island", KITCHEN) })
+companions:begin({})
+Bind(ME, 5012, 500, 5002, "EXAMPLE_LIGHT")
+result = run({ keyed(5012, "porch"), keyed(5013, "hall") }, { spares = "room" })
+T.eq("one kept, one given a spare", result and { result.kept, result.spares }, { 1, 1 })
+C4:Unbind(500, 5002)
+C4:Unbind(510, 5002)
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+T.eq("neither is set up again by itself", result and { result.added, result.rebound }, { 0, 0 })
+
+T.section("A forget, forgetAll or reset while a setup runs isn't undone when it ends")
+for _, case in ipairs({ "forget", "forgetAll", "reset" }) do
+  unrecorded()
+  companions:begin({})
+  local ended
+  companions:setupNew({ keyed(5012, "porch"), keyed(5013, "hall") }):next(function(r)
+    ended = r
+  end)
+  ShimAnswerAdds()
+  if case == "forget" then
+    companions:forget({ "porch" })
+  else
+    companions[case](companions)
+  end
+  for _ = 1, 20 do
+    if ended then
+      break
+    end
+    ShimAnswerAdds()
+    ShimFireTimers()
+  end
+  delete(5012)
+  delete(5013)
+  result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+  T.eq(case .. ": the forgotten device is set up again", result and result.added, case == "forget" and 1 or 2)
+end
+
+T.section("Only begin starts the record")
+unrecorded()
+run({ keyed(5012, "porch") })
+companions:markDone({ "desk" })
+companions:forgetAll()
+companions:reset()
+companions:begin({ "porch" })
+delete(5012)
+result = runNew({ keyed(5012, "porch"), keyed(5014, "desk") })
+T.eq(
+  "setup, markDone, forgetAll and reset before it record nothing, and begin records what it is given",
+  result and result.added,
+  1
+)
+T.truthy("the device begin was given gets nothing", consumerOf(5012) == nil)
+
+T.section("forget drops only the keys it is given")
+unrecorded()
+companions:begin({ "porch", "hall" })
+companions:forget({ "porch" })
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+T.eq("the other stays recorded", result and result.added, 1)
+
+T.section("A need whose bind does not hold is not recorded")
+unrecorded()
+companions:begin({})
+local bind = C4.Bind
+C4.Bind = function() end
+result = runNew({ keyed(5012, "porch") })
+C4.Bind = bind
+T.eq("it failed", result and result.failed, 1)
+result = runNew({ keyed(5012, "porch") })
+T.eq("the next run binds it again", result and result.rebound, 1)
+
+T.section("setupNew is rejected until begin has run, and begin is the library's restore")
+unrecorded()
+local refusal
+companions:setupNew({ keyed(5012, "porch") }):next(nil, function(err)
+  refusal = err
+end)
+T.eq("it is rejected", refusal, "begin has not run")
+T.eq("nothing is added", ShimPendingAdds(), 0)
+T.eq("a driver owes begin in OnDriverLateInit", companions.RESTORE, { method = "begin", phase = "OnDriverLateInit" })
+
+T.section("No way of failing records a need")
+do
+  local bind = C4.Bind
+  local function failing(name, setupProject, options)
+    unrecorded(setupProject and setupProject() or nil)
+    companions:begin({})
+    if setupProject then
+      Bind(ME, 5012, 500, 5002, "EXAMPLE_LIGHT")
+      run({ keyed(5012, "porch") })
+      C4:Unbind(500, 5002)
+      companions:forget({ "porch" })
+    end
+    C4.Bind = function() end
+    result = run({ keyed(5012, "porch") }, options)
+    C4.Bind = bind
+    T.eq(name .. ": it failed", result and result.failed, 1)
+    result = runNew({ keyed(5012, "porch") })
+    T.eq(name .. ": the next run sets it up", result and (result.rebound + result.spares + result.added), 1)
+  end
+  failing("a rebind to the companion it had", function()
+    return { [500] = existing("Pantry", KITCHEN) }
+  end)
+  unrecorded({ [500] = existing("Pantry", KITCHEN) })
+  companions:begin({})
+  C4.Bind = function() end
+  result = run({ keyed(5012, "porch") }, { spares = "room" })
+  C4.Bind = bind
+  T.eq("a spare's bind: it failed", result and result.failed, 1)
+  result = runNew({ keyed(5012, "porch") })
+  T.eq("a spare's bind: the next run sets it up", result and result.rebound, 1)
+end
+unrecorded()
+companions:begin({})
+local ended
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  ended = r
+end)
+ShimFireTimers()
+T.eq("an add that never answers fails", ended and ended.failed, 1)
+ShimAnswerAdds()
+T.truthy("and binds when it answers late", consumerOf(5012))
+result = runNew({ keyed(5012, "porch") })
+T.eq("the late one isn't recorded by its own run, so the next keeps it", result and result.kept, 1)
+result = runNew({ keyed(5012, "porch") })
+T.eq("and records it", result and result.kept, 0)
+
+T.section("A reset while a setup runs ends it")
+unrecorded()
+companions:begin({})
+ended, refreshed = nil, 0
+local addsAsked = 0
+local addDevice = C4.AddDevice
+C4.AddDevice = function(...)
+  addsAsked = addsAsked + 1
+  return addDevice(...)
+end
+companions:setupNew({ keyed(5012, "porch"), keyed(5013, "hall") }):next(function(r)
+  ended = r
+end)
+ShimAnswerAdds()
+companions:reset()
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+C4.AddDevice = addDevice
+T.eq("no add is asked for after it", addsAsked, 1)
+T.eq("it resolves with the one added before", ended and ended.added, 1)
+T.eq("nothing is added after it", consumerOf(5013), nil)
+T.eq("no companion is remembered", persist:get("Companions"), nil)
+companions:setupNew({ keyed(5014, "desk") }):next(function(r)
+  ended = r
+end)
+T.eq("an add under way at the reset", ShimPendingAdds(), 1)
+companions:reset()
+ShimAnswerAdds()
+for _ = 1, 20 do
+  ShimFireTimers()
+end
+T.eq("is left bound to nothing", consumerOf(5014), nil)
+T.eq("and remembered by nothing", persist:get("Companions"), nil)
+companions:setupNew({ keyed(5015, "stairs") })
+ShimFireTimers()
+companions:reset()
+ShimAnswerAdds()
+T.eq("an add that answers after its timeout and a reset binds nothing", consumerOf(5015), nil)
+T.eq("and is remembered by nothing", persist:get("Companions"), nil)
+
+T.section("A setup ended by forgetAll resolves, and the next records again")
+unrecorded()
+companions:begin({})
+ended, refreshed = nil, 0
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  ended = r
+end)
+companions:forgetAll()
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("it resolves", ended and ended.added, 1)
+T.eq("Navigators are refreshed", refreshed, 1)
+result = runNew({ keyed(5013, "hall") })
+T.eq("the next setup adds", result and result.added, 1)
+result = runNew({ keyed(5013, "hall") })
+T.eq("and records it", result and result.kept, 0)
+
+T.section("A companion added as a reset ends its setup still gets the second install")
+project()
+ShimSetDriverFiles({})
+restore = store({ stored = "older package", carried = CARRIED, version = "20261125" })
+tcp = F.captureTcpClient()
+do
+  local addDevice = C4.AddDevice
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(...)
+      ShimFiles("C4Z_ROOT/example_light")["driver.xml"] = "<devicedata><version>20261101</version></devicedata>"
+      return done(...)
+    end)
+  end
+  companions:setup({ need(5012) })
+  companions:reset()
+  ShimAnswerAdds()
+  C4.AddDevice = addDevice
+end
+T.eq("Director is asked to update it", updatesSent(tcp), 1)
+tcp.restore()
+restore()
+
+T.section("Taking a spare doesn't install the file again")
+project({ [500] = existing("Island", KITCHEN) })
+restore = store({ stored = "older package", running = "20261101", carried = CARRIED, version = "20261125" })
+tcp = F.captureTcpClient()
+run({ need(5012) }, { spares = "room" })
+T.eq("Director is asked to update it once, at the start", updatesSent(tcp), 1)
+tcp.restore()
+restore()
+
+T.section("A companion with two proxies is shown by its first")
+project()
+do
+  local addDevice = C4.AddDevice
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(id, info, ...)
+      if type(info) == "table" and info.ChildNodes then
+        table.insert(info.ChildNodes, { Name = "proxy", Value = tostring(id + 50), Attributes = {}, ChildNodes = {} })
+      end
+      return done(id, info, ...)
+    end)
+  end
+  run({ need(5012) })
+  C4.AddDevice = addDevice
+end
+light = consumerOf(5012)
+T.eq("its first proxy is shown in its room", shown, { string.format("%d %d false", KITCHEN, light + 1) })
+
+T.section("A file the store had, whose version wasn't known, is installed again once a companion is added from it")
+project()
+ShimSetDriverFiles({})
+restore = store({ stored = "older package", carried = CARRIED, version = "20261125" })
+tcp = F.captureTcpClient()
+do
+  local addDevice = C4.AddDevice
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(...)
+      ShimFiles("C4Z_ROOT/example_light")["driver.xml"] = "<devicedata><version>20261101</version></devicedata>"
+      return done(...)
+    end)
+  end
+  result = run({ need(5012) })
+  C4.AddDevice = addDevice
+end
+T.eq("one was added", result and result.added, 1)
+T.eq("Director is asked to update it", updatesSent(tcp), 1)
+T.eq("the store has the carried copy", ShimFiles("C4Z_ROOT")[LIGHT], CARRIED)
+tcp.restore()
+restore()
 
 T.finish()
