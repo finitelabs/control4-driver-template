@@ -1,7 +1,7 @@
 -- Every driver restores each library it loads that keeps saved state, in the init that library names in its
--- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events and lib.companions from OnDriverLateInit. A host
--- in the embedded_drivers answer loads lib.companions, whose begin installs the drivers it embeds. The template owns
--- this file.
+-- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events, lib.companions and lib.embedded from
+-- OnDriverLateInit. A host in the embedded_drivers answer loads lib.embedded, whose install installs the drivers it
+-- embeds. The template owns this file.
 --
 -- For each drivers/*/driver.lua, test/driver_restores_probe.lua loads the driver in a fresh process, as its OSS
 -- build compiles it, and runs OnDriverInit and OnDriverLateInit. Loading such a library is what owes its restore,
@@ -143,11 +143,11 @@ for _, folder in ipairs(folders) do
       T.check(folder .. ": loads no library with a restore, so owes none", true)
     end
     if hosts[folder] then
-      local companions = false
+      local embedded = false
       for _, restore in ipairs(seen.restores) do
-        companions = companions or restore.name == "lib.companions"
+        embedded = embedded or restore.name == "lib.embedded"
       end
-      T.check(folder .. ": embeds drivers, so loads lib.companions, whose begin installs them", companions)
+      T.check(folder .. ": embeds drivers, so loads lib.embedded, whose install installs them", embedded)
     end
   end
 end

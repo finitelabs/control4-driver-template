@@ -29,7 +29,7 @@ src/lib/companions.lua
 src/lib/conditionals.lua
 src/lib/driver-filenames.lua
 src/lib/drivercentral.lua
-src/lib/embedded-drivers.lua
+src/lib/embedded.lua
 src/lib/events.lua
 src/lib/expression-sandbox.lua
 src/lib/expressions.lua

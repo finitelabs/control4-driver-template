@@ -610,7 +610,7 @@ def embedded_answer(render):
 
 def embedded(render):
     """A host in embedded_drivers ships each driver it names under c4z/, as that driver's own build made it, and its
-    build's lib.embedded-drivers names each of them under the host's package."""
+    build's lib.embedded names each of them under the host's package."""
     pairs = embedded_answer(render)
     if not pairs:
         print("This render embeds no driver.")
@@ -628,14 +628,14 @@ def embedded(render):
             files = members(render, out / host_archive)
             if build == "drivercentral":
                 problems += encryption_problems(out / host_archive, files)
-            built = (render / "build" / build / "src" / "lib" / "embedded-drivers.lua").read_text(encoding="utf-8")
+            built = (render / "build" / build / "src" / "lib" / "embedded.lua").read_text(encoding="utf-8")
             listed = re.search(r'\["' + re.escape(host_archive) + r'"\]\s*=\s*\{([^}]*)\}', built)
             if not listed:
-                problems.append(f"the {build} build's lib.embedded-drivers has no {host_archive}")
+                problems.append(f"the {build} build's lib.embedded has no {host_archive}")
             for name in names.split(","):
                 archive = ElementTree.parse(render / "drivers" / name / "driver.c4zproj").getroot().get("name") + ".c4z"
                 if listed and f'"{archive}"' not in listed.group(1):
-                    problems.append(f"the {build} build's lib.embedded-drivers doesn't name {archive} for {host_archive}")
+                    problems.append(f"the {build} build's lib.embedded doesn't name {archive} for {host_archive}")
                 own = render / out / archive
                 if not own.exists():
                     problems.append(f"the {build} build made no {archive} of its own")

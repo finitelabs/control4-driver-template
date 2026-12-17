@@ -1088,57 +1088,6 @@ T.eq("Director is asked to update it once, at the start", updatesSent(tcp), 1)
 tcp.restore()
 restore()
 
-T.section("begin installs what this host embeds, from the item of its file with the lowest id only")
-do
-  local embedded = require("lib.embedded-drivers")
-  local installs = {}
-  local installDrivers = InstallDrivers
-  InstallDrivers = function(packages)
-    installs[#installs + 1] = packages
-    return resolve({})
-  end
-  local function begun(devices)
-    devices = devices or {}
-    devices[tostring(ME)] = { deviceName = "Hub", driverFileName = "example.c4z" }
-    unrecorded(devices)
-    installs = {}
-    companions:begin({})
-    return installs
-  end
-  embedded["example.c4z"] = { LIGHT, "example_lock.c4z" }
-  T.eq("a host alone in the project installs each file it embeds, with no body", begun(), {
-    { { name = LIGHT }, { name = "example_lock.c4z" } },
-  })
-  T.eq(
-    "so does the host item with the lowest id",
-    begun({ [ME + 1] = { deviceName = "Hub 2", driverFileName = "example.c4z" } }),
-    {
-      { { name = LIGHT }, { name = "example_lock.c4z" } },
-    }
-  )
-  T.eq(
-    "another host item installs nothing",
-    begun({ [ME - 1] = { deviceName = "Hub 0", driverFileName = "example.c4z" } }),
-    {}
-  )
-  begun()
-  installs = {}
-  companions:begin({})
-  T.eq("it installs at every start, not only the first", #installs, 1)
-  embedded["example.c4z"] = nil
-  T.eq("a driver that embeds nothing installs nothing", begun(), {})
-  InstallDrivers = function()
-    error("the store is gone")
-  end
-  embedded["example.c4z"] = { LIGHT }
-  unrecorded()
-  local ok = pcall(companions.begin, companions, { "porch" })
-  embedded["example.c4z"] = nil
-  T.eq("an install that raises doesn't stop begin", ok, true)
-  T.eq("which has started the record", persist:get("CompanionsSetUp"), { porch = true })
-  InstallDrivers = installDrivers
-end
-
 T.section("A companion with two proxies is shown by its first")
 project()
 do

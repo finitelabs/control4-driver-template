@@ -30,7 +30,7 @@ src/lib/conditionals.lua
 src/lib/diagnostics.lua
 src/lib/driver-filenames.lua
 src/lib/drivercentral.lua
-src/lib/embedded-drivers.lua
+src/lib/embedded.lua
 src/lib/events.lua
 src/lib/github-updater.lua
 src/lib/http.lua

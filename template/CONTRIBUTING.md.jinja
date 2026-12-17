@@ -71,8 +71,6 @@ with `copier update`.
 **Common libraries (`src/lib/`):**
 
 - `bindings.lua`: binding management
-- `embedded-drivers.lua`: the drivers each host embeds in its package, written
-  by the build from the `embedded_drivers` answer
 - `companions.lua`: gives each of a hub driver's bindings a companion driver,
   one at a time: the one it had, a spare, or a new one, named, shown in its own
   room and given this driver's update settings; records the devices set up, so
@@ -92,6 +90,8 @@ with `copier update`.
 - `drivercentral.lua`: the DriverCentral edition's license gate, which this
   repo's OSS-only build leaves out
 {%- endif %}
+- `embedded.lua`: installs the drivers a host embeds in its package, from a list
+  the build writes from the `embedded_drivers` answer
 - `events.lua`: event firing and management
 - `http.lua`: HTTP client wrapper
 - `logging.lua`: structured logging with configurable levels, the Log Level
@@ -539,20 +539,29 @@ its package. Each embedded driver also ships as its own `.c4z`, so
 `lib.driver-filenames` lists it and the OSS build's updater keeps an installed
 copy current.
 
-A host installs the drivers it embeds through `lib.companions`, and makes no
-install of its own: it loads `lib.companions` and calls
-`companions:begin(known)` at every start (see
-[Adding Companion Drivers](#adding-companion-drivers)). `begin` installs each
-driver the host embeds, from the item of the host's file with the lowest id, so
-a project with many of them checks once. A driver is installed only when the
-controller doesn't have it yet, or when the project's devices run an older
-version than the host, so updating the host also updates those drivers. The
-build writes the list, `lib.embedded-drivers`, from the `embedded_drivers`
-answer under the names each driver is packaged as. `lib.companions` also
-installs each companion's driver file before adding any companions.
-`test/test_driver_restores.lua` fails a host that doesn't load `lib.companions`,
-and `test/test_embedded_drivers.lua` any driver code outside `src/lib/` that
-calls `InstallDrivers`, which the GitHub updater uses to install downloads.
+A host installs the drivers it embeds with `lib.embedded`, and makes no install
+of its own: it calls `embedded:install()` at every start, from
+`OnDriverLateInit`.
+
+```lua
+local embedded = require("lib.embedded")
+
+function OnDriverLateInit()
+  embedded:install()
+end
+```
+
+`install` installs each driver the host embeds, from the item of the host's file
+with the lowest id, so a project with many of them checks once. A driver is
+installed only when the controller doesn't have it yet, or when the project's
+devices run an older version than the host, so updating the host also updates
+those drivers. The build writes the list into `lib.embedded` from the
+`embedded_drivers` answer, under the names each driver is packaged as.
+`lib.companions` also installs each companion's driver file before adding any
+companions. `test/test_driver_restores.lua` fails a host that doesn't load
+`lib.embedded`, and `test/test_embedded_drivers.lua` any driver code outside
+`src/lib/` that calls `InstallDrivers`, which the GitHub updater uses to install
+downloads.
 {%- endif %}
 
 ## Writing Tests
@@ -691,7 +700,7 @@ A library that keeps saved state names, in its `RESTORE` field, the restore a
 driver owes it and the init that restore belongs in. `lib.values` and
 `lib.bindings` want `restoreValues()` and `restoreBindings()` in `OnDriverInit`,
 `lib.events` wants `restoreEvents()` in `OnDriverLateInit`, and `lib.companions`
-wants `begin(known)` there too.
+and `lib.embedded` want `begin(known)` and `install()` there too.
 
 `test/test_driver_restores.lua` holds every driver to them. For each
 `drivers/*/driver.lua`, `test/driver_restores_probe.lua` loads the OSS build in
@@ -722,15 +731,14 @@ part it is for, the same at every start and different for each need.
 Every driver that loads `lib.companions` calls `companions:begin(known)` at
 every start, from `OnDriverLateInit`, before any other call to it. The library
 restores test fails a driver that never calls it, and `setupNew` is rejected
-until it has run. Only the first call starts the record, and until then nothing
-is recorded; every call installs the drivers a host embeds (see Embedded
-Drivers, for a repo that has them). It records `known`, the keys of the devices
-the item already has, read from what persists, such as its bindings or a record
-the driver kept itself, never from the network. An item updated from a version
-with no record has its devices set up already, by hand or not at all, and so an
-update adds nothing. A new item has no devices yet and records none. A reboot, a
-restored project or a file replaced in Composer finds the record kept, so none
-of them adds anything either.
+until it has run. Only the first call does anything, and only it starts the
+record: until then nothing is recorded. It records `known`, the keys of the
+devices the item already has, read from what persists, such as its bindings or a
+record the driver kept itself, never from the network. An item updated from a
+version with no record has its devices set up already, by hand or not at all,
+and so an update adds nothing. A new item has no devices yet and records none. A
+reboot, a restored project or a file replaced in Composer finds the record kept,
+so none of them adds anything either.
 
 ```lua
 function OnDriverLateInit()
