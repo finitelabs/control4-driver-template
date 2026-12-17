@@ -133,7 +133,7 @@ class CarriedDriversTest(unittest.TestCase):
             "_commit: v1\nembedded_drivers: hub:hub_light,gone other:x\n",
             encoding="utf-8",
         )
-        for folder, name in [("hub", "hub"), ("hub_light", "hub.light")]:
+        for folder, name in [("hub", "hub.main"), ("hub_light", "hub.light")]:
             (root / "drivers" / folder).mkdir(parents=True)
             (root / "drivers" / folder / "driver.c4zproj").write_text(
                 f'<Driver type="c4z" name="{name}" squishLua="true">',
@@ -142,7 +142,20 @@ class CarriedDriversTest(unittest.TestCase):
         pairs = preprocess.embedded_pairs(root / ".copier-answers.yml")
         self.assertEqual(pairs, [("hub", ["hub_light", "gone"]), ("other", ["x"])])
         self.assertEqual(
-            preprocess.carried_drivers(root / "drivers", pairs), {"hub": ["hub.light"]}
+            preprocess.carried_drivers(root / "drivers", pairs),
+            {"hub.main": ["hub.light"]},
+        )
+
+    def test_reads_an_answer_folded_onto_more_lines_and_merges_a_host(self):
+        root = self._tmp()
+        (root / ".copier-answers.yml").write_text(
+            "_commit: v1\nembedded_drivers: hub:hub_light other:x\n"
+            "  hub:hub_lock\nfixed: true\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            preprocess.embedded_pairs(root / ".copier-answers.yml"),
+            [("hub", ["hub_light", "hub_lock"]), ("other", ["x"])],
         )
 
     def test_no_answer_carries_nothing(self):

@@ -600,11 +600,24 @@ def ui_page(render):
     return report(problems, "A page that embeds lib/ui ships the kit and its components inline in every distribution, the dev login in OSS only")
 
 
+def embedded_answer(render):
+    """The embedded_drivers answer's pairs, a long answer folded onto indented lines included."""
+    value, found = [], False
+    for line in (render / ".copier-answers.yml").read_text(encoding="utf-8").splitlines():
+        if found and line[:1] in (" ", "\t") and line.strip():
+            value.append(line.strip())
+        elif found:
+            break
+        elif line.startswith("embedded_drivers:"):
+            found = True
+            value.append(line[len("embedded_drivers:") :].strip())
+    return " ".join(value).strip("'\"").split()
+
+
 def embedded(render):
-    """A host in embedded_drivers ships each driver it names under c4z/, as that driver's own build made it."""
-    answers = (render / ".copier-answers.yml").read_text(encoding="utf-8")
-    match = re.search(r"^embedded_drivers:\s*['\"]?([^'\"\n]*)", answers, re.MULTILINE)
-    pairs = match.group(1).split() if match else []
+    """A host in embedded_drivers ships each driver it names under c4z/, as that driver's own build made it, and its
+    build's lib.carried-drivers names each of them under the host's package."""
+    pairs = embedded_answer(render)
     if not pairs:
         print("This render embeds no driver.")
         return 0
@@ -620,8 +633,15 @@ def embedded(render):
             files = members(render, out / f"{host}.c4z")
             if build == "drivercentral":
                 problems += encryption_problems(out / f"{host}.c4z", files)
+            carried = (render / "build" / build / "src" / "lib" / "carried-drivers.lua").read_text(encoding="utf-8")
+            host_archive = ElementTree.parse(render / "drivers" / host / "driver.c4zproj").getroot().get("name") + ".c4z"
+            listed = re.search(r'\["' + re.escape(host_archive) + r'"\]\s*=\s*\{([^}]*)\}', carried)
+            if not listed:
+                problems.append(f"the {build} build's lib.carried-drivers has no {host_archive}")
             for name in names.split(","):
                 archive = ElementTree.parse(render / "drivers" / name / "driver.c4zproj").getroot().get("name") + ".c4z"
+                if listed and f'"{archive}"' not in listed.group(1):
+                    problems.append(f"the {build} build's lib.carried-drivers doesn't name {archive} for {host_archive}")
                 own = render / out / archive
                 if not own.exists():
                     problems.append(f"the {build} build made no {archive} of its own")

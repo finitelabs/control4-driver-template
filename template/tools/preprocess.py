@@ -512,19 +512,26 @@ def expand_variants(drivers_dir: Path) -> None:
 def embedded_pairs(answers: Path) -> list[tuple[str, list[str]]]:
     """
     The `embedded_drivers` answer in `.copier-answers.yml`: each host's driver
-    folder and the folders of the drivers it carries; none without an answers
-    file or an answer.
+    folder and the folders of the drivers it carries, a host named twice once;
+    none without an answers file or an answer. A long answer is folded onto
+    indented lines, which are part of it.
     """
     if not answers.is_file():
         return []
-    match = re.search(
-        r"^embedded_drivers:\s*['\"]?([^'\"\n]*)", answers.read_text(), re.MULTILINE
-    )
-    pairs = []
-    for pair in (match.group(1) if match else "").split():
+    value, found = [], False
+    for line in answers.read_text().splitlines():
+        if found and line[:1] in (" ", "\t") and line.strip():
+            value.append(line.strip())
+        elif found:
+            break
+        elif line.startswith("embedded_drivers:"):
+            found = True
+            value.append(line[len("embedded_drivers:") :].strip())
+    pairs: dict[str, list[str]] = {}
+    for pair in " ".join(value).strip("'\"").split():
         host, _, names = pair.partition(":")
-        pairs.append((host, names.split(",")))
-    return pairs
+        pairs.setdefault(host, []).extend(n for n in names.split(",") if n)
+    return list(pairs.items())
 
 
 def carried_drivers(

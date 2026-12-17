@@ -1,6 +1,7 @@
 -- Every driver restores each library it loads that keeps saved state, in the init that library names in its
--- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events and lib.companions from OnDriverLateInit. The
--- template owns this file.
+-- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events and lib.companions from OnDriverLateInit. A host
+-- in the embedded_drivers answer loads lib.companions, whose begin installs the drivers it carries. The template owns
+-- this file.
 --
 -- For each drivers/*/driver.lua, test/driver_restores_probe.lua loads the driver in a fresh process, as its OSS
 -- build compiles it, and runs OnDriverInit and OnDriverLateInit. Loading such a library is what owes its restore,
@@ -95,6 +96,26 @@ end
 pipe:close()
 table.sort(folders)
 
+-- The hosts in the embedded_drivers answer, which a long answer folds onto indented lines.
+local hosts = {}
+local answers = io.open(root .. "/.copier-answers.yml")
+if answers then
+  local found, value = false, {}
+  for line in answers:lines() do
+    if found and line:match("^%s+%S") then
+      value[#value + 1] = line
+    elseif found then
+      break
+    elseif line:match("^embedded_drivers:") then
+      found, value[1] = true, line:sub(#"embedded_drivers:" + 1)
+    end
+  end
+  answers:close()
+  for host in table.concat(value, " "):gsub("['\"]", ""):gmatch("([^%s:]+):%S+") do
+    hosts[host] = true
+  end
+end
+
 if #folders == 0 then
   print("No drivers/*/driver.lua: nothing to prove.")
   T.finish()
@@ -130,6 +151,13 @@ for _, folder in ipairs(folders) do
     end
     if #seen.restores == 0 then
       T.check(folder .. ": loads no library with a restore, so owes none", true)
+    end
+    if hosts[folder] then
+      local companions = false
+      for _, restore in ipairs(seen.restores) do
+        companions = companions or restore.name == "lib.companions"
+      end
+      T.check(folder .. ": carries drivers, so loads lib.companions, whose begin installs them", companions)
     end
   end
 end

@@ -366,6 +366,7 @@ T.eq("the others get their companions, and nothing counts as failed", result, {
   unwanted = 2,
   failed = 0,
   missing = {},
+  stopped = false,
 })
 T.truthy("the ones wanted are bound", consumerOf(5013) and consumerOf(5014))
 T.eq("the ones turned down have nothing", consumerOf(5012) or consumerOf(5015), nil)
@@ -885,7 +886,7 @@ for _ = 1, 20 do
 end
 C4.AddDevice = addDevice
 T.eq("no add is asked for after it", addsAsked, 1)
-T.eq("it resolves with the one added before", ended and ended.added, 1)
+T.eq("it resolves with the one added before, as stopped", ended and { ended.added, ended.stopped }, { 1, true })
 T.eq("nothing is added after it", consumerOf(5013), nil)
 T.eq("no companion is remembered", persist:get("Companions"), nil)
 companions:setupNew({ keyed(5014, "desk") }):next(function(r)
@@ -906,7 +907,106 @@ ShimAnswerAdds()
 T.eq("an add that answers after its timeout and a reset binds nothing", consumerOf(5015), nil)
 T.eq("and is remembered by nothing", persist:get("Companions"), nil)
 
-T.section("A setup ended by forgetAll resolves, and the next records again")
+T.section("A need kept after a reset remembers nothing")
+unrecorded({ [500] = existing("Island", KITCHEN) })
+companions:begin({})
+Bind(ME, 5013, 500, 5002, "EXAMPLE_LIGHT")
+persist:set("Companions", nil)
+ended = nil
+companions:setupNew({ keyed(5012, "porch"), keyed(5013, "hall") }):next(function(r)
+  ended = r
+end)
+ShimAnswerAdds()
+companions:reset()
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("the run stops before the kept need", ended and { ended.kept, ended.stopped }, { 0, true })
+T.eq("so nothing is remembered", persist:get("Companions"), nil)
+
+T.section("A setup asked for straight after a reset runs, and the one it ended doesn't touch it")
+unrecorded()
+companions:begin({})
+local first, second
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  first = r
+end)
+companions:reset()
+companions:setupNew({ keyed(5013, "hall") }):next(function(r)
+  second = r
+end, function(err)
+  second = err
+end)
+T.eq("it isn't refused", type(second), "nil")
+T.eq("both adds are asked for", ShimPendingAdds(), 2)
+ShimAnswerAdds()
+T.eq("the first resolves as stopped", first and first.stopped, true)
+T.eq("the second is still running", companions.running, true)
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("the second adds and records its device", second and { second.added, second.stopped }, { 1, false })
+T.eq("the first's companion is left bound to nothing", consumerOf(5012), nil)
+result = runNew({ keyed(5013, "hall") })
+T.eq("the second's device is recorded", result and result.kept, 0)
+
+T.section("A reset inside progress or wanted ends the run there")
+unrecorded({ [500] = existing("Island", KITCHEN) })
+companions:begin({})
+Bind(ME, 5012, 500, 5002, "EXAMPLE_LIGHT")
+persist:set("Companions", nil)
+result = run({ keyed(5012, "porch") }, {
+  progress = function()
+    companions:reset()
+  end,
+})
+T.eq("a reset in progress keeps no need", result and { result.kept, result.stopped }, { 0, true })
+T.eq("and remembers nothing", persist:get("Companions"), nil)
+unrecorded()
+companions:begin({})
+do
+  local asked, addDevice = 0, C4.AddDevice
+  C4.AddDevice = function(...)
+    asked = asked + 1
+    return addDevice(...)
+  end
+  result = run({ keyed(5012, "porch") }, {
+    wanted = function()
+      companions:reset()
+      return true
+    end,
+  })
+  C4.AddDevice = addDevice
+  T.eq("a reset in wanted adds nothing", result and { result.added, result.stopped }, { 0, true })
+  T.eq("no add is asked for", asked, 0)
+end
+
+T.section("A need whose binding a late add took isn't recorded, and forget before begin records nothing")
+unrecorded()
+companions:begin({})
+companions:setupNew({ keyed(5012, "porch") })
+ShimFireTimers()
+ended = nil
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  ended = r
+end)
+ShimAnswerAdds()
+for _ = 1, 20 do
+  ShimFireTimers()
+end
+T.eq("the second run's add found the binding taken", ended and ended.failed, 1)
+C4:Unbind(consumerOf(5012), 5002)
+result = runNew({ keyed(5012, "porch") })
+T.eq("so the next run sets it up again", result and result.rebound + result.added, 1)
+unrecorded()
+companions:forget({ "porch" })
+companions:begin({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("forget before begin doesn't start the record", result and result.added, 0)
+
+T.section("A setup during which forgetAll ran resolves, and the next records again")
 unrecorded()
 companions:begin({})
 ended, refreshed = nil, 0
@@ -966,6 +1066,8 @@ do
     return resolve({})
   end
   local function begun(devices)
+    devices = devices or {}
+    devices[tostring(ME)] = { deviceName = "Hub", driverFileName = "example.c4z" }
     unrecorded(devices)
     installs = {}
     companions:begin({})
