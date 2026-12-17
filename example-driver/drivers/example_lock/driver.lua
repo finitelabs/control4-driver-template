@@ -177,6 +177,12 @@ function OnDriverLateInit()
   --#endif
 end
 
+function OnDriverDestroyed()
+  log:trace("OnDriverDestroyed()")
+  -- First, before the transport goes: a driver update tears it down, and that is no lost lock.
+  lock:stop()
+end
+
 function OPC.Driver_Status(propertyValue)
   log:trace("OPC.Driver_Status('%s')", propertyValue)
   if not gInitialized then

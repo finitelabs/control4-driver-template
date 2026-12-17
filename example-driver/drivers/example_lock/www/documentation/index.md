@@ -156,8 +156,11 @@ for it, and any refused user change of the last day with its reason.
 
 # <span style="color:#17BCF2">Programming</span>
 
-Events: Online, Offline, Locked, Unlocked, Jammed, Low battery (at most once a
-day), Command confirmed, Command failed and Code used.
+Events: Online, Offline, Low battery (at most once a day), Command confirmed,
+Command failed and Code used. The Lock proxy fires its own for each change:
+Locked and Unlocked, Locked Manually or Locked Proxy (and Unlocked Manually or
+Unlocked Proxy) as the change was made at the door or by Control4, and Fault
+when the lock jams.
 
 Conditionals: is online, is locked, is unlocked, is jammed and has low battery.
 
