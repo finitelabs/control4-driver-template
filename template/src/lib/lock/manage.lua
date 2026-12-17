@@ -230,6 +230,14 @@ function Manage:start()
   self:_status()
 end
 
+--- From lock:rebound(): another lock is bound, so nothing read of the last one is shown or kept: its users, the
+--- IDs given its keys, and its refusals in History.
+function Manage:forget()
+  self.ids, self.nextId = {}, 0
+  self.refusals = {}
+  self:start()
+end
+
 --- From each report: the first one after start or a loss reads the users, as does the next after a failed read,
 --- so Control4 knows whether to offer Users before Manage Lock opens.
 --- @param first boolean

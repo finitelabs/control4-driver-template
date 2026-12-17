@@ -298,6 +298,27 @@ function Lock:used(user, operation)
   Programming.fire("code_used")
 end
 
+--- The adapter now speaks for another lock. Nothing shown or kept of the last one stays: its status, battery and
+--- low-battery alert of the day, code uses, users and History. Call it before the new lock's first report.
+function Lock:rebound()
+  if self.stopped then
+    return
+  end
+  -- A change held for its source was the last lock's.
+  self.held = nil
+  CancelTimer(self.holdTimer)
+  if self.online then
+    self:_offline("another lock was chosen")
+    Programming.fire("offline")
+  end
+  self.sources = Sources.tracker()
+  self.battery:forget()
+  self.proxy.told.band = nil
+  Surface.battery(nil, nil)
+  Surface.code("", "")
+  self.manager:forget()
+end
+
 --- The backend's users changed outside Control4.
 function Lock:usersChanged()
   self.manager:usersChanged()
