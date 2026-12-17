@@ -425,7 +425,8 @@ function Companions:setup(needs, options)
 end
 
 --- The room a device's name names: the room whose name is in it as whole words, the longest when several are, case
---- and punctuation ignored, as "Master Bathroom" for "Master Bathroom Floor". Nil when none is. For a need's `room`.
+--- and punctuation ignored, as "Master Bathroom" for "Master Bathroom Floor", the lowest id among rooms of one name.
+--- Nil when none is. For a need's `room`.
 --- @param name string
 --- @return integer|nil roomId
 function Companions.roomNamed(name)
@@ -436,8 +437,10 @@ function Companions.roomNamed(name)
   local best, length
   for id, room in pairs(C4:GetDevicesByC4iName("roomdevice.c4i") or {}) do
     local named = words(room)
-    if named ~= "" and wanted:find(" " .. named .. " ", 1, true) and (length == nil or #named > length) then
-      best, length = tointeger(id), #named
+    id = tointeger(id)
+    local longer = length == nil or #named > length or (#named == length and id < best)
+    if named ~= "" and wanted:find(" " .. named .. " ", 1, true) and longer then
+      best, length = id, #named
     end
   end
   return best

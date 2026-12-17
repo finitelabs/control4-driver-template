@@ -1107,12 +1107,23 @@ ShimSetDevices({
   [11] = { deviceName = "Master Bathroom", driverFileName = "roomdevice.c4i" },
   [12] = { deviceName = "Den", driverFileName = "roomdevice.c4i" },
   [13] = { deviceName = "Kid's Room", driverFileName = "roomdevice.c4i" },
+  [15] = { deviceName = "Bedroom", driverFileName = "roomdevice.c4i" },
+  [14] = { deviceName = "Bedroom", driverFileName = "roomdevice.c4i" },
 })
+T.eq("of two rooms of one name, the lowest id", companions.roomNamed("Bedroom Lamp"), 14)
 T.eq("the longest of two that match", companions.roomNamed("Master Bathroom Floor"), 11)
 T.eq("case ignored", companions.roomNamed("bathroom heat"), 10)
 T.eq("not inside a word", companions.roomNamed("Garden Lights"), nil)
 T.eq("punctuation ignored", companions.roomNamed("Kid's Room: Floor"), 13)
 T.eq("none", companions.roomNamed("Sunroom"), nil)
+for _, ids in ipairs({ { 900014, 900015 }, { 70031, 1031 }, { 2047, 513 } }) do
+  local low, high = math.min(ids[1], ids[2]), math.max(ids[1], ids[2])
+  ShimSetDevices({
+    [ids[2]] = { deviceName = "Office", driverFileName = "roomdevice.c4i" },
+    [ids[1]] = { deviceName = "Office", driverFileName = "roomdevice.c4i" },
+  })
+  T.eq("and with ids " .. low .. " and " .. high, companions.roomNamed("Office Light"), low)
+end
 
 T.section("markGone renames the companion of a device that is gone, once, and takes it off when it is back")
 project({ [500] = existing("Island", KITCHEN), [510] = existing("Pantry", KITCHEN) })
