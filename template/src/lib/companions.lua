@@ -370,6 +370,9 @@ function Companions:setup(needs, options)
       return nextNeed()
     end
     return add(need):next(function(added)
+      if added then
+        addedFrom[need.file] = unknown[need.file] or nil
+      end
       if added and epoch ~= started then
         log:info("Companions: reset while %s was added; it is left bound to nothing", added.id)
         return finish()
@@ -380,7 +383,6 @@ function Companions:setup(needs, options)
         return nextNeed()
       end
       taken[added.id] = true
-      addedFrom[need.file] = unknown[need.file] or nil
       ShowInRoom(added.proxy or added.id, roomOf(need))
       if boundTo(need.binding) ~= nil then
         -- An earlier add for this binding answered late and took it while this one was asked for.

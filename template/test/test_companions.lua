@@ -868,6 +868,12 @@ T.section("A reset while a setup runs ends it")
 unrecorded()
 companions:begin({})
 ended, refreshed = nil, 0
+local addsAsked = 0
+local addDevice = C4.AddDevice
+C4.AddDevice = function(...)
+  addsAsked = addsAsked + 1
+  return addDevice(...)
+end
 companions:setupNew({ keyed(5012, "porch"), keyed(5013, "hall") }):next(function(r)
   ended = r
 end)
@@ -877,6 +883,8 @@ for _ = 1, 20 do
   ShimAnswerAdds()
   ShimFireTimers()
 end
+C4.AddDevice = addDevice
+T.eq("no add is asked for after it", addsAsked, 1)
 T.eq("it resolves with the one added before", ended and ended.added, 1)
 T.eq("nothing is added after it", consumerOf(5013), nil)
 T.eq("no companion is remembered", persist:get("Companions"), nil)
@@ -916,6 +924,28 @@ result = runNew({ keyed(5013, "hall") })
 T.eq("the next setup adds", result and result.added, 1)
 result = runNew({ keyed(5013, "hall") })
 T.eq("and records it", result and result.kept, 0)
+
+T.section("A companion added as a reset ends its setup still gets the second install")
+project()
+ShimSetDriverFiles({})
+restore = store({ stored = "older package", carried = CARRIED, version = "20261125" })
+tcp = F.captureTcpClient()
+do
+  local addDevice = C4.AddDevice
+  function C4:AddDevice(file, room, name, done)
+    return addDevice(self, file, room, name, function(...)
+      ShimFiles("C4Z_ROOT/example_light")["driver.xml"] = "<devicedata><version>20261101</version></devicedata>"
+      return done(...)
+    end)
+  end
+  companions:setup({ need(5012) })
+  companions:reset()
+  ShimAnswerAdds()
+  C4.AddDevice = addDevice
+end
+T.eq("Director is asked to update it", updatesSent(tcp), 1)
+tcp.restore()
+restore()
 
 T.section("Taking a spare doesn't install the file again")
 project({ [500] = existing("Island", KITCHEN) })
