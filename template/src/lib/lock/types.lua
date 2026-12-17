@@ -170,6 +170,10 @@ Types.API = 1
 --   A code use: `user` used their code at the lock. Names the change it made, and fires Code used. A use may come
 --   up to 750 ms after the change: a change nothing names reaches the proxy only then, so History names it once.
 --
+-- lock:rebound()
+--   The adapter now speaks for another lock, as when the installer chooses a different one. Nothing of the last
+--   lock stays: its status, battery, code uses, users and History. Call it before the new lock's first report.
+--
 -- lock:usersChanged()
 --   The backend's users changed outside Control4. Users is read again.
 --

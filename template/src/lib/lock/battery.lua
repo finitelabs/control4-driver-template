@@ -64,6 +64,12 @@ function Battery:heard(percent, low)
   return changed
 end
 
+--- Forget the last lock's battery, its alert today included: another lock is bound.
+function Battery:forget()
+  self.percent, self.band, self.low = nil, nil, nil
+  persist:set(DAY_KEY, nil)
+end
+
 --- The alert, unless it went today.
 --- @private
 function Battery:_alert()
