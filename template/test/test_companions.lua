@@ -808,6 +808,124 @@ T.eq("it failed", result and result.failed, 1)
 result = runNew({ keyed(5012, "porch") })
 T.eq("the next run binds it again", result and result.rebound, 1)
 
+T.section("setupNew is rejected until begin has run, and begin is the library's restore")
+unrecorded()
+local refusal
+companions:setupNew({ keyed(5012, "porch") }):next(nil, function(err)
+  refusal = err
+end)
+T.eq("it is rejected", refusal, "begin has not run")
+T.eq("nothing is added", ShimPendingAdds(), 0)
+T.eq("a driver owes begin in OnDriverLateInit", companions.RESTORE, { method = "begin", phase = "OnDriverLateInit" })
+
+T.section("No way of failing records a need")
+do
+  local bind = C4.Bind
+  local function failing(name, setupProject, options)
+    unrecorded(setupProject and setupProject() or nil)
+    companions:begin({})
+    if setupProject then
+      Bind(ME, 5012, 500, 5002, "EXAMPLE_LIGHT")
+      run({ keyed(5012, "porch") })
+      C4:Unbind(500, 5002)
+      companions:forget({ "porch" })
+    end
+    C4.Bind = function() end
+    result = run({ keyed(5012, "porch") }, options)
+    C4.Bind = bind
+    T.eq(name .. ": it failed", result and result.failed, 1)
+    result = runNew({ keyed(5012, "porch") })
+    T.eq(name .. ": the next run sets it up", result and (result.rebound + result.spares + result.added), 1)
+  end
+  failing("a rebind to the companion it had", function()
+    return { [500] = existing("Pantry", KITCHEN) }
+  end)
+  unrecorded({ [500] = existing("Pantry", KITCHEN) })
+  companions:begin({})
+  C4.Bind = function() end
+  result = run({ keyed(5012, "porch") }, { spares = "room" })
+  C4.Bind = bind
+  T.eq("a spare's bind: it failed", result and result.failed, 1)
+  result = runNew({ keyed(5012, "porch") })
+  T.eq("a spare's bind: the next run sets it up", result and result.rebound, 1)
+end
+unrecorded()
+companions:begin({})
+local ended
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  ended = r
+end)
+ShimFireTimers()
+T.eq("an add that never answers fails", ended and ended.failed, 1)
+ShimAnswerAdds()
+T.truthy("and binds when it answers late", consumerOf(5012))
+result = runNew({ keyed(5012, "porch") })
+T.eq("the late one isn't recorded by its own run, so the next keeps it", result and result.kept, 1)
+result = runNew({ keyed(5012, "porch") })
+T.eq("and records it", result and result.kept, 0)
+
+T.section("A reset while a setup runs ends it")
+unrecorded()
+companions:begin({})
+ended, refreshed = nil, 0
+companions:setupNew({ keyed(5012, "porch"), keyed(5013, "hall") }):next(function(r)
+  ended = r
+end)
+ShimAnswerAdds()
+companions:reset()
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("it resolves with the one added before", ended and ended.added, 1)
+T.eq("nothing is added after it", consumerOf(5013), nil)
+T.eq("no companion is remembered", persist:get("Companions"), nil)
+companions:setupNew({ keyed(5014, "desk") }):next(function(r)
+  ended = r
+end)
+T.eq("an add under way at the reset", ShimPendingAdds(), 1)
+companions:reset()
+ShimAnswerAdds()
+for _ = 1, 20 do
+  ShimFireTimers()
+end
+T.eq("is left bound to nothing", consumerOf(5014), nil)
+T.eq("and remembered by nothing", persist:get("Companions"), nil)
+companions:setupNew({ keyed(5015, "stairs") })
+ShimFireTimers()
+companions:reset()
+ShimAnswerAdds()
+T.eq("an add that answers after its timeout and a reset binds nothing", consumerOf(5015), nil)
+T.eq("and is remembered by nothing", persist:get("Companions"), nil)
+
+T.section("A setup ended by forgetAll resolves, and the next records again")
+unrecorded()
+companions:begin({})
+ended, refreshed = nil, 0
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  ended = r
+end)
+companions:forgetAll()
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("it resolves", ended and ended.added, 1)
+T.eq("Navigators are refreshed", refreshed, 1)
+result = runNew({ keyed(5013, "hall") })
+T.eq("the next setup adds", result and result.added, 1)
+result = runNew({ keyed(5013, "hall") })
+T.eq("and records it", result and result.kept, 0)
+
+T.section("Taking a spare doesn't install the file again")
+project({ [500] = existing("Island", KITCHEN) })
+restore = store({ stored = "older package", running = "20261101", carried = CARRIED, version = "20261125" })
+tcp = F.captureTcpClient()
+run({ need(5012) }, { spares = "room" })
+T.eq("Director is asked to update it once, at the start", updatesSent(tcp), 1)
+tcp.restore()
+restore()
+
 T.section("A companion with two proxies is shown by its first")
 project()
 do

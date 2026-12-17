@@ -1,6 +1,6 @@
 -- Every driver restores each library it loads that keeps saved state, in the init that library names in its
--- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events from OnDriverLateInit. The template owns this
--- file.
+-- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events and lib.companions from OnDriverLateInit. The
+-- template owns this file.
 --
 -- For each drivers/*/driver.lua, test/driver_restores_probe.lua loads the driver in a fresh process, as its OSS
 -- build compiles it, and runs OnDriverInit and OnDriverLateInit. Loading such a library is what owes its restore,

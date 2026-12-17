@@ -681,7 +681,8 @@ Promote either one into the template only once a second driver needs it.
 A library that keeps saved state names, in its `RESTORE` field, the restore a
 driver owes it and the init that restore belongs in. `lib.values` and
 `lib.bindings` want `restoreValues()` and `restoreBindings()` in `OnDriverInit`,
-and `lib.events` wants `restoreEvents()` in `OnDriverLateInit`.
+`lib.events` wants `restoreEvents()` in `OnDriverLateInit`, and `lib.companions`
+wants `begin(known)` there too.
 
 `test/test_driver_restores.lua` holds every driver to them. For each
 `drivers/*/driver.lua`, `test/driver_restores_probe.lua` loads the OSS build in
@@ -710,15 +711,16 @@ part it is for, the same at every start and different for each need.
 - Neither runs while another setup does: the second is rejected.
 
 Every driver that loads `lib.companions` calls `companions:begin(known)` at
-every start, from `OnDriverLateInit`, before any other call to it; the library
-restores test holds it to that. Only the first call does anything, and only it
-starts the record: until then nothing is recorded. It records `known`, the keys
-of the devices the item already has, read from what persists, such as its
-bindings or a record the driver kept itself, never from the network. An item
-updated from a version with no record has its devices set up already, by hand or
-not at all, and so an update adds nothing. A new item has no devices yet and
-records none. A reboot, a restored project or a file replaced in Composer finds
-the record kept, so none of them adds anything either.
+every start, from `OnDriverLateInit`, before any other call to it. The library
+restores test fails a driver that never calls it, and `setupNew` is rejected
+until it has run. Only the first call does anything, and only it starts the
+record: until then nothing is recorded. It records `known`, the keys of the
+devices the item already has, read from what persists, such as its bindings or a
+record the driver kept itself, never from the network. An item updated from a
+version with no record has its devices set up already, by hand or not at all,
+and so an update adds nothing. A new item has no devices yet and records none. A
+reboot, a restored project or a file replaced in Composer finds the record kept,
+so none of them adds anything either.
 
 ```lua
 function OnDriverLateInit()
@@ -734,7 +736,7 @@ end
 - `companions:forgetAll()`, for another device in the same item, forgets every
   device but not the companions, so one left bound to nothing is bound again.
 - `companions:reset()`, for Reset Driver, which deletes the bindings, forgets
-  both. Setup then runs again for every device.
+  both and ends a setup under way. Setup then runs again for every device.
 {%- if 'light' in vendor_modules.split() %}
 
 ## Writing a Light Driver

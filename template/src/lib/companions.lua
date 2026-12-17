@@ -57,6 +57,8 @@ Companions.RESTORE = { method = "begin", phase = "OnDriverLateInit" }
 local PERSIST_KEY = "Companions"
 -- The keys of the needs set up, as { [key] = true }. Stored empty, never nil, once begin has run.
 local RECORD_KEY = "CompanionsSetUp"
+-- Counts resets: a setup or an add started before the last one binds and remembers nothing more.
+local epoch = 0
 -- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5000
 local ADD_TIMEOUT_MS = 30000
@@ -69,11 +71,6 @@ end
 --- @return table<string, integer>
 local function remembered()
   return persist:get(PERSIST_KEY, {}) or {}
-end
-
---- @return table<string, boolean>
-local function record()
-  return persist:get(RECORD_KEY, {}) or {}
 end
 
 --- Records keys as set up, once begin has started the record.
@@ -195,7 +192,7 @@ end
 --- @return Deferred<{ id: integer, proxy: integer|nil }|nil, string> added Nil when the controller could not add the
 --- file; rejected when it never answered.
 local function add(need)
-  local d, settled = deferred.new(), false
+  local d, settled, started = deferred.new(), false, epoch
   local timer = "Companions.Add." .. tostring(need.binding)
   SetTimer(timer, ADD_TIMEOUT_MS, function()
     settled = true
@@ -218,7 +215,7 @@ local function add(need)
     end
     if settled then
       -- Counted as failed, it is still this binding's: it is given the binding now when that is still free.
-      if added then
+      if added and started == epoch then
         log:warn("Companions: %s was added as %s after its timeout", need.file, deviceId)
         ShowInRoom(added.proxy or added.id, roomOf(need))
         if boundTo(need.binding) == nil and unbound(added.id, need.consumer) and connect(need, added.id) then
@@ -246,7 +243,9 @@ end
 --- the next need. If that add answers later, its
 --- companion takes the binding if the binding is still free. Only spares are renamed, and only with `renameSpares`.
 --- No companion is unbound or removed. Navigators are refreshed at the end if anything was bound. Each need with a
---- `key` that ends with a companion on its binding is recorded as set up, for `setupNew`. A driver file with no
+--- `key` whose binding this run keeps or binds is recorded as set up, for `setupNew`; one a late add binds is recorded
+--- by the next run, which keeps it. A `reset` ends the run: no need after it is set up, and an add under way is left
+--- bound to nothing. A driver file with no
 --- companion in the project before is installed again at the end if one was added from it: the store's copy had no
 --- version to compare until then.
 --- @param needs CompanionNeed[]
@@ -259,6 +258,7 @@ function Companions:setup(needs, options)
   end
   self.running = true
   self.dropped = {}
+  local started = epoch
   --- @type CompanionResult
   local result = { kept = 0, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} }
   local done = deferred.new()
@@ -324,7 +324,7 @@ function Companions:setup(needs, options)
   local nextNeed
   nextNeed = function()
     local need = table.remove(pending, 1)
-    if not need then
+    if not need or epoch ~= started then
       return finish()
     end
     if options.progress then
@@ -370,6 +370,10 @@ function Companions:setup(needs, options)
       return nextNeed()
     end
     return add(need):next(function(added)
+      if added and epoch ~= started then
+        log:info("Companions: reset while %s was added; it is left bound to nothing", added.id)
+        return finish()
+      end
       if not added then
         missing[need.file] = true
         result.missing[#result.missing + 1] = need.file
@@ -414,12 +418,16 @@ end
 
 --- Sets up the needs whose key is not recorded as set up, as `setup` does: a device found for the first time. A need
 --- set up once is left alone after that, so a companion the integrator deletes is not added again by itself. A need
---- with no key is passed over. Run `setup` to set up every need, as an action.
+--- with no key is passed over. Run `setup` to set up every need, as an action. Rejected until `begin` has run, as
+--- every need would be new.
 --- @param needs CompanionNeed[]
 --- @param options? CompanionOptions
 --- @return Deferred<CompanionResult, string> result
 function Companions:setupNew(needs, options)
-  local saved, fresh = record(), {}
+  local saved, fresh = persist:get(RECORD_KEY), {}
+  if saved == nil then
+    return reject("begin has not run")
+  end
   for _, need in ipairs(needs) do
     if need.key ~= nil and not saved[need.key] then
       fresh[#fresh + 1] = need
@@ -462,9 +470,10 @@ function Companions:forgetAll()
   end
 end
 
---- Forgets the companion each binding had and every device set up, as at Reset Driver, which deletes the bindings:
---- their ids can be another device's next.
+--- Forgets the companion each binding had and every device set up, and ends a setup under way, as at Reset Driver,
+--- which deletes the bindings: their ids can be another device's next.
 function Companions:reset()
+  epoch = epoch + 1
   persist:set(PERSIST_KEY, nil)
   self:forgetAll()
 end
