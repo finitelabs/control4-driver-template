@@ -62,6 +62,8 @@ local PERSIST_KEY = "Companions"
 local RECORD_KEY = "CompanionsSetUp"
 -- Counts resets: a setup or an add started before the last one binds and remembers nothing more.
 local epoch = 0
+-- Counts adds, so each has its own timer: a setup after a reset can add for a binding an ended one still adds for.
+local adds = 0
 -- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5000
 local ADD_TIMEOUT_MS = 30000
@@ -196,7 +198,8 @@ end
 --- file; rejected when it never answered.
 local function add(need)
   local d, settled, started = deferred.new(), false, epoch
-  local timer = "Companions.Add." .. tostring(need.binding)
+  adds = adds + 1
+  local timer = "Companions.Add." .. tostring(need.binding) .. "." .. tostring(adds)
   SetTimer(timer, ADD_TIMEOUT_MS, function()
     settled = true
     d:reject(string.format("no answer to adding %s in %d s", need.file, ADD_TIMEOUT_MS / 1000))

@@ -952,6 +952,38 @@ T.eq("the first's companion is left bound to nothing", consumerOf(5012), nil)
 result = runNew({ keyed(5013, "hall") })
 T.eq("the second's device is recorded", result and result.kept, 0)
 
+T.section("Adds for one binding before and after a reset each keep their own timeout")
+for _, oldAnswers in ipairs({ false, true }) do
+  unrecorded()
+  companions:begin({})
+  local held, addDevice = {}, C4.AddDevice
+  C4.AddDevice = function(...)
+    held[#held + 1] = { ... }
+  end
+  local function answer(i)
+    addDevice(unpack(held[i]))
+    ShimAnswerAdds()
+  end
+  local old, new
+  companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+    old = r
+  end)
+  companions:reset()
+  companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+    new = r
+  end)
+  local when = oldAnswers and "the ended add answers, the new one never: "
+    or "the new add answers, the ended one never: "
+  answer(oldAnswers and 1 or 2)
+  for _ = 1, 20 do
+    ShimFireTimers()
+  end
+  C4.AddDevice = addDevice
+  T.eq(when .. "the ended setup resolves as stopped", old and old.stopped, true)
+  T.eq(when .. "the new setup resolves", new and new.stopped, false)
+  T.eq(when .. "a later setup isn't refused", companions.running, false)
+end
+
 T.section("A reset inside progress or wanted ends the run there")
 unrecorded({ [500] = existing("Island", KITCHEN) })
 companions:begin({})
