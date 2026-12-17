@@ -166,6 +166,11 @@ function R.told(cmd, binding)
 end
 
 --- The last notify to the proxy named `cmd`, or nil.
+--- Let a change nothing names reach the proxy: the hold for a trailing code use ends.
+function R.hold()
+  R.clock.run(require("lib.lock.sources").HOLD_MS)
+end
+
 function R.last(cmd, binding)
   local all = R.told(cmd, binding)
   return all[#all]
