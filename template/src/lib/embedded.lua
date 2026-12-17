@@ -1,5 +1,5 @@
 --- Embedded drivers: the drivers a host driver embeds in its own package, from the `embedded_drivers` answer. A host
---- installs them at every start with `install`, and makes no install of its own.
+--- calls `install` at every start, which updates those the project uses, and makes no install of its own.
 
 require("lib.utils")
 local log = require("lib.logging")
