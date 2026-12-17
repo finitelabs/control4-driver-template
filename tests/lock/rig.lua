@@ -129,16 +129,16 @@ function R.adapter(opts)
   return a
 end
 
---- A started lock over a fake adapter.
+--- A lock over a fake adapter, not yet started, in a fresh process's state.
 --- @param profile table|nil Fields over { api, backend = "Backend" }.
 --- @param adapter table|nil Defaults to R.adapter().
 --- @return Lock lock
 --- @return table adapter
-function R.lock(profile, adapter)
-  -- The lock before this one stops: its open commands would otherwise expire into this one's events.
+function R.new(profile, adapter)
+  -- The lock before this one stops: its open commands and held change would otherwise end into this one's
+  -- events and notifies.
   if R.current then
-    CancelTimer(R.current.ledger.timer)
-    R.current.ledger.requests = {}
+    R.current:stop()
   end
   R.fresh()
   local Lock = require("lib.lock")
@@ -150,6 +150,17 @@ function R.lock(profile, adapter)
   local lock = Lock.new(adapter, p)
   adapter.lock = lock
   R.current = lock
+  return lock, adapter
+end
+
+--- A started lock over a fake adapter.
+--- @param profile table|nil Fields over { api, backend = "Backend" }.
+--- @param adapter table|nil Defaults to R.adapter().
+--- @return Lock lock
+--- @return table adapter
+function R.lock(profile, adapter)
+  local lock
+  lock, adapter = R.new(profile, adapter)
   lock:start()
   return lock, adapter
 end
@@ -165,12 +176,12 @@ function R.told(cmd, binding)
   return out
 end
 
---- The last notify to the proxy named `cmd`, or nil.
 --- Let a change nothing names reach the proxy: the hold for a trailing code use ends.
 function R.hold()
   R.clock.run(require("lib.lock.sources").HOLD_MS)
 end
 
+--- The last notify to the proxy named `cmd`, or nil.
 function R.last(cmd, binding)
   local all = R.told(cmd, binding)
   return all[#all]
@@ -196,6 +207,23 @@ function R.count(key)
     end
   end
   return n
+end
+
+--- The capabilities the proxy was told, by name, the last value of each.
+--- @return table<string, string>
+function R.caps()
+  local out = {}
+  for _, params in ipairs(R.told("CAPABILITY_CHANGED")) do
+    out[params.NAME] = params.VALUE
+  end
+  return out
+end
+
+--- Check that no timer callback raised: the virtual clock keeps what one raised rather than failing the test.
+--- Call it before T.finish().
+--- @param T table testlib
+function R.noTimerErrors(T)
+  T.eq("no timer callback raised", R.clock.errors, {})
 end
 
 --- A command from the proxy.

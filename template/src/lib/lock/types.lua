@@ -96,7 +96,7 @@ Types.API = 1
 --- @field diff { name: string|nil, pin: string|nil, active: boolean|nil }|nil
 
 --- The backend's answer to a change: the resulting user (final), done (the library reads the users again to
---- confirm), or refused with a reason the installer reads, or a code the profile's driver words itself.
+--- confirm), or refused with a reason the installer reads.
 --- @class LockChangeAnswer
 --- @field user LockUser|nil
 --- @field done boolean|nil
@@ -171,8 +171,9 @@ Types.API = 1
 --   up to 750 ms after the change: a change nothing names reaches the proxy only then, so History names it once.
 --
 -- lock:rebound()
---   The adapter now speaks for another lock, as when the installer chooses a different one. Nothing of the last
---   lock stays: its status, battery, code uses, users and History. Call it before the new lock's first report.
+--   The adapter now speaks for another lock, as when the installer chooses a different one. Nothing kept of the
+--   last lock stays: its status, battery reading, code uses, users and History. The proxy keeps showing the last
+--   battery band until the new lock reports a battery. Call it before the new lock's first report.
 --
 -- lock:usersChanged()
 --   The backend's users changed outside Control4. Users is read again.

@@ -99,13 +99,6 @@ function Ledger:ask(op, moving)
   return request
 end
 
---- The request was refused before it was sent.
---- @param request LockRequest
---- @param reason string
-function Ledger:refuse(request, reason)
-  self:_move(request, "failed", reason)
-end
-
 --- The request went to the adapter.
 --- @param request LockRequest
 function Ledger:sent(request)
@@ -147,7 +140,8 @@ function Ledger:answered(id, answer, reason)
 end
 
 --- The lock settled at `status`. True when the change is Control4's: an open request for it, made within the
---- window, which it confirms. Earlier requests for the other status end failed, as the lock is past them.
+--- window, which it confirms. Requests for the other status stay open, until a later change, a jam, a movement
+--- back or the window ends them.
 --- @param status LockStatus "locked" or "unlocked"
 --- @return boolean commanded
 function Ledger:settled(status)
@@ -161,19 +155,13 @@ function Ledger:settled(status)
   return commanded
 end
 
---- A jam, or a movement that settled back where it began: every open request ends failed.
+--- A jam, a movement that settled back where it began, a loss or Reset Driver: every open request ends failed.
+--- The last one's move cancels the expiry, as no request is left to arm it for.
 --- @param reason string
 function Ledger:fail(reason)
   for _, open in ipairs(copy(self.requests)) do
     self:_move(open, "failed", reason)
   end
-end
-
---- Every open request ends failed, quietly as to the lock: at a loss or Reset Driver.
---- @param reason string
-function Ledger:reset(reason)
-  self:fail(reason)
-  CancelTimer(self.timer)
 end
 
 --- Arm the expiry for the oldest open request. At its end it is confirmed if the lock is where it asked, else

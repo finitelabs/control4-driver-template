@@ -5,6 +5,11 @@ local T = require("testlib")
 local R = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "rig.lua")
 local Sources = require("lib.lock.sources")
 
+T.section("the timings, as measured and documented")
+T.eq("a change waits 750 ms for its code use", Sources.HOLD_MS, 750)
+T.eq("a use names a change up to 15 s after it", Sources.WINDOW_MS, 15000)
+T.eq("or one reported up to 2 s before it", Sources.EARLY_MS, 2000)
+
 T.section("cleaning a backend's changed-by")
 T.eq("capitalized", Sources.clean("frank"), "Frank")
 T.eq("trimmed", Sources.clean("  keypad  "), "Keypad")
@@ -34,18 +39,28 @@ lock:report({ status = "locked" })
 R.hold()
 T.eq("the next change is the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
 
+T.section("a code use the window's length before names the change")
+R.clock.run(16000)
+lock:used("Ana", "unlock")
+T.eq("LAST_CODE_ACTION", R.var("LAST_CODE_ACTION"), "Unlocked")
+R.clock.run(15000)
+lock:report({ status = "unlocked" })
+T.eq("at 15000 ms, Ana's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Ana")
+
 T.section("a code use too long before names nothing")
 lock:used("Ana", "lock")
+T.eq("LAST_CODE_ACTION", R.var("LAST_CODE_ACTION"), "Locked")
 R.clock.run(15001)
-lock:report({ status = "unlocked" })
 lock:report({ status = "locked" })
 R.hold()
-T.eq("the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+T.eq("at 15001 ms, the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
 
 T.section("a code use for the other operation names nothing")
 lock:used("Ana", "lock")
+R.clear()
 lock:report({ status = "unlocked" })
 R.hold()
+T.eq("told once", #R.told("LOCK_STATUS_CHANGED"), 1)
 T.eq("the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
 
 T.section("an operation the keypad does not say fits either change")
@@ -68,6 +83,17 @@ T.eq("described", R.last("LOCK_STATUS_CHANGED").LAST_ACTION_DESCRIPTION, "Unlock
 T.eq("still the door's", R.last("LOCK_STATUS_CHANGED").MANUAL, "true")
 R.hold()
 T.eq("the hold's end tells nothing more", #R.told("LOCK_STATUS_CHANGED"), 1)
+
+T.section("the hold lasts HOLD_MS")
+R.clock.run(16000)
+R.clear()
+lock:report({ status = "locked" })
+R.clock.run(749)
+T.eq("still held at 749 ms", #R.told("LOCK_STATUS_CHANGED"), 0)
+R.clock.run(1)
+T.eq("told at 750 ms", #R.told("LOCK_STATUS_CHANGED"), 1)
+lock:report({ status = "unlocked" })
+R.hold()
 
 T.section("the use is spent on it, and names no later one")
 R.clock.run(1000)
@@ -142,4 +168,18 @@ T.eq("Frank's unlock", entries[1].source, "Frank")
 T.eq("Ana's lock", entries[2].source, "Ana")
 T.eq("a source the backend gave stays", entries[3].source, "Mobile device")
 T.eq("an entry that moved nothing stays unnamed", entries[4].source, nil)
+
+T.section("History naming: a use reported up to EARLY_MS after the entry names it")
+entries = {
+  { at = 1000, message = "Unlocked", status = "unlocked" },
+  { at = 2000, message = "Unlocked", status = "unlocked" },
+}
+Sources.name(entries, {
+  { user = "Frank", operation = "unlock", at = 1002000 },
+  { user = "Ana", operation = "unlock", at = 2002001 },
+})
+T.eq("2000 ms after: Frank's", entries[1].source, "Frank")
+T.eq("2001 ms after: unnamed", entries[2].source, nil)
+
+R.noTimerErrors(T)
 T.finish()
