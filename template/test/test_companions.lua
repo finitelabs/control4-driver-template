@@ -956,6 +956,46 @@ T.eq("Director is asked to update it once, at the start", updatesSent(tcp), 1)
 tcp.restore()
 restore()
 
+T.section("begin installs what this host carries, from the item of its file with the lowest id only")
+do
+  local carried = require("lib.carried-drivers")
+  local installs = {}
+  local installDrivers = InstallDrivers
+  InstallDrivers = function(packages)
+    installs[#installs + 1] = packages
+    return resolve({})
+  end
+  local function begun(devices)
+    unrecorded(devices)
+    installs = {}
+    companions:begin({})
+    return installs
+  end
+  carried["example.c4z"] = { LIGHT, "example_lock.c4z" }
+  T.eq("a host alone in the project installs each file it carries, with no body", begun(), {
+    { { name = LIGHT }, { name = "example_lock.c4z" } },
+  })
+  T.eq(
+    "so does the host item with the lowest id",
+    begun({ [ME + 1] = { deviceName = "Hub 2", driverFileName = "example.c4z" } }),
+    {
+      { { name = LIGHT }, { name = "example_lock.c4z" } },
+    }
+  )
+  T.eq(
+    "another host item installs nothing",
+    begun({ [ME - 1] = { deviceName = "Hub 0", driverFileName = "example.c4z" } }),
+    {}
+  )
+  begun()
+  installs = {}
+  companions:begin({})
+  T.eq("it installs at every start, not only the first", #installs, 1)
+  carried["example.c4z"] = nil
+  T.eq("a driver that carries nothing installs nothing", begun(), {})
+  InstallDrivers = installDrivers
+end
+
 T.section("A companion with two proxies is shown by its first")
 project()
 do

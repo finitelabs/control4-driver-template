@@ -40,6 +40,22 @@ EXAMPLE_THERMOSTAT_RIGS = ROOT / "example-driver" / "test" / "thermostat_rigs.lu
 RENDERS = ROOT / "tests" / "template-renders"
 INVALID = RENDERS / "invalid"
 FIXTURES = RENDERS / "fixtures.yml"
+# A host in embedded_drivers installs what it carries through lib.companions' begin, as test_carried_drivers holds it to.
+HOST_LUA = """
+local hostBindings = require("lib.bindings")
+local hostCompanions = require("lib.companions")
+local hostInit, hostLateInit = OnDriverInit, OnDriverLateInit
+
+function OnDriverInit(...)
+  hostInit(...)
+  hostBindings:restoreBindings()
+end
+
+function OnDriverLateInit(...)
+  hostLateInit(...)
+  hostCompanions:begin({})
+end
+"""
 
 
 def names():
@@ -113,6 +129,10 @@ def add_example(name, directory):
                     sys.exit(f"{path} has no {old} to rename")
                 path.write_text(text.replace(old, new, 1), encoding="utf-8")
             print(f"added {embedded}, a copy of the example driver, for {pair.split(':')[0]} to embed")
+        host = drivers / pair.split(":")[0] / "driver.lua"
+        with open(host, "a", encoding="utf-8") as f:
+            f.write(HOST_LUA)
+        print(f"wired {host.parent.name} to install what it carries through lib.companions")
     # test_diagnostics_reporting fails a driver that never reports, in a repo that ships lib.diagnostics.
     if answers(RENDERS / f"{name}.yml").get("cloud_diagnostics"):
         for lua in sorted(drivers.glob("*/driver.lua")):

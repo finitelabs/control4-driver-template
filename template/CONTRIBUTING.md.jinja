@@ -71,6 +71,8 @@ with `copier update`.
 **Common libraries (`src/lib/`):**
 
 - `bindings.lua`: binding management
+- `carried-drivers.lua`: the drivers each host carries in its package, written
+  by the build from the `embedded_drivers` answer
 - `companions.lua`: gives each of a hub driver's bindings a companion driver,
   one at a time: the one it had, a spare, or a new one, named, shown in its own
   room and given this driver's update settings; records the devices set up, so
@@ -537,13 +539,20 @@ its package. Each embedded driver also ships as its own `.c4z`, so
 `lib.driver-filenames` lists it and the OSS build's updater keeps an installed
 copy current.
 
-`InstallDrivers(packages)` in `lib.utils` installs drivers. The GitHub updater
-uses it to install downloads, and a host uses it to install the drivers it
-carries. To install a carried driver, pass a package with no body. It is
-installed only when the controller doesn't have it yet, or when the project's
-devices run an older version than the host. A host installs what it carries when
-it starts, so updating the host also updates those drivers. `lib.companions`
-installs each companion's driver file before adding any companions.
+A host installs the drivers it carries through `lib.companions`, and makes no
+install of its own: it loads `lib.companions` and calls
+`companions:begin(known)` at every start (see
+[Adding Companion Drivers](#adding-companion-drivers)). `begin` installs each
+driver the host carries, from the item of the host's file with the lowest id, so
+a project with many of them checks once. A driver is installed only when the
+controller doesn't have it yet, or when the project's devices run an older
+version than the host, so updating the host also updates those drivers. The
+build writes the list, `lib.carried-drivers`, from the `embedded_drivers` answer
+under the names each driver is packaged as. `lib.companions` also installs each
+companion's driver file before adding any companions.
+`test/test_carried_drivers.lua` fails a host that doesn't load `lib.companions`,
+and any driver code outside `src/lib/` that calls `InstallDrivers`, which the
+GitHub updater uses to install downloads.
 {%- endif %}
 
 ## Writing Tests

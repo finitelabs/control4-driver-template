@@ -25,6 +25,7 @@ resources/drivercentral/photos/photos.txt
 resources/drivercentral/render.sh
 src/constants.lua
 src/lib/bindings.lua
+src/lib/carried-drivers.lua
 src/lib/companions.lua
 src/lib/conditionals.lua
 src/lib/driver-filenames.lua
@@ -49,6 +50,7 @@ test/run_test.sh
 test/test_bindings.lua
 test/test_c4_shim.lua
 test/test_callback_errors.lua
+test/test_carried_drivers.lua
 test/test_companions.lua
 test/test_conditionals_sort_order.lua
 test/test_deferred.lua

@@ -102,6 +102,56 @@ class DriverFilenamesDirectiveTest(unittest.TestCase):
         self.assertEqual(out, "")
 
 
+class CarriedDriversTest(unittest.TestCase):
+    """`#carried-drivers` lists each host's carried drivers under their package names."""
+
+    def _tmp(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name)
+
+    def test_expands_to_one_line_per_host(self):
+        f = self._tmp() / "carried-drivers.lua"
+        f.write_text("return {\n  -- #carried-drivers\n}\n", encoding="utf-8")
+        process_file(f, {"OSS"}, carried={"hub": ["hub_light", "hub_lock"]})
+        self.assertEqual(
+            f.read_text(encoding="utf-8"),
+            'return {\n  ["hub.c4z"] = { "hub_light.c4z", "hub_lock.c4z" },\n}\n',
+        )
+
+    def test_left_in_place_while_unknown(self):
+        f = self._tmp() / "carried-drivers.lua"
+        f.write_text("return {\n  -- #carried-drivers\n}\n", encoding="utf-8")
+        process_file(f, {"OSS"})
+        self.assertEqual(
+            f.read_text(encoding="utf-8"), "return {\n  -- #carried-drivers\n}\n"
+        )
+
+    def test_reads_the_answer_and_each_package_name(self):
+        root = self._tmp()
+        (root / ".copier-answers.yml").write_text(
+            "_commit: v1\nembedded_drivers: hub:hub_light,gone other:x\n",
+            encoding="utf-8",
+        )
+        for folder, name in [("hub", "hub"), ("hub_light", "hub.light")]:
+            (root / "drivers" / folder).mkdir(parents=True)
+            (root / "drivers" / folder / "driver.c4zproj").write_text(
+                f'<Driver type="c4z" name="{name}" squishLua="true">',
+                encoding="utf-8",
+            )
+        pairs = preprocess.embedded_pairs(root / ".copier-answers.yml")
+        self.assertEqual(pairs, [("hub", ["hub_light", "gone"]), ("other", ["x"])])
+        self.assertEqual(
+            preprocess.carried_drivers(root / "drivers", pairs), {"hub": ["hub.light"]}
+        )
+
+    def test_no_answer_carries_nothing(self):
+        root = self._tmp()
+        self.assertEqual(preprocess.embedded_pairs(root / ".copier-answers.yml"), [])
+        (root / ".copier-answers.yml").write_text("_commit: v1\n", encoding="utf-8")
+        self.assertEqual(preprocess.embedded_pairs(root / ".copier-answers.yml"), [])
+
+
 class DirectiveGapsTest(unittest.TestCase):
     # How mdformat writes a top-level DriverCentral-only entry in a docs Index.
     INDEX = (
