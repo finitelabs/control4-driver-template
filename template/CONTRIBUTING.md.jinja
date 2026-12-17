@@ -841,10 +841,10 @@ every room's Navigators show it. An item added before its driver declared the
 connection doesn't get it by updating: it has to be added again.
 
 `lib.companions` leaves a thermostat it adds like that: setup hides nothing in
-any room and frees no room's connection, so an integrator isn't surprised. A
-thermostat driver has an action that keeps it to the room it is in now. It shows
-the thermostat there only, connects it to no other room, and connects that room
-to it when the room has no thermostat:
+any room and frees no room's connection. A thermostat driver has an action that
+keeps it to the room it is in now. It shows the thermostat there only, connects
+it to no other room, and connects that room to it when the room has no
+thermostat:
 
 ```xml
 <action>
