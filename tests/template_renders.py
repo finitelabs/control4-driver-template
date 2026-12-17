@@ -40,6 +40,16 @@ EXAMPLE_THERMOSTAT_RIGS = ROOT / "example-driver" / "test" / "thermostat_rigs.lu
 RENDERS = ROOT / "tests" / "template-renders"
 INVALID = RENDERS / "invalid"
 FIXTURES = RENDERS / "fixtures.yml"
+# A host in embedded_drivers installs what it embeds through lib.embedded's install, as test_driver_restores holds it to.
+HOST_LUA = """
+local hostEmbedded = require("lib.embedded")
+local hostLateInit = OnDriverLateInit
+
+function OnDriverLateInit(...)
+  hostLateInit(...)
+  hostEmbedded:install()
+end
+"""
 
 
 def names():
@@ -94,9 +104,14 @@ def add_example(name, directory):
     if variants.exists():
         shutil.copy(variants, drivers / "example" / "variants.json")
     print(f"added the example driver to {directory}")
-    # A driver the render's embedded_drivers puts in a host's package is a copy of the example, under its own name.
+    # A driver the render's embedded_drivers puts in a host's package, and a host that isn't an example driver, is a
+    # copy of the example under its own name. Every copy is made before any host is wired, so no copy is wired too.
+    hosts = []
     for pair in answers(RENDERS / f"{name}.yml").get("embedded_drivers", "").split():
-        for embedded in pair.split(":")[1].split(","):
+        host, names = pair.split(":")
+        if host not in hosts:
+            hosts.append(host)
+        for embedded in [host] + names.split(","):
             if (drivers / embedded).exists():
                 continue
             shutil.copytree(drivers / "example", drivers / embedded)
@@ -112,7 +127,17 @@ def add_example(name, directory):
                 if old not in text:
                     sys.exit(f"{path} has no {old} to rename")
                 path.write_text(text.replace(old, new, 1), encoding="utf-8")
-            print(f"added {embedded}, a copy of the example driver, for {pair.split(':')[0]} to embed")
+            print(f"added {embedded}, a copy of the example driver")
+    # The first host loads lib.embedded itself, any other through a module of its own, as a driver may.
+    for i, host in enumerate(hosts):
+        lua = HOST_LUA
+        if i > 0:
+            module = f"{host}_setup"
+            (Path(directory) / "src" / f"{module}.lua").write_text('return require("lib.embedded")\n', encoding="utf-8")
+            lua = lua.replace('require("lib.embedded")', f'require("{module}")')
+        with open(drivers / host / "driver.lua", "a", encoding="utf-8") as f:
+            f.write(lua)
+        print(f"wired {host} to install what it embeds through lib.embedded")
     # test_diagnostics_reporting fails a driver that never reports, in a repo that ships lib.diagnostics.
     if answers(RENDERS / f"{name}.yml").get("cloud_diagnostics"):
         for lua in sorted(drivers.glob("*/driver.lua")):

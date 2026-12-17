@@ -29,6 +29,7 @@ src/lib/companions.lua
 src/lib/conditionals.lua
 src/lib/driver-filenames.lua
 src/lib/drivercentral.lua
+src/lib/embedded.lua
 src/lib/events.lua
 src/lib/expression-sandbox.lua
 src/lib/expressions.lua
@@ -58,6 +59,7 @@ test/test_device_id_list.lua
 test/test_dispatch.lua
 test/test_driver_restores.lua
 test/test_drivercentral.lua
+test/test_embedded_drivers.lua
 test/test_events_text.lua
 test/test_expressions.lua
 test/test_github_updater.lua

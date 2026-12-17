@@ -366,6 +366,7 @@ T.eq("the others get their companions, and nothing counts as failed", result, {
   unwanted = 2,
   failed = 0,
   missing = {},
+  stopped = false,
 })
 T.truthy("the ones wanted are bound", consumerOf(5013) and consumerOf(5014))
 T.eq("the ones turned down have nothing", consumerOf(5012) or consumerOf(5015), nil)
@@ -454,16 +455,16 @@ result = run({ need(5012) })
 T.eq("the next setup binds it again", result and { result.rebound, result.added }, { 1, 0 })
 T.eq("the project has one", lights(), 1)
 
--- The companion's .c4z as the host carries it in its own package.
-local CARRIED = "example_light package 20261125"
+-- The companion's .c4z as the host embeds it in its own package.
+local EMBEDDED = "example_light package 20261125"
 
 --- Sets up the controller's driver store and the host's package. `stored` is what the store holds, `running` is the
---- version the project's companions run, `version` is the host's own version, and `carried` is the copy the host
---- carries. Returns a function that undoes the setup.
---- @param opts { stored?: string, running?: string, carried?: string, version?: string }
+--- version the project's companions run, `version` is the host's own version, and `embedded` is the copy the host
+--- embeds. Returns a function that undoes the setup.
+--- @param opts { stored?: string, running?: string, embedded?: string, version?: string }
 local function store(opts)
   local root, package, unpacked = ShimFiles("C4Z_ROOT"), ShimFiles("C4Z/c4z"), ShimFiles("C4Z_ROOT/example_light")
-  root[LIGHT], package[LIGHT], unpacked["driver.xml"] = opts.stored, opts.carried, nil
+  root[LIGHT], package[LIGHT], unpacked["driver.xml"] = opts.stored, opts.embedded, nil
   if opts.running then
     unpacked["driver.xml"] = "<devicedata><version>" .. opts.running .. "</version></devicedata>"
   end
@@ -491,7 +492,7 @@ local function updatesSent(capture)
   return count
 end
 
---- Installs the copy the host carries, as a host does at start.
+--- Installs the copy the host embeds, as a host does at start.
 --- @return string|nil refused The reason the install was refused, or nil if it wasn't.
 local function install()
   local refused
@@ -501,19 +502,19 @@ local function install()
   return refused
 end
 
-T.section("A companion the host carries is put in the store and added when the store has none")
+T.section("A companion the host embeds is put in the store and added when the store has none")
 project()
 ShimSetDriverFiles({})
-local restore = store({ carried = CARRIED, version = "20261125" })
+local restore = store({ embedded = EMBEDDED, version = "20261125" })
 local tcp = F.captureTcpClient()
 result = run({ need(5012, "Kitchen Pendant") })
-T.eq("the store has the carried copy", ShimFiles("C4Z_ROOT")[LIGHT], CARRIED)
+T.eq("the store has the embedded copy", ShimFiles("C4Z_ROOT")[LIGHT], EMBEDDED)
 T.eq("one was added", result and { result.added, #result.missing }, { 1, 0 })
 T.eq("no update is asked for, with no companion in the project", updatesSent(tcp), 0)
 tcp.restore()
 restore()
 
-T.section("A companion the host does not carry, and the store does not have, is missing")
+T.section("A companion the host does not embed, and the store does not have, is missing")
 project()
 ShimSetDriverFiles({})
 restore = store({ version = "20261125" })
@@ -522,19 +523,19 @@ T.eq("it is missing", result and result.missing, { LIGHT })
 T.eq("nothing is put in the store", ShimFiles("C4Z_ROOT")[LIGHT], nil)
 restore()
 
-T.section("Companions on an older version are updated to the one the host carries")
+T.section("Companions on an older version are updated to the one the host embeds")
 project({ [500] = existing("Island", KITCHEN) })
-restore = store({ stored = "older package", running = "20261101", carried = CARRIED, version = "20261125" })
+restore = store({ stored = "older package", running = "20261101", embedded = EMBEDDED, version = "20261125" })
 tcp = F.captureTcpClient()
 T.eq("the install is not refused", install(), nil)
-T.eq("the store has the carried copy", ShimFiles("C4Z_ROOT")[LIGHT], CARRIED)
+T.eq("the store has the embedded copy", ShimFiles("C4Z_ROOT")[LIGHT], EMBEDDED)
 T.eq("Director is asked to update them once", updatesSent(tcp), 1)
 tcp.restore()
 restore()
 
 T.section("Companions on the host's version or newer are left alone, and so is the store")
 for _, running in ipairs({ "20261125", "20261201" }) do
-  restore = store({ stored = "their package", running = running, carried = CARRIED, version = "20261125" })
+  restore = store({ stored = "their package", running = running, embedded = EMBEDDED, version = "20261125" })
   tcp = F.captureTcpClient()
   T.eq("the install is not refused, running " .. running, install(), nil)
   T.eq("the store keeps its copy, running " .. running, ShimFiles("C4Z_ROOT")[LIGHT], "their package")
@@ -544,14 +545,14 @@ for _, running in ipairs({ "20261125", "20261201" }) do
 end
 
 T.section("A copy in the store with no companion of it in the project is left as it is")
-restore = store({ stored = "newer package 20261201", carried = CARRIED, version = "20261125" })
+restore = store({ stored = "newer package 20261201", embedded = EMBEDDED, version = "20261125" })
 T.eq("the install is not refused", install(), nil)
 T.eq("the store keeps its copy", ShimFiles("C4Z_ROOT")[LIGHT], "newer package 20261201")
 restore()
 
 T.section("An update lost on an earlier start is asked for again")
 project({ [500] = existing("Island", KITCHEN) })
-restore = store({ stored = CARRIED, running = "20261101", carried = CARRIED, version = "20261125" })
+restore = store({ stored = EMBEDDED, running = "20261101", embedded = EMBEDDED, version = "20261125" })
 tcp = F.captureTcpClient()
 install()
 T.eq("Director is asked to update them", updatesSent(tcp), 1)
@@ -565,16 +566,16 @@ local function refuseWrites()
     return -1
   end
 end
-restore = store({ carried = CARRIED, version = "20261125" })
+restore = store({ embedded = EMBEDDED, version = "20261125" })
 refuseWrites()
 T.eq("with no copy, the install is refused", install(), "failed to write " .. LIGHT)
 T.eq("the store has none", ShimFiles("C4Z_ROOT")[LIGHT], nil)
 C4.FileWrite = write
 restore()
-restore = store({ stored = "older package", running = "20261101", carried = CARRIED, version = "20261125" })
+restore = store({ stored = "older package", running = "20261101", embedded = EMBEDDED, version = "20261125" })
 tcp = F.captureTcpClient()
 C4.FileWrite = function(self, fh, count, data)
-  if data == CARRIED then
+  if data == EMBEDDED then
     return -1
   end
   return write(self, fh, count, data)
@@ -592,7 +593,7 @@ restore()
 
 T.section("Two needs for one file put it in the store and ask for its update once")
 project({ [500] = existing("Island", KITCHEN) })
-restore = store({ stored = "older package", running = "20261101", carried = CARRIED, version = "20261125" })
+restore = store({ stored = "older package", running = "20261101", embedded = EMBEDDED, version = "20261125" })
 tcp = F.captureTcpClient()
 run({ need(5012, "Kitchen Pendant"), need(5013, "Island") })
 T.eq("Director is asked once", updatesSent(tcp), 1)
@@ -885,7 +886,7 @@ for _ = 1, 20 do
 end
 C4.AddDevice = addDevice
 T.eq("no add is asked for after it", addsAsked, 1)
-T.eq("it resolves with the one added before", ended and ended.added, 1)
+T.eq("it resolves with the one added before, as stopped", ended and { ended.added, ended.stopped }, { 1, true })
 T.eq("nothing is added after it", consumerOf(5013), nil)
 T.eq("no companion is remembered", persist:get("Companions"), nil)
 companions:setupNew({ keyed(5014, "desk") }):next(function(r)
@@ -906,7 +907,138 @@ ShimAnswerAdds()
 T.eq("an add that answers after its timeout and a reset binds nothing", consumerOf(5015), nil)
 T.eq("and is remembered by nothing", persist:get("Companions"), nil)
 
-T.section("A setup ended by forgetAll resolves, and the next records again")
+T.section("A need kept after a reset remembers nothing")
+unrecorded({ [500] = existing("Island", KITCHEN) })
+companions:begin({})
+Bind(ME, 5013, 500, 5002, "EXAMPLE_LIGHT")
+persist:set("Companions", nil)
+ended = nil
+companions:setupNew({ keyed(5012, "porch"), keyed(5013, "hall") }):next(function(r)
+  ended = r
+end)
+ShimAnswerAdds()
+companions:reset()
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("the run stops before the kept need", ended and { ended.kept, ended.stopped }, { 0, true })
+T.eq("so nothing is remembered", persist:get("Companions"), nil)
+
+T.section("A setup asked for straight after a reset runs, and the one it ended doesn't touch it")
+unrecorded()
+companions:begin({})
+local first, second
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  first = r
+end)
+companions:reset()
+companions:setupNew({ keyed(5013, "hall") }):next(function(r)
+  second = r
+end, function(err)
+  second = err
+end)
+T.eq("it isn't refused", type(second), "nil")
+T.eq("both adds are asked for", ShimPendingAdds(), 2)
+ShimAnswerAdds()
+T.eq("the first resolves as stopped", first and first.stopped, true)
+T.eq("the second is still running", companions.running, true)
+for _ = 1, 20 do
+  ShimAnswerAdds()
+  ShimFireTimers()
+end
+T.eq("the second adds and records its device", second and { second.added, second.stopped }, { 1, false })
+T.eq("the first's companion is left bound to nothing", consumerOf(5012), nil)
+result = runNew({ keyed(5013, "hall") })
+T.eq("the second's device is recorded", result and result.kept, 0)
+
+T.section("Adds for one binding before and after a reset each keep their own timeout")
+for _, oldAnswers in ipairs({ false, true }) do
+  unrecorded()
+  companions:begin({})
+  local held, addDevice = {}, C4.AddDevice
+  C4.AddDevice = function(...)
+    held[#held + 1] = { ... }
+  end
+  local function answer(i)
+    addDevice(unpack(held[i]))
+    ShimAnswerAdds()
+  end
+  local old, new
+  companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+    old = r
+  end)
+  companions:reset()
+  companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+    new = r
+  end)
+  local when = oldAnswers and "the ended add answers, the new one never: "
+    or "the new add answers, the ended one never: "
+  answer(oldAnswers and 1 or 2)
+  for _ = 1, 20 do
+    ShimFireTimers()
+  end
+  C4.AddDevice = addDevice
+  T.eq(when .. "the ended setup resolves as stopped", old and old.stopped, true)
+  T.eq(when .. "the new setup resolves", new and new.stopped, false)
+  T.eq(when .. "a later setup isn't refused", companions.running, false)
+end
+
+T.section("A reset inside progress or wanted ends the run there")
+unrecorded({ [500] = existing("Island", KITCHEN) })
+companions:begin({})
+Bind(ME, 5012, 500, 5002, "EXAMPLE_LIGHT")
+persist:set("Companions", nil)
+result = run({ keyed(5012, "porch") }, {
+  progress = function()
+    companions:reset()
+  end,
+})
+T.eq("a reset in progress keeps no need", result and { result.kept, result.stopped }, { 0, true })
+T.eq("and remembers nothing", persist:get("Companions"), nil)
+unrecorded()
+companions:begin({})
+do
+  local asked, addDevice = 0, C4.AddDevice
+  C4.AddDevice = function(...)
+    asked = asked + 1
+    return addDevice(...)
+  end
+  result = run({ keyed(5012, "porch") }, {
+    wanted = function()
+      companions:reset()
+      return true
+    end,
+  })
+  C4.AddDevice = addDevice
+  T.eq("a reset in wanted adds nothing", result and { result.added, result.stopped }, { 0, true })
+  T.eq("no add is asked for", asked, 0)
+end
+
+T.section("A need whose binding a late add took isn't recorded, and forget before begin records nothing")
+unrecorded()
+companions:begin({})
+companions:setupNew({ keyed(5012, "porch") })
+ShimFireTimers()
+ended = nil
+companions:setupNew({ keyed(5012, "porch") }):next(function(r)
+  ended = r
+end)
+ShimAnswerAdds()
+for _ = 1, 20 do
+  ShimFireTimers()
+end
+T.eq("the second run's add found the binding taken", ended and ended.failed, 1)
+C4:Unbind(consumerOf(5012), 5002)
+result = runNew({ keyed(5012, "porch") })
+T.eq("so the next run sets it up again", result and result.rebound + result.added, 1)
+unrecorded()
+companions:forget({ "porch" })
+companions:begin({ "porch" })
+result = runNew({ keyed(5012, "porch") })
+T.eq("forget before begin doesn't start the record", result and result.added, 0)
+
+T.section("A setup during which forgetAll ran resolves, and the next records again")
 unrecorded()
 companions:begin({})
 ended, refreshed = nil, 0
@@ -928,7 +1060,7 @@ T.eq("and records it", result and result.kept, 0)
 T.section("A companion added as a reset ends its setup still gets the second install")
 project()
 ShimSetDriverFiles({})
-restore = store({ stored = "older package", carried = CARRIED, version = "20261125" })
+restore = store({ stored = "older package", embedded = EMBEDDED, version = "20261125" })
 tcp = F.captureTcpClient()
 do
   local addDevice = C4.AddDevice
@@ -949,12 +1081,25 @@ restore()
 
 T.section("Taking a spare doesn't install the file again")
 project({ [500] = existing("Island", KITCHEN) })
-restore = store({ stored = "older package", running = "20261101", carried = CARRIED, version = "20261125" })
+restore = store({ stored = "older package", running = "20261101", embedded = EMBEDDED, version = "20261125" })
 tcp = F.captureTcpClient()
 run({ need(5012) }, { spares = "room" })
 T.eq("Director is asked to update it once, at the start", updatesSent(tcp), 1)
 tcp.restore()
 restore()
+
+T.section("begin installs nothing: a host's embedded drivers are lib.embedded's")
+do
+  local installs, installDrivers = 0, InstallDrivers
+  InstallDrivers = function()
+    installs = installs + 1
+    return resolve({})
+  end
+  unrecorded()
+  companions:begin({})
+  InstallDrivers = installDrivers
+  T.eq("no install is asked for", installs, 0)
+end
 
 T.section("A companion with two proxies is shown by its first")
 project()
@@ -977,7 +1122,7 @@ T.eq("its first proxy is shown in its room", shown, { string.format("%d %d false
 T.section("A file the store had, whose version wasn't known, is installed again once a companion is added from it")
 project()
 ShimSetDriverFiles({})
-restore = store({ stored = "older package", carried = CARRIED, version = "20261125" })
+restore = store({ stored = "older package", embedded = EMBEDDED, version = "20261125" })
 tcp = F.captureTcpClient()
 do
   local addDevice = C4.AddDevice
@@ -992,7 +1137,7 @@ do
 end
 T.eq("one was added", result and result.added, 1)
 T.eq("Director is asked to update it", updatesSent(tcp), 1)
-T.eq("the store has the carried copy", ShimFiles("C4Z_ROOT")[LIGHT], CARRIED)
+T.eq("the store has the embedded copy", ShimFiles("C4Z_ROOT")[LIGHT], EMBEDDED)
 tcp.restore()
 restore()
 

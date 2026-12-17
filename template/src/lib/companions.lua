@@ -41,6 +41,8 @@ local updateSettings = require("lib.update-settings")
 --- @field unwanted integer Needs `wanted` answered false for, given no companion; not counted as failed.
 --- @field failed integer Needs given no companion: an add that never answered, or a bind that did not hold.
 --- @field missing string[] The driver files the controller could not add, so not on it; their needs got none.
+--- @field stopped boolean Whether a `reset` ended the setup before every need was worked on; the needs left are counted
+---   nowhere.
 
 --- @class Companions
 --- @field running boolean Whether a setup is under way.
@@ -59,6 +61,8 @@ local PERSIST_KEY = "Companions"
 local RECORD_KEY = "CompanionsSetUp"
 -- Counts resets: a setup or an add started before the last one binds and remembers nothing more.
 local epoch = 0
+-- Counts adds, so each has its own timer: a setup after a reset can add for a binding an ended one still adds for.
+local adds = 0
 -- Between one add and the next, so Director keeps up.
 local ADD_SPACING_MS = 5000
 local ADD_TIMEOUT_MS = 30000
@@ -193,7 +197,8 @@ end
 --- file; rejected when it never answered.
 local function add(need)
   local d, settled, started = deferred.new(), false, epoch
-  local timer = "Companions.Add." .. tostring(need.binding)
+  adds = adds + 1
+  local timer = "Companions.Add." .. tostring(need.binding) .. "." .. tostring(adds)
   SetTimer(timer, ADD_TIMEOUT_MS, function()
     settled = true
     d:reject(string.format("no answer to adding %s in %d s", need.file, ADD_TIMEOUT_MS / 1000))
@@ -215,7 +220,9 @@ local function add(need)
     end
     if settled then
       -- Counted as failed, it is still this binding's: it is given the binding now when that is still free.
-      if added and started == epoch then
+      if added and started ~= epoch then
+        log:info("Companions: %s was added as %s after a reset; it is left bound to nothing", need.file, deviceId)
+      elseif added then
         log:warn("Companions: %s was added as %s after its timeout", need.file, deviceId)
         ShowInRoom(added.proxy or added.id, roomOf(need))
         if boundTo(need.binding) == nil and unbound(added.id, need.consumer) and connect(need, added.id) then
@@ -240,14 +247,13 @@ end
 --- there is no spare, a new companion is added in the need's room with the need's name, and the next add waits
 --- ADD_SPACING_MS. One that room doesn't show is shown there, and none is hidden in any room. A need `wanted` answers
 --- false for gets no new companion. An add with no answer within ADD_TIMEOUT_MS counts as failed, and setup moves on to
---- the next need. If that add answers later, its
---- companion takes the binding if the binding is still free. Only spares are renamed, and only with `renameSpares`.
---- No companion is unbound or removed. Navigators are refreshed at the end if anything was bound. Each need with a
---- `key` whose binding this run keeps or binds is recorded as set up, for `setupNew`; one a late add binds is recorded
---- by the next run, which keeps it. A `reset` ends the run: no need after it is set up, and an add under way is left
---- bound to nothing. A driver file with no
---- companion in the project before is installed again at the end if one was added from it: the store's copy had no
---- version to compare until then.
+--- the next need. If that add answers later, its companion takes the binding if the binding is still free. Only spares
+--- are renamed, and only with `renameSpares`. No companion is unbound or removed. Navigators are refreshed at the end
+--- if anything was bound. Each need with a `key` whose binding this run keeps or binds is recorded as set up, for
+--- `setupNew`; one a late add binds is recorded by the next run, which keeps it. A `reset` ends the run, which resolves
+--- with `stopped`: no need after it is set up, and an add under way is left bound to nothing in the project, for a
+--- later setup's spares or the integrator to delete. A driver file with no companion in the project before is installed
+--- again at the end if one was added from it: the store's copy had no version to compare until then.
 --- @param needs CompanionNeed[]
 --- @param options? CompanionOptions
 --- @return Deferred<CompanionResult, string> result Rejected only when a setup is already running.
@@ -260,21 +266,22 @@ function Companions:setup(needs, options)
   self.dropped = {}
   local started = epoch
   --- @type CompanionResult
-  local result = { kept = 0, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} }
+  local result =
+    { kept = 0, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {}, stopped = false }
   local done = deferred.new()
   local pending, total, missing = {}, #needs, {}
   for i, need in ipairs(needs) do
     pending[i] = need
   end
-  local carried, seen, setUp, addedFrom, unknown = {}, {}, {}, {}, {}
+  local install, seen, setUp, addedFrom, unknown = {}, {}, {}, {}, {}
   for _, need in ipairs(needs) do
     if not seen[need.file] then
       seen[need.file] = true
-      table.insert(carried, { name = need.file })
+      table.insert(install, { name = need.file })
       unknown[need.file] = IsEmpty(C4:GetDevicesByC4iName(need.file) or {})
     end
   end
-  InstallDrivers(carried)
+  InstallDrivers(install)
   -- A companion some binding had is never another's spare.
   local taken = {}
   for _, id in pairs(remembered()) do
@@ -282,17 +289,21 @@ function Companions:setup(needs, options)
   end
 
   local function finish()
-    self.running = false
-    if self.dropped ~= true then
-      local kept = {}
-      for _, key in ipairs(setUp) do
-        if not self.dropped[key] then
-          kept[#kept + 1] = key
+    -- A reset freed `running` and `dropped` for the next setup already, which this run must not touch.
+    result.stopped = epoch ~= started
+    if not result.stopped then
+      self.running = false
+      if self.dropped ~= true then
+        local kept = {}
+        for _, key in ipairs(setUp) do
+          if not self.dropped[key] then
+            kept[#kept + 1] = key
+          end
         end
+        markKeys(kept)
       end
-      markKeys(kept)
+      self.dropped = {}
     end
-    self.dropped = {}
     if result.rebound + result.spares + result.added > 0 then
       RefreshNavs()
     end
@@ -304,14 +315,15 @@ function Companions:setup(needs, options)
       InstallDrivers(again)
     end
     log:info(
-      "Companions: %d kept, %d bound again, %d spares, %d added, %d not wanted, %d failed, missing %s",
+      "Companions: %d kept, %d bound again, %d spares, %d added, %d not wanted, %d failed, missing %s%s",
       result.kept,
       result.rebound,
       result.spares,
       result.added,
       result.unwanted,
       result.failed,
-      IsEmpty(result.missing) and "none" or table.concat(result.missing, ", ")
+      IsEmpty(result.missing) and "none" or table.concat(result.missing, ", "),
+      result.stopped and "; ended by a reset" or ""
     )
     done:resolve(result)
   end
@@ -329,6 +341,9 @@ function Companions:setup(needs, options)
     end
     if options.progress then
       options.progress(total - #pending, total)
+      if epoch ~= started then
+        return finish()
+      end
     end
     local current = boundTo(need.binding)
     if current then
@@ -368,6 +383,9 @@ function Companions:setup(needs, options)
     if options.wanted and not options.wanted(need) then
       count("unwanted")
       return nextNeed()
+    end
+    if epoch ~= started then
+      return finish()
     end
     return add(need):next(function(added)
       if added then
@@ -473,11 +491,15 @@ function Companions:forgetAll()
 end
 
 --- Forgets the companion each binding had and every device set up, and ends a setup under way, as at Reset Driver,
---- which deletes the bindings: their ids can be another device's next.
+--- which deletes the bindings: their ids can be another device's next. A setup can start straight after.
 function Companions:reset()
   epoch = epoch + 1
   persist:set(PERSIST_KEY, nil)
-  self:forgetAll()
+  if persist:get(RECORD_KEY) ~= nil then
+    persist:set(RECORD_KEY, {})
+  end
+  -- The setup it ended finishes on its own; a setup can start now.
+  self.running, self.dropped = false, {}
 end
 
 return Companions:new()
