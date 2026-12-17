@@ -32,26 +32,19 @@ T.eq("a call in an expression", installs("  return InstallDrivers (packages):nex
 T.eq("a commented-out call", installs('  -- InstallDrivers({ { name = "a.c4z" } })\n'), false)
 T.eq("no call", installs("local companions = require('lib.companions')\n"), false)
 
---- lib.embedded as the build writes it, embedding what `list` says, as Lua table text.
---- @param list string
---- @return Embedded
-local function built(list)
-  local file = assert(io.open(root .. "/src/lib/embedded.lua"))
-  local source = file:read("*a")
-  file:close()
-  local filled, n = source:gsub("%-%- #embedded%-drivers", list)
-  assert(n == 1, "src/lib/embedded.lua has no #embedded-drivers line")
-  return assert(loadstring(filled, "@embedded.lua"))()
-end
-
 local ME = C4:GetDeviceID()
 
---- What `install` asks InstallDrivers for, in a project of this driver's items with these ids besides its own.
+--- What `install` asks InstallDrivers for, in a project of this driver's items with these ids besides its own, and one
+--- item of each embedded file named in `used`.
 --- @param list string
 --- @param others? integer[]
+--- @param used? string[]
 --- @return table[]
-local function asked(list, others)
+local function asked(list, others, used)
   local devices = { [tostring(ME)] = { deviceName = "Hub", driverFileName = "example.c4z" } }
+  for i, file in ipairs(used or { "example.light.c4z", "example_lock.c4z" }) do
+    devices[tostring(9000 + i)] = { deviceName = file, driverFileName = file }
+  end
   for _, id in ipairs(others or {}) do
     devices[tostring(id)] = { deviceName = "Hub " .. id, driverFileName = "example.c4z" }
   end
@@ -61,14 +54,14 @@ local function asked(list, others)
     seen[#seen + 1] = packages
     return resolve({})
   end
-  built(list):install()
+  F.builtEmbedded(list):install()
   InstallDrivers = installDrivers
   return seen
 end
 
 local HUB = '["example.c4z"] = { "example.light.c4z", "example_lock.c4z" },'
 
-T.section("install installs what this host embeds, from the item of its file with the lowest id only")
+T.section("install updates what this host embeds and the project uses, from the item of its file with the lowest id")
 T.eq("a host alone in the project installs each file it embeds, with no body", asked(HUB), {
   { { name = "example.light.c4z" }, { name = "example_lock.c4z" } },
 })
@@ -78,6 +71,10 @@ T.eq("so does the host item with the lowest id", asked(HUB, { ME + 1 }), {
 T.eq("another host item installs nothing", asked(HUB, { ME - 1 }), {})
 T.eq("a driver another host's list names, not this one's, installs nothing", asked('["other.c4z"] = { "x.c4z" },'), {})
 T.eq("a repo that embeds nothing installs nothing", asked(""), {})
+T.eq("a file the project has no item of is left out", asked(HUB, {}, { "example_lock.c4z" }), {
+  { { name = "example_lock.c4z" } },
+})
+T.eq("with none in the project, nothing is asked for", asked(HUB, {}, {}), {})
 do
   ShimSetDevices({})
   local installDrivers = InstallDrivers
@@ -85,12 +82,16 @@ do
     error("the store is gone")
   end
   local ok = pcall(function()
-    built(HUB):install()
+    F.builtEmbedded(HUB):install()
   end)
   InstallDrivers = installDrivers
   T.eq("an install that raises is logged, not raised", ok, true)
 end
-T.eq("a driver owes install in OnDriverLateInit", built("").RESTORE, { method = "install", phase = "OnDriverLateInit" })
+T.eq(
+  "a driver owes install in OnDriverLateInit",
+  F.builtEmbedded("").RESTORE,
+  { method = "install", phase = "OnDriverLateInit" }
+)
 
 T.section("The hosts are read from an answer the answers file folded")
 T.eq(

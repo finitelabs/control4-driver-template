@@ -1088,6 +1088,19 @@ T.eq("Director is asked to update it once, at the start", updatesSent(tcp), 1)
 tcp.restore()
 restore()
 
+T.section("begin installs nothing: a host's embedded drivers are lib.embedded's")
+do
+  local installs, installDrivers = 0, InstallDrivers
+  InstallDrivers = function()
+    installs = installs + 1
+    return resolve({})
+  end
+  unrecorded()
+  companions:begin({})
+  InstallDrivers = installDrivers
+  T.eq("no install is asked for", installs, 0)
+end
+
 T.section("A companion with two proxies is shown by its first")
 project()
 do

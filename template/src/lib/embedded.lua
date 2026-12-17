@@ -23,10 +23,11 @@ function Embedded:new()
   return setmetatable({}, self)
 end
 
---- Installs the drivers this host embeds, as InstallDrivers does: each only when the store doesn't have it or the
---- project's items of it run an older version than this driver. Only the item of this driver's file with the lowest id
---- does, so a project with many of them checks once. A driver that embeds none does nothing. An error is logged, never
---- raised, so the rest of OnDriverLateInit runs.
+--- Updates the drivers this host embeds that the project has items of, as InstallDrivers does: each only when those
+--- items run an older version than this driver, so updating a host updates them too. A file the project has no item of
+--- is left out: lib.companions installs it just before it adds the first. Only the item of this driver's file with the
+--- lowest id does this, so a project with many of them checks once. A driver that embeds none does nothing. An error is
+--- logged, never raised, so the rest of OnDriverLateInit runs.
 function Embedded:install()
   local ok, err = pcall(function()
     local own = C4.GetDriverFileName and C4:GetDriverFileName()
@@ -45,7 +46,13 @@ function Embedded:install()
     end
     local packages = {}
     for _, file in ipairs(files) do
-      packages[#packages + 1] = { name = file }
+      if not IsEmpty(C4:GetDevicesByC4iName(file) or {}) then
+        packages[#packages + 1] = { name = file }
+      end
+    end
+    log:info("Embedded: checking %d of %d embedded drivers the project uses", #packages, #files)
+    if #packages == 0 then
+      return
     end
     InstallDrivers(packages):next(nil, function(reason)
       log:warn("Embedded: could not install the drivers this driver embeds: %s", tostring(reason))

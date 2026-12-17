@@ -111,20 +111,25 @@ class EmbeddedDriversTest(unittest.TestCase):
         return Path(tmp.name)
 
     def test_expands_to_one_line_per_host(self):
-        f = self._tmp() / "embedded-drivers.lua"
-        f.write_text("return {\n  -- #embedded-drivers\n}\n", encoding="utf-8")
+        f = self._tmp() / "embedded.lua"
+        f.write_text(
+            "local EMBEDDED = {\n  -- #embedded-drivers\n}\n", encoding="utf-8"
+        )
         process_file(f, {"OSS"}, embedded={"hub": ["hub_light", "hub_lock"]})
         self.assertEqual(
             f.read_text(encoding="utf-8"),
-            'return {\n  ["hub.c4z"] = { "hub_light.c4z", "hub_lock.c4z" },\n}\n',
+            'local EMBEDDED = {\n  ["hub.c4z"] = { "hub_light.c4z", "hub_lock.c4z" },\n}\n',
         )
 
     def test_left_in_place_while_unknown(self):
-        f = self._tmp() / "embedded-drivers.lua"
-        f.write_text("return {\n  -- #embedded-drivers\n}\n", encoding="utf-8")
+        f = self._tmp() / "embedded.lua"
+        f.write_text(
+            "local EMBEDDED = {\n  -- #embedded-drivers\n}\n", encoding="utf-8"
+        )
         process_file(f, {"OSS"})
         self.assertEqual(
-            f.read_text(encoding="utf-8"), "return {\n  -- #embedded-drivers\n}\n"
+            f.read_text(encoding="utf-8"),
+            "local EMBEDDED = {\n  -- #embedded-drivers\n}\n",
         )
 
     def test_reads_the_answer_and_each_package_name(self):

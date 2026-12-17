@@ -551,17 +551,16 @@ function OnDriverLateInit()
 end
 ```
 
-`install` installs each driver the host embeds, from the item of the host's file
-with the lowest id, so a project with many of them checks once. A driver is
-installed only when the controller doesn't have it yet, or when the project's
-devices run an older version than the host, so updating the host also updates
-those drivers. The build writes the list into `lib.embedded` from the
+`install` updates each driver the host embeds that the project has items of,
+when those items run an older version than the host, so updating the host also
+updates them. It runs from the item of the host's file with the lowest id, so a
+project with many of them checks once. A driver the project has no item of yet
+is left out: `lib.companions` installs its file just before it adds the first
+companion. The build writes the list into `lib.embedded` from the
 `embedded_drivers` answer, under the names each driver is packaged as.
-`lib.companions` also installs each companion's driver file before adding any
-companions. `test/test_driver_restores.lua` fails a host that doesn't load
-`lib.embedded`, and `test/test_embedded_drivers.lua` any driver code outside
-`src/lib/` that calls `InstallDrivers`, which the GitHub updater uses to install
-downloads.
+`test/test_driver_restores.lua` fails a host that doesn't load `lib.embedded`,
+and `test/test_embedded_drivers.lua` any driver code outside `src/lib/` that
+calls `InstallDrivers`, which the GitHub updater uses to install downloads.
 {%- endif %}
 
 ## Writing Tests
@@ -696,11 +695,11 @@ Promote either one into the template only once a second driver needs it.
 
 ### Library restores
 
-A library that keeps saved state names, in its `RESTORE` field, the restore a
-driver owes it and the init that restore belongs in. `lib.values` and
-`lib.bindings` want `restoreValues()` and `restoreBindings()` in `OnDriverInit`,
-`lib.events` wants `restoreEvents()` in `OnDriverLateInit`, and `lib.companions`
-and `lib.embedded` want `begin(known)` and `install()` there too.
+A library a driver owes a call at start names, in its `RESTORE` field, that call
+and the init it belongs in. `lib.values` and `lib.bindings` want
+`restoreValues()` and `restoreBindings()` in `OnDriverInit`, `lib.events` wants
+`restoreEvents()` in `OnDriverLateInit`, and `lib.companions` and `lib.embedded`
+want `begin(known)` and `install()` there too.
 
 `test/test_driver_restores.lua` holds every driver to them. For each
 `drivers/*/driver.lua`, `test/driver_restores_probe.lua` loads the OSS build in
@@ -1022,7 +1021,9 @@ In any Lua file, `-- #driver-filenames` emits one `"<name>.c4z",` line per
 driver the build packages, variants included, `<name>` being the `<Driver name>`
 its `driver.c4zproj` gives in that build, so a list of the repo's drivers never
 goes stale. `lib/driver-filenames.lua` holds the repo's list that way, for the
-GitHub updater and `lib/update-settings.lua`.
+GitHub updater and `lib/update-settings.lua`. `-- #embedded-drivers` emits one
+`["<host>.c4z"] = { "<driver>.c4z", ... },` line per host in the
+`embedded_drivers` answer, under the same names, for `lib/embedded.lua`.
 
 `readme_driver_slug` may name a generated variant, e.g. `<driver>_<suffix>`.
 `make build` takes the README and its images from the build output, where only

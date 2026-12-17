@@ -312,6 +312,21 @@ function F.repoRoot()
   return root
 end
 
+--- lib.embedded as the build writes it, loaded fresh, with `list` in place of its #embedded-drivers line: Lua table
+--- entries, as `["host.c4z"] = { "driver.c4z" },`. For a host's own tests of what it does at start.
+--- @param list string
+--- @return Embedded
+function F.builtEmbedded(list)
+  local file = assert(io.open(F.repoRoot() .. "/src/lib/embedded.lua"))
+  local source = file:read("*a")
+  file:close()
+  local filled, n = source:gsub("%-%- #embedded%-drivers", function()
+    return list
+  end)
+  assert(n == 1, "src/lib/embedded.lua has no #embedded-drivers line")
+  return assert(loadstring(filled, "@embedded.lua"))()
+end
+
 --- The hosts the embedded_drivers answer of an answers file names, each once, in order. The answers file folds a long
 --- answer onto indented lines, which are read as part of it.
 --- @param text string The answers file.

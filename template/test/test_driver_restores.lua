@@ -1,4 +1,4 @@
--- Every driver restores each library it loads that keeps saved state, in the init that library names in its
+-- Every driver makes the start call each library it loads asks for, in the init that library names in its
 -- RESTORE: lib.values and lib.bindings from OnDriverInit, lib.events, lib.companions and lib.embedded from
 -- OnDriverLateInit. A host in the embedded_drivers answer loads lib.embedded, whose install installs the drivers it
 -- embeds. The template owns this file.
@@ -113,7 +113,7 @@ if #folders == 0 then
 end
 
 for _, folder in ipairs(folders) do
-  T.section(folder .. ": restores each library it loads that keeps saved state, in the init that library names")
+  T.section(folder .. ": makes the start call each library it loads asks for, in the init that library names")
   local seen = probe(root, folder)
   T.check(folder .. ": driver.lua loads", seen.load == "ok", seen.load)
   T.eq(folder .. ": no library with a restore is loaded before the driver", seen.preloaded, {})
