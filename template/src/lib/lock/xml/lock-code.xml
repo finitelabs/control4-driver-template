@@ -4,5 +4,5 @@
         <type>STRING</type>
         <password>true</password>
         <default />
-        <tooltip>Optional. The code the lock needs to lock or unlock. Leave it empty if it needs none.</tooltip>
+        <tooltip>Optional. The code the lock needs to lock or unlock. Leave it empty if it needs none, or to use the default code the lock's system keeps.</tooltip>
       </property>
