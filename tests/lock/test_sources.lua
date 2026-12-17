@@ -31,6 +31,7 @@ T.eq("MANUAL", changed.MANUAL, "true")
 
 T.section("a code use names at most one change")
 lock:report({ status = "locked" })
+R.hold()
 T.eq("the next change is the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
 
 T.section("a code use too long before names nothing")
@@ -38,11 +39,13 @@ lock:used("Ana", "lock")
 R.clock.run(15001)
 lock:report({ status = "unlocked" })
 lock:report({ status = "locked" })
+R.hold()
 T.eq("the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
 
 T.section("a code use for the other operation names nothing")
 lock:used("Ana", "lock")
 lock:report({ status = "unlocked" })
+R.hold()
 T.eq("the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
 
 T.section("an operation the keypad does not say fits either change")
@@ -52,12 +55,51 @@ T.eq("LAST_CODE_ACTION Used", R.var("LAST_CODE_ACTION"), "Used")
 lock:report({ status = "locked" })
 T.eq("Ana", R.last("LOCK_STATUS_CHANGED").SOURCE, "Ana")
 
-T.section("a code use reported just after the change is spent on it, and names no later one")
+T.section("a code use reported just after the change names it: the proxy is told once, with the user")
+R.clear()
 lock:report({ status = "unlocked" })
+T.eq("held: nothing told yet", #R.told("LOCK_STATUS_CHANGED"), 0)
+T.eq("Lock State shows the change at once", Properties["Lock State"], "Unlocked")
+R.clock.run(500)
 lock:used("Ana", "unlock")
+T.eq("told once", #R.told("LOCK_STATUS_CHANGED"), 1)
+T.eq("SOURCE Ana", R.last("LOCK_STATUS_CHANGED").SOURCE, "Ana")
+T.eq("described", R.last("LOCK_STATUS_CHANGED").LAST_ACTION_DESCRIPTION, "Unlocked by Ana")
+T.eq("still the door's", R.last("LOCK_STATUS_CHANGED").MANUAL, "true")
+R.hold()
+T.eq("the hold's end tells nothing more", #R.told("LOCK_STATUS_CHANGED"), 1)
+
+T.section("the use is spent on it, and names no later one")
 R.clock.run(1000)
 lock:report({ status = "locked" })
+R.hold()
 T.eq("the later change is the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+
+T.section("a code use after the hold ends names nothing already told")
+R.clock.run(16000)
+R.clear()
+lock:report({ status = "unlocked" })
+R.hold()
+lock:used("Ana", "unlock")
+T.eq("told once, as the backend's", #R.told("LOCK_STATUS_CHANGED"), 1)
+T.eq("the backend's", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
+
+T.section("a held change is told before the next one, and before a loss")
+R.clock.run(16000)
+R.clear()
+lock:report({ status = "locked" })
+lock:report({ status = "unlocked" })
+local told = R.told("LOCK_STATUS_CHANGED")
+T.eq("the first told when the second comes", #told, 1)
+T.eq("locked first", told[1].LOCK_STATUS, "locked")
+lock:lost()
+local order = R.order()
+T.eq(
+  "the second told before the loss",
+  { order[1], order[2], order[3] },
+  { "LOCK_STATUS_CHANGED", "LOCK_STATUS_CHANGED", "LOCK_STATUS_INITIALIZE" }
+)
+lock:report({ status = "locked" })
 
 T.section("changed-by from the report when no code use names the change")
 lock:report({ status = "unlocked", by = "thumbturn" })
@@ -66,6 +108,7 @@ T.eq("description", R.last("LOCK_STATUS_CHANGED").LAST_ACTION_DESCRIPTION, "Unlo
 
 T.section("changed-by that says nothing: the backend's name")
 lock:report({ status = "locked", by = "unknown" })
+R.hold()
 T.eq("SOURCE", R.last("LOCK_STATUS_CHANGED").SOURCE, "Backend")
 T.eq("description", R.last("LOCK_STATUS_CHANGED").LAST_ACTION_DESCRIPTION, "Locked")
 

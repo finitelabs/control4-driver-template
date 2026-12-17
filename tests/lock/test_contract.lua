@@ -6,7 +6,7 @@ local R = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "rig.lua")
 local Types = require("lib.lock.types")
 local Lock = require("lib.lock")
 
-local CONTRACT = { api = 1, hash = 673508309 }
+local CONTRACT = { api = 1, hash = 583835430 }
 
 --- @return string
 local function source()

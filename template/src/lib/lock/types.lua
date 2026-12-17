@@ -167,7 +167,8 @@ Types.API = 1
 --   fail it. `reason` is the installer's.
 --
 -- lock:used(user, operation)
---   A code use: `user` used their code at the lock. Names the change it made, and fires Code used.
+--   A code use: `user` used their code at the lock. Names the change it made, and fires Code used. A use may come
+--   up to 750 ms after the change: a change nothing names reaches the proxy only then, so History names it once.
 --
 -- lock:usersChanged()
 --   The backend's users changed outside Control4. Users is read again.

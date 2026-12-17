@@ -116,6 +116,8 @@ end
 --- @field waiting LockReport[]
 --- @field ledger LockLedger
 --- @field sources LockSourceTracker
+--- @field held { status: LockStatus, params: table }|nil A change the proxy is not yet told of, held for its source.
+--- @field holdTimer string
 --- @field battery LockBattery
 --- @field proxy LockProxy
 --- @field manager table Manage Lock: Users and History over the adapter's hooks, and Settings.
@@ -177,6 +179,8 @@ function Lock.new(adapter, profile)
   end, function(request, reason)
     self:_moved(request, reason)
   end)
+  -- One timer per lock, named after its ledger's.
+  self.holdTimer = self.ledger.timer .. ".hold"
   self.battery = Battery.new(function()
     Programming.fire("low_battery")
   end, adapter.lowBattery and function(percent)
@@ -284,7 +288,12 @@ function Lock:used(user, operation)
   if not user or self.stopped then
     return
   end
-  self.sources:used(user, operation, C4:GetTime())
+  if self.sources:used(user, operation, C4:GetTime()) and self.held then
+    -- The change held for its source was this use's.
+    self.held.params.SOURCE = user
+    self.held.params.LAST_ACTION_DESCRIPTION = Types.LABEL[self.held.status] .. " by " .. user
+    self:_release()
+  end
   Surface.code(user, CODE_ACTION[operation] or "Used")
   Programming.fire("code_used")
 end
@@ -319,6 +328,8 @@ end
 --- it shows for the next load, where a loss told now would become an unknown status and a History entry.
 function Lock:stop()
   self.stopped = true
+  self.held = nil
+  CancelTimer(self.holdTimer)
   self.proxy.silent = true
   CancelTimer(self.ledger.timer)
 end
@@ -407,6 +418,7 @@ end
 --- @param by string|nil
 --- @param first boolean
 function Lock:_status(status, by, first)
+  self:_release()
   local before, wasMoving = self.settled, self.moving
   self.moving = nil
   self.settled = status
@@ -443,12 +455,34 @@ function Lock:_status(status, by, first)
       params.SOURCE = who or self.given.backend
       if who then
         params.LAST_ACTION_DESCRIPTION = label .. " by " .. who
+      else
+        -- Nothing names it yet: a code use the backend reports just after may. The proxy is told once the use
+        -- comes or the hold ends, so History has one entry with the right name; the rest shows the change now.
+        self.held = { status = status, params = params }
+        SetTimer(self.holdTimer, Sources.HOLD_MS, function()
+          self:_release()
+        end)
+        self.proxy:relayState(status, true)
+        Surface.status(status, label, true)
+        return
       end
     end
   end
   self.proxy:status(false, params)
   self.proxy:relayState(status, true)
   Surface.status(status, label, true)
+end
+
+--- Tell the proxy of the change held for its source, if one is.
+--- @private
+function Lock:_release()
+  local held = self.held
+  if not held then
+    return
+  end
+  self.held = nil
+  CancelTimer(self.holdTimer)
+  self.proxy:status(false, held.params)
 end
 
 --- @private
@@ -465,6 +499,8 @@ end
 --- @private
 --- @param reason string
 function Lock:_offline(reason)
+  -- The change held for its source happened: the proxy hears of it before the loss.
+  self:_release()
   self.online = false
   self.moving = nil
   self.settled = "unknown"
