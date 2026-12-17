@@ -275,7 +275,6 @@ function Companions:setup(needs, options)
       RefreshNavs()
     end
     if not IsEmpty(addedFrom) then
-      -- A copy in the store with no companion of it had no version to compare until one was made from it.
       local again = {}
       for file in pairs(addedFrom) do
         again[#again + 1] = { name = file }
@@ -382,7 +381,7 @@ end
 --- Starts the record of the needs set up, the first time it is called: call it at every start, before any setup, from
 --- OnDriverLateInit. An item that has no record yet records `known` as set up: an item updated from a version that kept
 --- none, whose devices are set up already, by hand or by an older setup. A new item has no devices yet, so it records
---- none. Going by the record, not by how the driver started, holds after a reboot, a restore or a replaced file too.
+--- none. It holds after a reboot, a restore or a replaced file too.
 --- @param known? string[] The keys of the devices this item already has.
 function Companions:begin(known)
   if persist:get(RECORD_KEY) == nil then

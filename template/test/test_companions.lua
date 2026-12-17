@@ -615,7 +615,6 @@ result = run({ need(5013, "Island") })
 T.eq("and the next setup runs too", result and result.added, 1)
 C4.FileSetDir = setDir
 
-
 --- A need with a key.
 --- @param binding integer
 --- @param key string
@@ -725,12 +724,28 @@ companions:forgetAll()
 result = runNew({ keyed(5012, "porch") })
 T.eq("after forgetAll the companion it had is bound again, not added beside", result and result.rebound, 1)
 T.eq("it is the same companion", consumerOf(5012), porch)
-C4:Unbind(porch, 5002)
-companions:reset()
 result = runNew({ keyed(5012, "porch") })
-T.eq("after reset the device is set up again, with a new companion", result and result.added, 1)
+T.eq("one bound again is recorded, so the next run passes it over", result and { result.kept, result.rebound }, {
+  0,
+  0,
+})
+local reset = consumerOf(5012)
+C4:Unbind(reset, 5002)
+companions:reset()
 companions:begin({ "porch" })
-T.eq("and a start after reset doesn't mark devices done", lights(), 2)
+result = runNew({ keyed(5012, "porch") })
+T.eq("after reset, and a start, the device is set up again, with a new companion", result and result.added, 1)
+
+T.section("A need kept or given a spare is recorded")
+unrecorded({ [500] = existing("Pantry", KITCHEN), [510] = existing("Island", KITCHEN) })
+companions:begin({})
+Bind(ME, 5012, 500, 5002, "EXAMPLE_LIGHT")
+result = run({ keyed(5012, "porch"), keyed(5013, "hall") }, { spares = "room" })
+T.eq("one kept, one given a spare", result and { result.kept, result.spares }, { 1, 1 })
+C4:Unbind(500, 5002)
+C4:Unbind(510, 5002)
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+T.eq("neither is set up again by itself", result and { result.added, result.rebound }, { 0, 0 })
 
 T.section("A companion with two proxies is shown by its first")
 project()
