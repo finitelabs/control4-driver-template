@@ -747,6 +747,67 @@ C4:Unbind(510, 5002)
 result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
 T.eq("neither is set up again by itself", result and { result.added, result.rebound }, { 0, 0 })
 
+T.section("A forget, forgetAll or reset while a setup runs isn't undone when it ends")
+for _, case in ipairs({ "forget", "forgetAll", "reset" }) do
+  unrecorded()
+  companions:begin({})
+  local ended
+  companions:setupNew({ keyed(5012, "porch"), keyed(5013, "hall") }):next(function(r)
+    ended = r
+  end)
+  ShimAnswerAdds()
+  if case == "forget" then
+    companions:forget({ "porch" })
+  else
+    companions[case](companions)
+  end
+  for _ = 1, 20 do
+    if ended then
+      break
+    end
+    ShimAnswerAdds()
+    ShimFireTimers()
+  end
+  delete(5012)
+  delete(5013)
+  result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+  T.eq(case .. ": the forgotten device is set up again", result and result.added, case == "forget" and 1 or 2)
+end
+
+T.section("Only begin starts the record")
+unrecorded()
+run({ keyed(5012, "porch") })
+companions:markDone({ "desk" })
+companions:forgetAll()
+companions:reset()
+companions:begin({ "porch" })
+delete(5012)
+result = runNew({ keyed(5012, "porch"), keyed(5014, "desk") })
+T.eq(
+  "setup, markDone, forgetAll and reset before it record nothing, and begin records what it is given",
+  result and result.added,
+  1
+)
+T.truthy("the device begin was given gets nothing", consumerOf(5012) == nil)
+
+T.section("forget drops only the keys it is given")
+unrecorded()
+companions:begin({ "porch", "hall" })
+companions:forget({ "porch" })
+result = runNew({ keyed(5012, "porch"), keyed(5013, "hall") })
+T.eq("the other stays recorded", result and result.added, 1)
+
+T.section("A need whose bind does not hold is not recorded")
+unrecorded()
+companions:begin({})
+local bind = C4.Bind
+C4.Bind = function() end
+result = runNew({ keyed(5012, "porch") })
+C4.Bind = bind
+T.eq("it failed", result and result.failed, 1)
+result = runNew({ keyed(5012, "porch") })
+T.eq("the next run binds it again", result and result.rebound, 1)
+
 T.section("A companion with two proxies is shown by its first")
 project()
 do

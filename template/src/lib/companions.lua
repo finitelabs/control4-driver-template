@@ -19,7 +19,8 @@ local updateSettings = require("lib.update-settings")
 --- @field class string The binding's class.
 --- @field name string The name a new companion gets.
 --- @field room? integer The room a new companion goes in, and a "room" spare is taken from: this driver's when nil.
---- @field key? string The device or part the need is for, stable across starts: `setupNew` sets up a need once by it.
+--- @field key? string The device or part the need is for, the same at every start and different for each need:
+---   `setupNew` sets up a need once by it.
 
 --- @alias SpareRule
 --- | "room" # A companion bound to nothing in the need's room.
@@ -43,8 +44,14 @@ local updateSettings = require("lib.update-settings")
 
 --- @class Companions
 --- @field running boolean Whether a setup is under way.
+--- @field dropped table<string, boolean>|true Keys forgotten while a setup runs, or true when all were: it records
+---   none.
 local Companions = {}
 Companions.__index = Companions
+
+--- A driver that loads this module calls `begin` from OnDriverLateInit.
+--- @type LibraryRestore
+Companions.RESTORE = { method = "begin", phase = "OnDriverLateInit" }
 
 -- The companion each binding was last bound to, as { [binding] = deviceId }.
 local PERSIST_KEY = "Companions"
@@ -56,7 +63,7 @@ local ADD_TIMEOUT_MS = 30000
 
 --- @return Companions
 function Companions:new()
-  return setmetatable({ running = false }, self)
+  return setmetatable({ running = false, dropped = {} }, self)
 end
 
 --- @return table<string, integer>
@@ -69,11 +76,16 @@ local function record()
   return persist:get(RECORD_KEY, {}) or {}
 end
 
---- @param keys (string|nil)[]
+--- Records keys as set up, once begin has started the record.
+--- @param keys string[]
 local function markKeys(keys)
-  local saved, changed = record(), persist:get(RECORD_KEY) == nil
-  for _, key in pairs(keys) do
-    if key ~= nil and not saved[key] then
+  local saved = persist:get(RECORD_KEY)
+  if saved == nil then
+    return
+  end
+  local changed = false
+  for _, key in ipairs(keys) do
+    if not saved[key] then
       saved[key], changed = true, true
     end
   end
@@ -246,6 +258,7 @@ function Companions:setup(needs, options)
     return reject("a companion setup is already running")
   end
   self.running = true
+  self.dropped = {}
   --- @type CompanionResult
   local result = { kept = 0, rebound = 0, spares = 0, added = 0, unwanted = 0, failed = 0, missing = {} }
   local done = deferred.new()
@@ -270,7 +283,16 @@ function Companions:setup(needs, options)
 
   local function finish()
     self.running = false
-    markKeys(setUp)
+    if self.dropped ~= true then
+      local kept = {}
+      for _, key in ipairs(setUp) do
+        if not self.dropped[key] then
+          kept[#kept + 1] = key
+        end
+      end
+      markKeys(kept)
+    end
+    self.dropped = {}
     if result.rebound + result.spares + result.added > 0 then
       RefreshNavs()
     end
@@ -378,13 +400,14 @@ function Companions:setup(needs, options)
   return done
 end
 
---- Starts the record of the needs set up, the first time it is called: call it at every start, before any setup, from
---- OnDriverLateInit. An item that has no record yet records `known` as set up: an item updated from a version that kept
---- none, whose devices are set up already, by hand or by an older setup. A new item has no devices yet, so it records
---- none. It holds after a reboot, a restore or a replaced file too.
---- @param known? string[] The keys of the devices this item already has.
+--- Starts the record of the needs set up, the first time it is called: call it at every start, before any other call,
+--- from OnDriverLateInit. Nothing is recorded until then. An item that has no record yet records `known` as set up: an
+--- item updated from a version that kept none, whose devices are set up already, by hand or by an older setup. A new
+--- item has no devices yet, so it records none. It holds after a reboot, a restore or a replaced file too.
+--- @param known? string[] The keys of the devices this item already has, from what persists, never the network.
 function Companions:begin(known)
   if persist:get(RECORD_KEY) == nil then
+    persist:set(RECORD_KEY, {})
     markKeys(known or {})
   end
 end
@@ -414,9 +437,12 @@ end
 --- Forgets that devices were set up, so `setupNew` sets them up again: a device whose connection went and came back.
 --- @param keys string[]
 function Companions:forget(keys)
-  local saved, changed = record(), false
+  local saved, changed = persist:get(RECORD_KEY), false
   for _, key in ipairs(keys) do
-    if saved[key] then
+    if self.running and self.dropped ~= true then
+      self.dropped[key] = true
+    end
+    if saved and saved[key] then
       saved[key], changed = nil, true
     end
   end
@@ -428,14 +454,19 @@ end
 --- Forgets every device set up, but not the companion each binding had, so companions left bound to nothing are bound
 --- again rather than added beside: another device in the same item.
 function Companions:forgetAll()
-  persist:set(RECORD_KEY, {})
+  if self.running then
+    self.dropped = true
+  end
+  if persist:get(RECORD_KEY) ~= nil then
+    persist:set(RECORD_KEY, {})
+  end
 end
 
 --- Forgets the companion each binding had and every device set up, as at Reset Driver, which deletes the bindings:
 --- their ids can be another device's next.
 function Companions:reset()
   persist:set(PERSIST_KEY, nil)
-  persist:set(RECORD_KEY, {})
+  self:forgetAll()
 end
 
 return Companions:new()
