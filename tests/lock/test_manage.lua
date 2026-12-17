@@ -51,6 +51,64 @@ local function count(t)
   return n
 end
 
+--- Every value written to the persist store, as "key=value".
+local persisted = {}
+local persistSet = C4.PersistSetValue
+C4.PersistSetValue = function(self, key, value, ...)
+  persisted[#persisted + 1] = tostring(key) .. "=" .. tostring(value)
+  return persistSet(self, key, value, ...)
+end
+
+--- `v` as text, tables' keys and values included.
+--- @param v any
+--- @return string
+local function dump(v)
+  if type(v) ~= "table" then
+    return tostring(v)
+  end
+  local parts = {}
+  for k, x in pairs(v) do
+    parts[#parts + 1] = dump(k) .. "=" .. dump(x)
+  end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
+
+-- The notifies a PIN belongs in.
+local CARRY_PINS = { USERS = true, USER_ADDED = true, USER_CHANGED = true }
+
+--- Where any of `pins` shows outside the users list and its change: log lines, properties, variables, the persist
+--- store and every other notify.
+--- @param pins string[]
+--- @return string[]
+local function leaksOf(pins)
+  local places = {}
+  for i, line in ipairs(R.logs) do
+    places[#places + 1] = { "log " .. i, line }
+  end
+  for name, value in pairs(Properties) do
+    places[#places + 1] = { "property " .. name, tostring(value) }
+  end
+  places[#places + 1] = { "variables", dump(require("lib.values"):getValues()) }
+  places[#places + 1] = { "persist cache", dump(require("lib.persist")._persist) }
+  for i, write in ipairs(persisted) do
+    places[#places + 1] = { "persist write " .. i, write }
+  end
+  for _, s in ipairs(R.sent) do
+    if not CARRY_PINS[s.cmd] then
+      places[#places + 1] = { "notify " .. tostring(s.cmd), dump(s.params) }
+    end
+  end
+  local out = {}
+  for _, place in ipairs(places) do
+    for _, pin in ipairs(pins) do
+      if place[2]:find(pin, 1, true) then
+        out[#out + 1] = place[1] .. " holds " .. pin
+      end
+    end
+  end
+  return out
+end
+
 --- A backend of numeric slots that answers a change with {done}. `apply` false: it says done but changes nothing.
 local function slots(opts)
   opts = opts or {}
@@ -391,7 +449,9 @@ for _, c in ipairs(R.told("CAPABILITY_CHANGED")) do
   caps[c.NAME] = c.VALUE
 end
 T.eq("a read doesn't lift it", caps.can_add_remove_user, "False")
+T.eq("User Codes says read only", Properties["User Codes"], "2 users (read only)")
 R.current:lost()
+T.eq("the loss lifts it in User Codes too", Properties["User Codes"], "2 users")
 R.current:report({ status = "locked" })
 caps = {}
 for _, c in ipairs(R.told("CAPABILITY_CHANGED")) do
@@ -593,22 +653,7 @@ R.clear()
 openUsers()
 R.proxy("ADD_USER", { USER_NAME = "Kim", PASSCODE = "97531", IS_ACTIVE = "true" })
 R.proxy("EDIT_USER", { USER_ID = "1", USER_NAME = "Pat", PASSCODE = "75319", IS_ACTIVE = "true" })
-local leaks = {}
-for _, line in ipairs(R.logs) do
-  for _, pin in ipairs({ "86420", "97531", "75319" }) do
-    if line:find(pin, 1, true) then
-      leaks[#leaks + 1] = line
-    end
-  end
-end
-for name, value in pairs(Properties) do
-  for _, pin in ipairs({ "86420", "97531", "75319" }) do
-    if tostring(value):find(pin, 1, true) then
-      leaks[#leaks + 1] = "property " .. name
-    end
-  end
-end
-T.eq("no PIN anywhere", leaks, {})
+T.eq("no PIN anywhere", leaksOf({ "86420", "97531", "75319" }), {})
 T.truthy(
   "the debug log named the command",
   (function()
@@ -620,5 +665,238 @@ T.truthy(
   end)()
 )
 T.truthy("Manage Lock commands' params are not traced", RFP.suppressDebug[R.PROXY].ADD_USER)
+
+T.section("a PIN in the adapter's text is masked before it is logged or shown")
+local pb = slots({ users = { { key = 1, name = "Pat", pin = "86420", active = true } } })
+lockWith(pb)
+openUsers()
+R.clear()
+pb.refuse = { refused = "code 740913 already in use" }
+R.proxy("ADD_USER", { USER_NAME = "Kim", PASSCODE = "740913", IS_ACTIVE = "true" })
+T.eq("the refusal says why, masked", Properties["Last Command Result"], "Adding Kim failed: code **** already in use")
+pb.refuse = { forbidden = true, refused = "740913 is not allowed" }
+R.proxy("ADD_USER", { USER_NAME = "Kim", PASSCODE = "740913", IS_ACTIVE = "true" })
+pb.refuse = nil
+R.current:lost()
+R.current:report({ status = "locked" })
+openUsers()
+local change = pb.hooks.change
+pb.hooks.change = function()
+  error("PIN 615284 rejected")
+end
+R.proxy("ADD_USER", { USER_NAME = "Kim", PASSCODE = "615284", IS_ACTIVE = "true" })
+T.eq("a hook that raised: the driver failed", Properties["Last Command Result"], "Adding Kim failed: the driver failed")
+pb.hooks.change = change
+local read = pb.hooks.read
+pb.hooks.read = function(withPins, done)
+  done(nil, "no user has 381726")
+end
+R.proxy("EDIT_USER", { USER_ID = "1", USER_NAME = "Pat", PASSCODE = "381726", IS_ACTIVE = "true" })
+T.eq("a read's reason, masked", Properties["User Codes"], "Could not read users: no user has ****")
+pb.hooks.read = read
+R.proxy("REQUEST_HISTORY")
+T.eq("no PIN anywhere", leaksOf({ "740913", "615284", "381726" }), {})
+
+T.section("a delete is checked against the user as the backend has them now")
+local db = records()
+lockWith(db)
+openUsers()
+db.users[1].revision = db.users[1].revision + 1
+local sent = #db.changes
+R.clear()
+R.proxy("DELETE_USER", { USER_ID = "1" })
+T.eq("a record changed elsewhere: nothing sent", #db.changes, sent)
+T.eq(
+  "asks to reopen Users",
+  Properties["Last Command Result"],
+  "Deleting Frank failed: that user changed elsewhere since Users was opened. Open Users again"
+)
+T.eq("no USER_DELETED", #R.told("USER_DELETED"), 0)
+openUsers()
+local frankId = next(listed(R.last("USERS")))
+db.users = {}
+R.proxy("DELETE_USER", { USER_ID = tostring(frankId) })
+T.eq("one gone elsewhere: nothing sent", #db.changes, sent)
+T.eq(
+  "says so",
+  Properties["Last Command Result"],
+  "Deleting Frank failed: that user is no longer on this lock. Open Users again"
+)
+
+T.section("an answer to a change or a history read made before rebound is dropped")
+local gb = slots()
+local heldChange, heldHistory
+gb.hooks.change = function(_, done)
+  heldChange = done
+end
+local glock = lockWith(gb, nil, function(_, done)
+  heldHistory = done
+end)
+openUsers()
+R.proxy("ADD_USER", { USER_NAME = "Leo", PASSCODE = "1357", IS_ACTIVE = "true" })
+R.proxy("REQUEST_HISTORY")
+T.truthy("both held", heldChange and heldHistory)
+glock:rebound()
+R.clear()
+heldChange({ user = { key = 9, name = "Leo", active = true } })
+heldHistory({ { at = 1000, message = "Unlocked by the last lock" } })
+T.eq("no USER_ADDED, USERS or HISTORY", { #R.told("USER_ADDED"), #R.told("USERS"), #R.told("HISTORY") }, { 0, 0, 0 })
+T.eq("Last Command Result untouched", Properties["Last Command Result"], "")
+
+T.section("control characters from the backend leave USERS and HISTORY well formed")
+local cb = slots({ users = { { key = 1, name = "Bad\1Name", pin = "1234", active = true } } })
+lockWith(cb, nil, function(_, done)
+  done({ { at = 1000, message = "Jam\0med", source = "Key\npad" } })
+end)
+users = openUsers()
+T.eq("the name, control character a space", users[1] and users[1].name, "Bad Name")
+T.eq("no control character in USERS", R.last("USERS"):find("%c"), nil)
+R.proxy("REQUEST_HISTORY")
+T.eq("none in HISTORY", R.last("HISTORY"):find("%c"), nil)
+h = history(R.last("HISTORY"))
+T.eq("message and source", { h[1].message, h[1].source }, { "Jam med", "Key pad" })
+
+T.section("History's sources: empty or unknown names no one, so a code use can")
+local at = math.floor(C4:GetTime() / 1000)
+lock = lockWith(slots(), nil, function(_, done)
+  done({
+    { at = at - 30, message = "Unlocked", status = "unlocked", source = "unknown" },
+    { at = at - 20, message = "Locked", status = "locked", source = "" },
+    { at = at - 10, message = "Jammed", source = "keypad" },
+  })
+end)
+lock.sources:used("Frank", "unlock", (at - 30) * 1000 - 500)
+R.proxy("REQUEST_HISTORY")
+h = history(R.last("HISTORY"))
+T.eq("cleaned, named, else the backend", { h[1].source, h[2].source, h[3].source }, { "Keypad", "Backend", "Frank" })
+
+T.section("history entries History can't show are dropped, and the list is capped")
+lockWith(slots(), nil, function(_, done)
+  done({
+    { at = 0 / 0, message = "NaN" },
+    { at = math.huge, message = "Forever" },
+    { at = 1e300, message = "Too late" },
+    { at = 1000, message = "Locked" },
+  })
+end)
+R.clear()
+R.proxy("REQUEST_HISTORY")
+h = history(R.last("HISTORY"))
+T.eq("only the one with a time", { #h, h[1] and h[1].message }, { 1, "Locked" })
+local Manage = require("lib.lock.manage")
+local many = {}
+for i = 1, Manage.HISTORY_KEPT + 20 do
+  many[i] = { at = 1000 + i, message = "Entry " .. i }
+end
+lockWith(slots(), nil, function(_, done)
+  done(many)
+end)
+R.proxy("REQUEST_HISTORY")
+h = history(R.last("HISTORY"))
+T.eq("the newest HISTORY_KEPT", { #h, h[1].message }, { Manage.HISTORY_KEPT, "Entry " .. (Manage.HISTORY_KEPT + 20) })
+
+T.section("an add is not confirmed by a user the backend already had")
+local ab = slots({ apply = false })
+lockWith(ab)
+openUsers()
+R.clear()
+R.proxy("ADD_USER", { USER_NAME = "Frank", PASSCODE = "2468", IS_ACTIVE = "true" })
+T.eq("no USER_ADDED", #R.told("USER_ADDED"), 0)
+T.eq(
+  "not confirmed",
+  Properties["Last Command Result"],
+  "Adding Frank not confirmed: the lock's users did not show it. Open Users to check before trying again"
+)
+
+T.section("refusals: History keeps the last REFUSALS_KEPT, for REFUSAL_SECONDS")
+lockWith(slots())
+openUsers()
+for i = 1, Manage.REFUSALS_KEPT + 2 do
+  R.proxy("ADD_USER", { USER_NAME = "Leo", PASSCODE = "x" .. i })
+end
+R.proxy("REQUEST_HISTORY")
+h = history(R.last("HISTORY"))
+T.eq("REFUSALS_KEPT of them", #h, Manage.REFUSALS_KEPT)
+T.eq("the newest", { h[1].id, h[#h].id }, { Manage.REFUSAL_IDS + Manage.REFUSALS_KEPT + 2, Manage.REFUSAL_IDS + 3 })
+R.clock.run(Manage.REFUSAL_SECONDS * 1000)
+R.proxy("REQUEST_HISTORY")
+T.eq("still there at REFUSAL_SECONDS", #history(R.last("HISTORY")), Manage.REFUSALS_KEPT)
+R.clock.run(1000)
+R.proxy("REQUEST_HISTORY")
+T.eq("gone after it", #history(R.last("HISTORY")), 0)
+
+T.section("a hook that raises before answering: each screen still gets its answer")
+local rb2 = slots()
+lockWith(rb2, nil, function()
+  error("history down")
+end)
+rb2.hooks.read = function()
+  error("read down")
+end
+R.clear()
+R.proxy("REQUEST_USERS")
+T.eq("USERS, empty", R.told("USERS"), { "<lock_users></lock_users>" })
+T.eq("User Codes says why", Properties["User Codes"], "Could not read users: the driver failed")
+R.proxy("REQUEST_HISTORY")
+h = history(R.last("HISTORY"))
+T.eq("HISTORY says why", h[1] and h[1].message, "Could not read this lock's history: the driver failed")
+local xb = slots()
+xb.hooks.change = function()
+  error("change down")
+end
+lockWith(xb)
+openUsers()
+R.clear()
+R.proxy("ADD_USER", { USER_NAME = "Leo", PASSCODE = "1357", IS_ACTIVE = "true" })
+T.eq("the change: refused", Properties["Last Command Result"], "Adding Leo failed: the driver failed")
+T.eq("Users and History sent again", { #R.told("USERS"), #R.told("HISTORY") }, { 1, 1 })
+
+T.section("a hook that answers twice: the second answer is dropped")
+local twice = slots()
+local readOnce = twice.hooks.read
+twice.hooks.read = function(withPins, done)
+  readOnce(withPins, done)
+  readOnce(withPins, done)
+end
+local changeOnce = twice.hooks.change
+twice.hooks.change = function(c, done)
+  changeOnce(c, done)
+  done({ done = true })
+end
+lockWith(twice, nil, function(_, done)
+  done({ { at = 1000, message = "Locked" } })
+  done({ { at = 2000, message = "Unlocked" } })
+end)
+R.clear()
+R.proxy("REQUEST_USERS")
+T.eq("one USERS", #R.told("USERS"), 1)
+R.clear()
+R.proxy("ADD_USER", { USER_NAME = "Mia", PASSCODE = "0246", IS_ACTIVE = "true" })
+T.eq("one USER_ADDED", #R.told("USER_ADDED"), 1)
+T.eq("one user added", #twice.users, 3)
+R.clear()
+R.proxy("REQUEST_HISTORY")
+T.eq("one HISTORY, the first answer", { #R.told("HISTORY"), history(R.last("HISTORY"))[1].message }, { 1, "Locked" })
+
+T.section("PIN and name limits at their edges")
+local eb2 = slots()
+lockWith(eb2)
+openUsers()
+sent = #eb2.changes
+R.proxy("ADD_USER", { USER_NAME = "Leo", PASSCODE = "12a4" })
+T.eq("a PIN with a letter", Properties["Last Command Result"], "Adding Leo failed: enter a PIN of 4 to 8 digits")
+R.proxy("ADD_USER", { USER_NAME = "Leo", PASSCODE = "123456789" })
+T.eq("a PIN of max + 1 digits", Properties["Last Command Result"], "Adding Leo failed: enter a PIN of 4 to 8 digits")
+R.proxy("ADD_USER", { USER_NAME = string.rep("N", 65), PASSCODE = "1234" })
+T.eq(
+  "a name of 65",
+  Properties["Last Command Result"],
+  "Adding a user failed: enter a name of 1 to 64 characters, without a link or web address"
+)
+T.eq("none sent", #eb2.changes, sent)
+R.proxy("ADD_USER", { USER_NAME = string.rep("N", 64), PASSCODE = "12345678" })
+T.eq("a name of 64 and a PIN of max digits", eb2.changes[#eb2.changes].desired.name, string.rep("N", 64))
+R.proxy("ADD_USER", { USER_NAME = "Mi\tla", PASSCODE = "1234" })
+T.eq("a control character becomes a space", eb2.changes[#eb2.changes].desired.name, "Mi la")
 
 T.finish()
