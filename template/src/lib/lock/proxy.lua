@@ -1,5 +1,7 @@
 --- What the Lock proxy and the relay are told. Each notify goes once per change: the part remembers what it told.
 
+local log = require("lib.logging")
+
 require("lib.utils")
 
 local LockProxy = {}
@@ -41,9 +43,14 @@ end
 --- Director restart leaves them empty. Each notice of either adds a History entry, so neither is told again.
 function LockProxy:readShown()
   local ok, status, band = pcall(function()
+    -- A lock driver has one proxy, the Lock proxy: GetProxyDevices gives its device first.
     local proxy = C4:GetProxyDevices()
     return C4:GetDeviceVariable(proxy, LOCK_STATUS_VARIABLE), C4:GetDeviceVariable(proxy, BATTERY_STATUS_VARIABLE)
   end)
+  if not ok then
+    -- Read as nothing shown: the first status and band are told, each adding a History entry.
+    log:warn("Lock: the status and battery band the proxy shows could not be read: %s", tostring(status))
+  end
   local function shown(value)
     return ok and type(value) == "string" and value ~= "" and value:lower() or nil
   end

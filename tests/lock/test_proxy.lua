@@ -34,6 +34,7 @@ T.eq("Lock State", Properties["Lock State"], "Locked")
 T.section("the same status again tells nothing")
 R.clear()
 lock:report({ status = "locked" })
+R.hold()
 T.eq("nothing told", R.order(), {})
 
 T.section("a jam: CHANGED fault, Jammed fires")
@@ -46,13 +47,16 @@ T.eq("JAMMED", R.var("JAMMED"), true)
 
 T.section("a moving lock keeps its settled status, and the proxy is not told: an unchanged status adds History")
 lock:report({ status = "locked" })
+R.hold()
 R.clear()
 lock:report({ status = "locked", moving = "unlocking" })
+R.hold()
 T.eq("nothing to the proxy", R.order(), {})
 T.eq("Lock State names the movement", Properties["Lock State"], "Unlocking…")
 T.eq("LOCK_STATE stays locked", R.var("LOCK_STATE"), "locked")
 R.clear()
 lock:report({ status = "unknown", moving = "unlocking" })
+R.hold()
 T.eq("the same movement again tells nothing", R.order(), {})
 lock:report({ status = "unlocked" })
 R.hold()
@@ -80,11 +84,7 @@ T.eq("ONLINE_CHANGED true", R.told("ONLINE_CHANGED"), { { STATE = "true" } })
 T.eq("Online fired", R.fired, { "online" })
 
 T.section("reports before start wait, and are taken in order at start")
-R.fresh()
-local Lock = require("lib.lock")
-local early = R.adapter()
-local waiting = Lock.new(early, { api = 1, backend = "Backend" })
-early.lock = waiting
+local waiting = R.new()
 waiting:report({ status = "unlocked" })
 waiting:report({ status = "locked" })
 T.eq("nothing told before start", #R.told("LOCK_STATUS_INITIALIZE"), 0)
@@ -133,24 +133,25 @@ T.eq("nothing fired", R.fired, {})
 T.eq("the proxy still shows locked for the next load", R.shown, "locked")
 
 T.section("a report made inside refresh waits until refresh returns")
-R.fresh()
 local inner = R.adapter()
 local order = {}
+local insideRefresh
 function inner.refresh(self)
   self.lock:report({ status = "locked" })
+  insideRefresh = #R.told("LOCK_STATUS_INITIALIZE")
   order[#order + 1] = "refresh returned"
 end
-local nested = Lock.new(inner, { api = 1, backend = "Backend" })
-inner.lock = nested
-local before = #R.told("LOCK_STATUS_INITIALIZE")
+local nested = R.new(nil, inner)
 nested:start()
-order[#order + 1] = #R.told("LOCK_STATUS_INITIALIZE") > before and "reported" or "not reported"
+order[#order + 1] = #R.told("LOCK_STATUS_INITIALIZE") > 0 and "reported" or "not reported"
+T.eq("nothing told inside refresh", insideRefresh, 0)
 T.eq("refresh returned before the report was taken", order, { "refresh returned", "reported" })
 
 T.section("a report that is no state is dropped")
 R.clear()
 nested:report({ status = "open" })
 nested:report({ status = "locked", moving = "spinning" })
+R.hold()
 T.eq("nothing told", R.order(), {})
 
 T.section("reset: offline until the next report, and the device is asked")
@@ -162,6 +163,7 @@ T.eq("INITIALIZE unknown, then the refresh's report", R.told("LOCK_STATUS_INITIA
 })
 T.eq("Offline, then Online", R.fired, { "offline", "online" })
 T.truthy("online again", nested.online)
+
 T.section("a first report while moving: the proxy shows where it moves from, and its settling is a change")
 lock = R.lock()
 lock:report({ status = "locked", moving = "unlocking" })
@@ -183,7 +185,9 @@ lock = R.lock()
 lock:report({ status = "locked", moving = "unlocking" })
 R.clear()
 lock:report({ status = "locked" })
+R.hold()
 T.eq("no event fired", R.fired, {})
+T.eq("no change told", #R.told("LOCK_STATUS_CHANGED"), 0)
 
 T.section("lost() inside send drops what the dead connection reported meanwhile")
 local dying = R.adapter({ answer = false })
@@ -207,6 +211,7 @@ lock:start()
 T.falsy("offline", lock.online)
 T.eq("ONLINE_CHANGED false", R.told("ONLINE_CHANGED"), { { STATE = "false" } })
 T.eq("the capabilities told again", #R.told("CAPABILITY_CHANGED"), 5)
+T.eq("has_internal_history among them", R.caps().has_internal_history, "False")
 lock:report({ status = "locked" })
 T.eq(
   "INITIALIZE locked",
@@ -214,8 +219,6 @@ T.eq(
   { LOCK_STATUS = "locked", LAST_ACTION_DESCRIPTION = "Locked" }
 )
 T.eq("no Offline or Online event", R.fired, {})
-
-T.finish()
 
 T.section("stop drops a change held for its source")
 local holding = R.lock()
@@ -225,3 +228,12 @@ R.clear()
 holding:stop()
 R.hold()
 T.eq("nothing told", R.sent, {})
+
+T.section("start shows the battery as unknown until a report carries one")
+R.lock()
+T.eq("Battery", Properties["Battery"], "Unknown")
+T.eq("Low Battery", Properties["Low Battery"], "Unknown")
+T.eq("BATTERY_PERCENT", R.var("BATTERY_PERCENT"), -1)
+
+R.noTimerErrors(T)
+T.finish()

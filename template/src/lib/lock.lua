@@ -35,6 +35,14 @@ local ANSWERS = { accepted = true, refused = true, invalid_code = true }
 --- LAST_CODE_ACTION for each code-use operation.
 local CODE_ACTION = { lock = "Locked", unlock = "Unlocked" }
 
+--- LAST_ACTION_DESCRIPTION for a change to `status` that `who` made.
+--- @param status LockStatus
+--- @param who string
+--- @return string
+local function madeBy(status, who)
+  return Types.LABEL[status] .. " by " .. who
+end
+
 --- The Lock Code a command carries: 1 to 64 characters, none of them a control character.
 --- @param code any
 --- @return string|nil
@@ -116,7 +124,8 @@ end
 --- @field waiting LockReport[]
 --- @field ledger LockLedger
 --- @field sources LockSourceTracker
---- @field held { status: LockStatus, params: table }|nil A change the proxy is not yet told of, held for its source.
+--- @field held { status: LockStatus, before: LockStatus, params: table }|nil A change the proxy is not yet told of,
+---   held for its source; `before` is the status the proxy and the app still show.
 --- @field holdTimer string
 --- @field battery LockBattery
 --- @field proxy LockProxy
@@ -205,7 +214,7 @@ function Lock:start()
   -- and the first report after start fires no Online.
   self.stopped = false
   self.proxy.silent = false
-  self.proxy.told = { caps = {} }
+  self.proxy:forget()
   self.proxy:readShown()
   self.everOnline = false
   if self.online then
@@ -216,6 +225,8 @@ function Lock:start()
   Programming.start(self)
   Surface.start()
   Surface.status("unknown", "Unknown", false)
+  -- Battery and Low Battery read Unknown until a report carries a reading, not driver.xml's empty default.
+  Surface.battery(self.battery.percent, self.battery.low)
   self.proxy:online(false)
   self.proxy:capability("has_internal_history", self.adapter.history ~= nil)
   self.manager:start()
@@ -291,21 +302,23 @@ function Lock:used(user, operation)
   if self.sources:used(user, operation, C4:GetTime()) and self.held then
     -- The change held for its source was this use's.
     self.held.params.SOURCE = user
-    self.held.params.LAST_ACTION_DESCRIPTION = Types.LABEL[self.held.status] .. " by " .. user
+    self.held.params.LAST_ACTION_DESCRIPTION = madeBy(self.held.status, user)
     self:_release()
   end
   Surface.code(user, CODE_ACTION[operation] or "Used")
   Programming.fire("code_used")
 end
 
---- The adapter now speaks for another lock. Nothing shown or kept of the last one stays: its status, battery and
---- low-battery alert of the day, code uses, users and History. Call it before the new lock's first report.
+--- The adapter now speaks for another lock. Nothing kept of the last one stays: its status, battery reading and
+--- low-battery alert of the day, code uses, users and History. The proxy keeps showing the last battery band until
+--- the new lock reports a battery, as it has no band for none. Call it before the new lock's first report.
 function Lock:rebound()
   if self.stopped then
     return
   end
-  -- A change held for its source was the last lock's.
+  -- A change held for its source, and reports waiting for start, were the last lock's.
   self.held = nil
+  self.waiting = {}
   CancelTimer(self.holdTimer)
   if self.online then
     self:_offline("another lock was chosen")
@@ -321,6 +334,9 @@ end
 
 --- The backend's users changed outside Control4.
 function Lock:usersChanged()
+  if self.stopped then
+    return
+  end
   self.manager:usersChanged()
 end
 
@@ -369,12 +385,14 @@ function Lock:command(action)
   elseif not self.started or not self.online then
     reason = "the lock is offline"
   elseif action == "toggle" then
-    -- The Door Lock sends TOGGLE on every tap, and each acts on where the lock last settled: the status the app
-    -- shows, since the proxy is told nothing while the lock moves. Neither a command still open nor a movement
-    -- is reversed, as a cloud backend may carry out the first command and drop a second.
-    if self.settled == "locked" then
+    -- The Door Lock sends TOGGLE on every tap, and each acts on the status the app shows: where the lock last
+    -- settled, since the proxy is told nothing while the lock moves, or before a change held for its source,
+    -- which the proxy is not yet told of. Neither a command still open nor a movement is reversed, as a cloud
+    -- backend may carry out the first command and drop a second.
+    local shown = self.held and self.held.before or self.settled
+    if shown == "locked" then
       op = "unlock"
-    elseif self.settled == "unlocked" or self.settled == "jammed" then
+    elseif shown == "unlocked" or shown == "jammed" then
       op = "lock"
     else
       reason = "the lock's state is unknown"
@@ -454,8 +472,10 @@ function Lock:_status(status, by, first)
   end
   if status == before then
     if wasMoving then
-      -- A movement that settled back where it began ends what Control4 asked for. The proxy was never told of
-      -- the movement, so it is told nothing: an unchanged status would add a History entry.
+      -- A movement that settled back where it began confirms a request for where it is, sent while it moved, and
+      -- ends the rest of what Control4 asked for. The proxy was never told of the movement, so it is told
+      -- nothing: an unchanged status would add a History entry.
+      self.ledger:settled(status)
       self.ledger:fail("the lock went back to " .. label:lower())
       Surface.status(status, label, true)
     end
@@ -468,18 +488,17 @@ function Lock:_status(status, by, first)
     params.MANUAL = (commanded or not self.given.unexplainedManual) and "false" or "true"
     if commanded then
       params.SOURCE = "Control4"
-      -- A code use the lock reported just before is not this change's.
-      self.sources:source(status, C4:GetTime())
+      -- A code use the lock reported just before is not this change's, and names no later one.
       self.sources:reset()
     else
       local who = self.sources:source(status, C4:GetTime()) or Sources.clean(by)
       params.SOURCE = who or self.given.backend
       if who then
-        params.LAST_ACTION_DESCRIPTION = label .. " by " .. who
+        params.LAST_ACTION_DESCRIPTION = madeBy(status, who)
       else
         -- Nothing names it yet: a code use the backend reports just after may. The proxy is told once the use
         -- comes or the hold ends, so History has one entry with the right name; the rest shows the change now.
-        self.held = { status = status, params = params }
+        self.held = { status = status, before = before, params = params }
         SetTimer(self.holdTimer, Sources.HOLD_MS, function()
           self:_release()
         end)
@@ -511,7 +530,7 @@ end
 --- @param low boolean|nil
 function Lock:_battery(percent, low)
   self.battery:heard(percent, low)
-  if self.battery.band and self.battery.percent ~= nil then
+  if self.battery.band then
     self.proxy:battery(self.battery.band)
   end
   Surface.battery(self.battery.percent, self.battery.low)
@@ -525,7 +544,7 @@ function Lock:_offline(reason)
   self.online = false
   self.moving = nil
   self.settled = "unknown"
-  self.ledger:reset(reason)
+  self.ledger:fail(reason)
   self.sources:reset()
   -- What the dead connection reported meanwhile is not the lock's state.
   self.waiting = {}

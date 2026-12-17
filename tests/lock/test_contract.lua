@@ -6,7 +6,7 @@ local R = dofile(debug.getinfo(1, "S").source:match("^@(.*/)") .. "rig.lua")
 local Types = require("lib.lock.types")
 local Lock = require("lib.lock")
 
-local CONTRACT = { api = 1, hash = 184810211 }
+local CONTRACT = { api = 1, hash = 1841860810 }
 
 --- @return string
 local function source()
@@ -68,6 +68,9 @@ end, "profile.users.pin")
 T.raises("commandCode not a boolean", function()
   Lock.new(adapter, { api = Types.API, backend = "Backend", commandCode = "yes" })
 end, "profile.commandCode")
+T.raises("unexplainedManual not a boolean", function()
+  Lock.new(adapter, { api = Types.API, backend = "Backend", unexplainedManual = "no" })
+end, "profile.unexplainedManual must be a boolean")
 
 T.section("a good profile gets its defaults")
 local lock = Lock.new(adapter, PROFILE)
@@ -77,4 +80,6 @@ T.eq("PIN limits", lock.given.pin, { min = 4, max = 8 })
 T.eq("name limit", lock.given.nameMax, 64)
 T.falsy("no command code", lock.given.commandCode)
 T.eq("the rig's proxy is the default", R.PROXY, lock.given.proxy)
+
+R.noTimerErrors(T)
 T.finish()

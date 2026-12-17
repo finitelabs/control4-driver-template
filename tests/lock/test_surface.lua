@@ -184,11 +184,17 @@ lock:report({ status = "locked" })
 R.proxy("TOGGLE", {}, R.RELAY)
 lock:report({ status = "unlocked" })
 R.proxy("PULSE", {}, R.RELAY)
+lock:report({ status = "locked" })
+R.proxy("TRIGGER", {}, R.RELAY)
 local sentOps = {}
 for _, cmd in ipairs(relayAdapter.sent) do
   sentOps[#sentOps + 1] = cmd.op
 end
-T.eq("OPEN unlocks, CLOSE locks, TOGGLE and PULSE toggle", sentOps, { "unlock", "lock", "unlock", "lock" })
+T.eq(
+  "OPEN unlocks, CLOSE locks, TOGGLE, PULSE and TRIGGER toggle",
+  sentOps,
+  { "unlock", "lock", "unlock", "lock", "unlock" }
+)
 
 T.section("no relay: nothing goes to binding 10")
 lock = R.lock()
@@ -213,4 +219,5 @@ T.eq("the flag it carried", R.var("LOW_BATTERY"), true)
 lock:report({ status = "locked", battery = 250 })
 T.eq("nothing usable: the flag stands", R.var("LOW_BATTERY"), true)
 
+R.noTimerErrors(T)
 T.finish()

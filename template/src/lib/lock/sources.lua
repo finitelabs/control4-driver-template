@@ -1,5 +1,8 @@
 --- Who changed a lock: the backend's changed-by, or the user whose code use came just before. One rule for the
---- live SOURCE and for History, so both name a change the same way.
+--- live SOURCE and for History, so both name a change the same way, with one difference in time: History takes a
+--- use up to EARLY_MS after the change, the live SOURCE only one within HOLD_MS, as the proxy is not told of a
+--- change any longer than that. A use from HOLD_MS to EARLY_MS after an unnamed change names its History entry
+--- but not its SOURCE.
 
 local Sources = {}
 
