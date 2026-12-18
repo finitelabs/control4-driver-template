@@ -93,6 +93,35 @@ T.eq(
   { method = "install", phase = "OnDriverLateInit" }
 )
 
+T.section("A host without GetDriverFileName can identify itself by its package name")
+do
+  local getName = C4.GetDriverFileName
+  C4.GetDriverFileName = nil
+  local store = ShimFiles("C4Z_ROOT")
+  ShimSetDevices({ ["9000"] = { deviceName = "Light", driverFileName = "example.light.c4z" } })
+  ShimFiles("C4Z/c4z")["example.light.c4z"] = "light"
+  F.builtEmbedded(HUB):install("example.c4z")
+  C4.GetDriverFileName = getName
+  T.eq("updates a child in use", store["example.light.c4z"], "light")
+end
+
+T.section("Prepare only selected files before the first add")
+do
+  local store, bundled = ShimFiles("C4Z_ROOT"), ShimFiles("C4Z/c4z")
+  local light, lock = "example.light.c4z", "example_lock.c4z"
+  ShimSetDevices({ ["9000"] = { deviceName = "Light", driverFileName = light } })
+  store[light], store[lock] = "running", "old"
+  bundled[light], bundled[lock] = "light", "lock"
+  local written
+  F.builtEmbedded(HUB):prepare({ light, lock }):next(function(files)
+    written = files
+  end)
+  T.eq("only the unused copy is replaced when the running version is unknown", written, { lock })
+  T.eq("the first add sees the current file", store[lock], "lock")
+  T.eq("the active driver keeps its version check", store[light], "running")
+  T.eq("no device added", ShimPendingAdds(), 0)
+end
+
 T.section("The hosts are read from an answer the answers file folded")
 T.eq(
   "each host, once, also one only on the folded line",

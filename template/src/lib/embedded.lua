@@ -28,9 +28,10 @@ end
 --- is left out: lib.companions installs it just before it adds the first. Only the item of this driver's file with the
 --- lowest id does this, so a project with many of them checks once. A driver that embeds none does nothing. An error is
 --- logged, never raised, so the rest of OnDriverLateInit runs.
-function Embedded:install()
+--- @param fallback? string The host's package name on systems without GetDriverFileName.
+function Embedded:install(fallback)
   local ok, err = pcall(function()
-    local own = C4.GetDriverFileName and C4:GetDriverFileName()
+    local own = C4.GetDriverFileName and C4:GetDriverFileName() or fallback
     local files = own and EMBEDDED[own]
     if IsEmpty(files or {}) then
       if not IsEmpty(EMBEDDED) then
@@ -61,6 +62,18 @@ function Embedded:install()
   if not ok then
     log:error("Embedded: could not install the drivers this driver embeds: %s", tostring(err))
   end
+end
+
+--- Prepare selected packages before an explicit add outside lib.companions. No devices are added or bound.
+--- Pass package names from the driver's own catalog, never unchecked input from a setup page.
+--- @param files string[]
+--- @return Deferred<string[], string> installed As for InstallDrivers.
+function Embedded:prepare(files)
+  local packages = {}
+  for i, file in ipairs(files) do
+    packages[i] = { name = file, firstUse = IsEmpty(C4:GetDevicesByC4iName(file) or {}) }
+  end
+  return InstallDrivers(packages)
 end
 
 return Embedded:new()

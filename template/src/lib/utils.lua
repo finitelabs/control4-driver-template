@@ -210,6 +210,7 @@ end
 
 --- @class DriverPackage
 --- @field name string The driver's file name, such as `example_light.c4z`.
+--- @field firstUse? boolean Use the embedded copy before the first add, even when the store already has a file.
 --- @field body? string The .c4z file's contents. When nil, the copy this driver embeds in its package is used.
 
 -- The folder in a host's package where `make package` puts the drivers it embeds.
@@ -223,7 +224,7 @@ local function versionNumber(version)
 end
 
 --- Returns the contents to install for a package, or nil when there is nothing to install. If the store has a copy but
---- none of its drivers has been added yet, there is no version to compare, so the copy is left alone.
+--- no device runs it, leave the copy alone unless preparing for first use.
 --- @param package DriverPackage
 --- @return string|nil body
 local function bodyToInstall(package)
@@ -234,7 +235,11 @@ local function bodyToInstall(package)
   local embedded = versionNumber(C4:GetDriverConfigInfo("version"))
   UnlockC4ZRoot()
   C4:FileSetDir("C4Z_ROOT")
-  if C4:FileExists(package.name) and (unpacked == nil or embedded == nil or unpacked >= embedded) then
+  if
+    not package.firstUse
+    and C4:FileExists(package.name)
+    and (unpacked == nil or embedded == nil or unpacked >= embedded)
+  then
     return nil
   end
   C4:FileSetDir("C4Z", EMBEDDED_DIR)
@@ -265,8 +270,8 @@ end
 
 --- Installs drivers the same way an update in Composer does. Each package is written to the controller's driver store,
 --- then Director is asked (on port 5020) to update the project's devices that use each file. A package with no body is
---- the copy this driver embeds in its own package. It is installed only when the store doesn't have it, or when the
---- project's devices run an older version than this driver. A file being replaced is first copied to `<name>.bak` in
+--- the embedded copy. Install it when missing, before first use when requested, or when the project's devices
+--- run an older version than this driver. A file being replaced is first copied to `<name>.bak` in
 --- the store. If the new file doesn't read back, the old contents are put back and nothing is sent to Director; the
 --- copy is kept, and the error names it, only when the old contents don't read back either. Director is
 --- asked about one file at a time, because it drops requests still queued on a closed socket. An update that fails
