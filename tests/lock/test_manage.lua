@@ -497,6 +497,40 @@ local all = R.told("USERS")
 T.eq("both callers answered", #all, 2)
 T.eq("each with the newest read", { listed(all[1])[3].name, listed(all[2])[3].name }, { "Newer", "Newer" })
 
+T.section("a read without PINs that takes over a read with them still reads PINs, for every caller")
+local mb = slots()
+lockWith(mb)
+local anaId
+for id, user in pairs(openUsers()) do
+  if user.name == "Ana" then
+    anaId = id
+  end
+end
+mb.hold = true
+R.clear()
+R.proxy("REQUEST_USERS")
+R.proxy("DELETE_USER", { USER_ID = tostring(anaId) })
+T.eq("the delete reads while Users' read is out", #mb.held, 2)
+T.eq("Users' read asks for PINs", mb.held[1].withPins, true)
+T.eq("and the delete's read, taking it over, does too", mb.held[2].withPins, true)
+mb.held[2].done({
+  available = true,
+  writable = true,
+  users = {
+    { key = 3, name = "Frank", pin = "2468", active = true },
+    { key = 7, name = "Ana", pin = "0135", active = false },
+  },
+})
+local merged = listed(R.last("USERS"))
+local frank
+for _, user in pairs(merged) do
+  if user.name == "Frank" then
+    frank = user
+  end
+end
+T.eq("Users lists each PIN", frank and frank.pin, "2468")
+mb.hold = false
+
 T.section("a read the lock went offline during is abandoned, and the next report reads again")
 local hb = slots()
 hb.hold = true

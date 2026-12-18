@@ -450,6 +450,8 @@ function Manage:_read(withPins, done, secrets)
   if self.reading and not done and not withPins then
     return
   end
+  -- A read under way hands its callers on to this one, so this one reads PINs if any of them asked.
+  withPins = withPins or (self.reading ~= nil and self.reading.withPins) or false
   local read = {
     waiting = self.reading and self.reading.waiting or {},
     secrets = self.reading and self.reading.secrets or {},
