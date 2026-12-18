@@ -12,10 +12,13 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py cloud-monitoring DIR  Cloud Monitoring as CONTRIBUTING.md wires it reaches only DriverCentral
     tests/build_checks.py ui-page DIR           a page that embeds lib/ui ships it inline, in every distribution
     tests/build_checks.py embedded DIR          a host in embedded_drivers ships each driver it names in its package
+    tests/build_checks.py load-check DIR        a module first required during start-up is bundled, and check-loads
+                                                fails a package without it
     tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS := oss and stops when oss is left out
 
-encrypted, cloud-monitoring and ui-page each wire a probe into the example driver, run `make build-nodocs` with fake
-secrets, and put the files they edit back afterwards. Neither depends on how those files are formatted.
+encrypted, cloud-monitoring, ui-page and load-check each wire a probe into the example driver, run `make build-nodocs`,
+the first two with fake secrets, and put the files they edit back afterwards. None depends on how those files are
+formatted.
 """
 
 import contextlib
@@ -132,6 +135,29 @@ end
 
 OnDriverLateInit = diagnostics:wrapLateInit(OnDriverLateInit)
 --#endif
+"""
+
+# Modules the example driver first requires while it starts: one in OnDriverLateInit, one in a property's handler.
+START_UP_MODULES = {
+    "lib.late-init-probe": Path("src") / "lib" / "late-init-probe.lua",
+    "lib.property-probe": Path("src") / "lib" / "property-probe.lua",
+}
+START_UP_PROPERTY_XML = """
+<property>
+  <name>Probe &amp; Property</name>
+  <type>STRING</type>
+  <default></default>
+</property>"""
+START_UP_LUA = """
+local probedLateInit = OnDriverLateInit
+function OnDriverLateInit()
+  probedLateInit()
+  require("lib.late-init-probe")
+end
+
+function OPC.Probe_Property()
+  require("lib.property-probe")
+end
 """
 
 
@@ -644,6 +670,51 @@ def embedded(render):
     return report(problems, "Each host ships the drivers it embeds under c4z/, as their own builds made them, in every distribution")
 
 
+def load_check(render):
+    """A module first required during start-up is bundled, and tools/check-loads.lua fails a package that lost one."""
+    problems = []
+    with restored(render, EXAMPLE / "driver.xml", EXAMPLE / "driver.lua", *START_UP_MODULES.values()):
+        for path in START_UP_MODULES.values():
+            (render / path).write_text("return {}\n", encoding="utf-8")
+        xml_path = render / EXAMPLE / "driver.xml"
+        xml = xml_path.read_text(encoding="utf-8")
+        xml = insert_after(xml, r"<properties\s*>", START_UP_PROPERTY_XML, EXAMPLE / "driver.xml")
+        xml_path.write_text(xml, encoding="utf-8")
+        with open(render / EXAMPLE / "driver.lua", "a") as lua:
+            lua.write(START_UP_LUA)
+        run(["make", "build-nodocs"], render)
+        # The drivers built from the example: itself, or each variant its variants.json names.
+        probed = {
+            build: [
+                path.parent for path in sorted((render / "build" / build / "drivers").glob("*/driver.lua"))
+                if all(module in path.read_text(encoding="utf-8") for module in START_UP_MODULES)
+            ]
+            for build in distributions(render)
+        }
+        for build, drivers in probed.items():
+            if not drivers:
+                sys.exit(f"::error::no driver in the {build} build has the probe")
+            for driver in drivers:
+                squishy = (driver / "squishy").read_text(encoding="utf-8")
+                for module in START_UP_MODULES:
+                    if f'Module "{module}"' not in squishy:
+                        problems.append(f"the {build} build of {driver.name} doesn't bundle {module}, which start-up requires")
+        driver = probed["oss"][0]
+        source = (render / "dist" / "oss" / "source" / f"{driver.name}.lua").read_text(encoding="utf-8")
+
+        for module in START_UP_MODULES:
+            with tempfile.NamedTemporaryFile("w", suffix=".lua", encoding="utf-8") as packaged:
+                packaged.write(source.replace(f"package.preload['{module}']", "package.preload['unbundled']"))
+                packaged.flush()
+                result = subprocess.run(
+                    ["luajit", "../../../../tools/check-loads.lua", packaged.name],
+                    cwd=driver, capture_output=True, text=True,
+                )
+            if result.returncode == 0 or module not in result.stderr:
+                problems.append(f"check-loads passes a package without {module}, which start-up requires")
+    return report(problems, "Every module start-up requires is bundled, and check-loads fails a package without one")
+
+
 CHECKS = {
     "doc-alerts": doc_alerts,
     "release-versions": release_versions,
@@ -655,6 +726,7 @@ CHECKS = {
     "cloud-monitoring": cloud_monitoring,
     "ui-page": ui_page,
     "embedded": embedded,
+    "load-check": load_check,
     "narrowed": narrowed,
 }
 
