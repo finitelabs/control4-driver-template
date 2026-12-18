@@ -1,6 +1,7 @@
 #!/usr/bin/env lua
 --- Loads a packaged driver with nothing but the modules it bundles, as a controller does, and fails when one of its
---- requires finds no module. Its start-up runs too, for the requires made there.
+--- requires finds no module that the build has. Its start-up runs too, for the requires made there. A module the build
+--- doesn't have either, as an optional one a driver tries with pcall or one the controller provides, is not counted.
 ---
 --- Usage: from the driver's build directory, as gen-squishy is run:
 ---   cd build/oss/drivers/<name>
@@ -35,6 +36,7 @@ for k in pairs(package.loaded) do
     package.loaded[k] = nil
   end
 end
+local build_path = package.path
 package.path, package.cpath = "", ""
 
 local missing = {}
@@ -42,7 +44,10 @@ local require_ = require
 require = function(name)
   local ok, loaded = pcall(require_, name)
   if not ok then
-    if tostring(loaded):find("module '" .. tostring(name) .. "' not found", 1, true) then
+    if
+      tostring(loaded):find("module '" .. tostring(name) .. "' not found", 1, true)
+      and package.searchpath(name, build_path)
+    then
       missing[name] = true
     end
     error(loaded, 2)
