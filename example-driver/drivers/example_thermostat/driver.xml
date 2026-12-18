@@ -85,7 +85,12 @@
       <!-- #endif -->
     </properties>
     <commands/>
-    <actions/>
+    <actions>
+      <action>
+        <name>Show Only in This Room</name>
+        <command>Show_Only_in_This_Room</command>
+      </action>
+    </actions>
   </config>
   <capabilities>
     <has_connection_status>True</has_connection_status>
@@ -167,6 +172,26 @@
       <classes>
         <class>
           <classname>THERMOSTAT</classname>
+        </class>
+      </classes>
+    </connection>
+    <connection>
+      <id>7000</id>
+      <facing>6</facing>
+      <connectionname>Selection</connectionname>
+      <type>7</type>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>False</linelevel>
+      <classes>
+        <class>
+          <autobind>True</autobind>
+          <classname>TEMPERATURE</classname>
+        </class>
+        <class>
+          <autobind>True</autobind>
+          <classname>TEMPERATURE_CONTROL</classname>
         </class>
       </classes>
     </connection>
