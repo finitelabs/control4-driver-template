@@ -168,7 +168,7 @@ Types.API = 1
 --
 -- lock:used(user, operation)
 --   A code use: `user` used their code at the lock. Names the change it made, and fires Code used. A use may come
---   up to 750 ms after the change: a change nothing names reaches the proxy only then, so History names it once.
+--   up to HOLD_MS (1 s) after the change: a change nothing names reaches the proxy only then, so History names it once.
 --
 -- lock:rebound()
 --   The adapter now speaks for another lock, as when the installer chooses a different one. Nothing kept of the

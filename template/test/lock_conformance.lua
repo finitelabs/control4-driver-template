@@ -39,14 +39,14 @@ local function fresh(rig, state)
     persist:delete(key)
   end
   local clock = F.virtualClock()
-  local proxy = P.install()
+  local xml = Drivers.xml(Drivers.root(), rig.folder) or ""
+  local proxy = P.install(Drivers.proxyBinding(xml))
   local errors = {}
   local logError = log.error
   log.error = function(self, fmt, ...)
     errors[#errors + 1] = string.format(tostring(fmt), ...)
     return logError(self, fmt, ...)
   end
-  local xml = Drivers.xml(Drivers.root(), rig.folder) or ""
   Drivers.seedProperties(xml)
   local restoreConfig = Drivers.answerConfig(xml)
   local function restore()

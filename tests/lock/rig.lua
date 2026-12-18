@@ -16,7 +16,7 @@ R.PROXY, R.RELAY = 5001, 10
 
 R.clock = F.virtualClock()
 
---- Every notify, in order: { id, cmd, params, secret }.
+--- Every notify, in order: { id, cmd, params }.
 R.sent = {}
 C4.SendToProxy = function(_, id, cmd, params)
   R.sent[#R.sent + 1] = { id = id, cmd = cmd, params = params }

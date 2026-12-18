@@ -14,19 +14,21 @@ P.RELAY = 10
 --- @field online string|nil The ONLINE_CHANGED STATE last told.
 --- @field band string|nil
 --- @field caps table<string, string>
+--- @field binding integer The Lock proxy's binding: P.PROXY unless the driver declares another.
 --- @field prior function The C4:SendToProxy it replaced.
 local Proxy = {}
 Proxy.__index = Proxy
 
 --- Install the fake.
+--- @param binding integer|nil The Lock proxy's binding, P.PROXY by default.
 --- @return LockFakeProxy
-function P.install()
-  local p = setmetatable({ notes = {}, caps = {} }, Proxy)
+function P.install(binding)
+  local p = setmetatable({ notes = {}, caps = {}, binding = binding or P.PROXY }, Proxy)
   p.prior = C4.SendToProxy
   C4.SendToProxy = function(_, id, cmd, params)
     params = type(params) == "table" and params or { _ = params }
     p.notes[#p.notes + 1] = { id = id, cmd = cmd, params = params }
-    if id ~= P.PROXY then
+    if id ~= p.binding then
       return
     end
     if cmd == "LOCK_STATUS_INITIALIZE" or cmd == "LOCK_STATUS_CHANGED" then
@@ -47,14 +49,14 @@ function Proxy:restore()
   C4.SendToProxy = self.prior
 end
 
---- The notifies to `id` (the proxy by default) named `cmd`, in order.
+--- The notifies to `id` (the proxy's binding by default) named `cmd`, in order.
 --- @param cmd string
 --- @param id integer|nil
 --- @return table[]
 function Proxy:told(cmd, id)
   local out = {}
   for _, n in ipairs(self.notes) do
-    if n.id == (id or P.PROXY) and n.cmd == cmd then
+    if n.id == (id or self.binding) and n.cmd == cmd then
       out[#out + 1] = n.params
     end
   end
@@ -75,12 +77,12 @@ function Proxy:clear()
   self.notes = {}
 end
 
---- A command from Control4 on the proxy binding (or `id`).
+--- A command from Control4 on the proxy's binding (or `id`).
 --- @param cmd string
 --- @param params table|nil
 --- @param id integer|nil
 function Proxy:command(cmd, params, id)
-  ReceivedFromProxy(id or P.PROXY, cmd, params or {})
+  ReceivedFromProxy(id or self.binding, cmd, params or {})
 end
 
 return P

@@ -12,8 +12,9 @@ Sources.WINDOW_MS = 15000
 Sources.EARLY_MS = 2000
 
 --- How long a change nothing names waits for a code use reported just after it, ms, so the proxy is told once,
---- with the user's name. A backend that reports the use after the change does so within this (750 ms measured).
-Sources.HOLD_MS = 750
+--- with the user's name. The longest gap measured between a change and the use a backend reports after it is
+--- 750 ms; this leaves room above it.
+Sources.HOLD_MS = 1000
 
 --- The longest name a source shows.
 local MAX = 64
