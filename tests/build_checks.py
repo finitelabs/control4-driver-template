@@ -707,12 +707,24 @@ def load_check(render):
         with open(render / EXAMPLE / "driver.lua", "a") as lua:
             lua.write(START_UP_LUA)
         run(["make", "build-nodocs"], render)
-        for build in distributions(render):
-            squishy = (render / "build" / build / EXAMPLE / "squishy").read_text(encoding="utf-8")
-            for module in START_UP_MODULES:
-                if f'Module "{module}"' not in squishy:
-                    problems.append(f"the {build} build doesn't bundle {module}, which start-up requires")
-        source = (render / "dist" / "oss" / "source" / "example.lua").read_text(encoding="utf-8")
+        # The drivers built from the example: itself, or each variant its variants.json names.
+        probed = {
+            build: [
+                path.parent for path in sorted((render / "build" / build / "drivers").glob("*/driver.lua"))
+                if all(module in path.read_text(encoding="utf-8") for module in START_UP_MODULES)
+            ]
+            for build in distributions(render)
+        }
+        for build, drivers in probed.items():
+            if not drivers:
+                sys.exit(f"::error::no driver in the {build} build has the probe")
+            for driver in drivers:
+                squishy = (driver / "squishy").read_text(encoding="utf-8")
+                for module in START_UP_MODULES:
+                    if f'Module "{module}"' not in squishy:
+                        problems.append(f"the {build} build of {driver.name} doesn't bundle {module}, which start-up requires")
+        driver = probed["oss"][0]
+        source = (render / "dist" / "oss" / "source" / f"{driver.name}.lua").read_text(encoding="utf-8")
 
         def check(lua):
             with tempfile.NamedTemporaryFile("w", suffix=".lua", encoding="utf-8") as packaged:
@@ -720,7 +732,7 @@ def load_check(render):
                 packaged.flush()
                 return subprocess.run(
                     ["luajit", "../../../../tools/check-loads.lua", packaged.name],
-                    cwd=render / "build" / "oss" / EXAMPLE, capture_output=True, text=True,
+                    cwd=driver, capture_output=True, text=True,
                 )
 
         for module in START_UP_MODULES:
