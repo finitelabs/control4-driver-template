@@ -1191,7 +1191,6 @@ T.eq("GetGeoSettings answers a country code and name", { C4:GetGeoSettings() }, 
 T.section("C4SystemEvents / C4:RegisterSystemEvent / C4:JsonEncode / C4:JsonDecode")
 --------------------------------------------------------------------------------
 
--- Director numbers its system events from OnAll, and a registration is accepted without firing anything.
 T.eq("C4SystemEvents numbers OnAll first", C4SystemEvents.OnAll, 1)
 T.eq("C4SystemEvents numbers OnPIP", C4SystemEvents.OnPIP, 6)
 T.eq("C4SystemEvents numbers OnZigbeeNetworkBusy last", C4SystemEvents.OnZigbeeNetworkBusy, 124)

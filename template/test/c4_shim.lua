@@ -6,6 +6,7 @@
 
 -- Try to load luasocket (optional dependency)
 local has_socket, socket = pcall(require, "socket")
+local json = require("JSON")
 
 local function clock()
   return has_socket and socket.gettime() or 0
@@ -1806,15 +1807,12 @@ function C4:GetGeoSettings()
   return "US", "United States"
 end
 
--- Stands in for the controller's JSON codec with the vendored library, which needs the globals lib.lua sets,
--- so it loads on first use rather than for every suite.
+-- Stands in for the controller's JSON codec with the vendored library.
 function C4:JsonEncode(t)
-  require("drivers-common-public.global.lib")
-  return require("JSON"):encode(t)
+  return json:encode(t)
 end
 function C4:JsonDecode(s)
-  require("drivers-common-public.global.lib")
-  return require("JSON"):decode(s)
+  return json:decode(s)
 end
 
 ---------------------------------------------------------------------------
