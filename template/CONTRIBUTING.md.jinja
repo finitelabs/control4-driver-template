@@ -558,8 +558,18 @@ when those items run an older version than the host, so updating the host also
 updates them. It runs from the item of the host's file with the lowest id, so a
 project with many of them checks once. A driver the project has no item of yet
 is left out: `lib.companions` installs its file just before it adds the first
-companion. The build writes the list into `lib.embedded` from the
-`embedded_drivers` answer, under the names each driver is packaged as.
+companion. On systems without `GetDriverFileName`, the library finds the host by
+its device ID among the drivers that embed others.
+
+For installer-selected additions outside `lib.companions`, await
+`embedded:prepare(files)` before adding devices. It prepares only packages this
+host embeds and rejects with the filename if a selection is unavailable. An
+unused copy can still have a readable version. A current or newer copy stays in
+place. Before the first add, an unused copy with an unknown version can be
+refreshed from a versioned host. Preparation adds and binds nothing.
+
+The build writes the list into `lib.embedded` from the `embedded_drivers`
+answer, under the names each driver is packaged as.
 `test/test_driver_restores.lua` fails a host that doesn't load `lib.embedded`,
 and `test/test_embedded_drivers.lua` any driver code outside `src/lib/` that
 calls `InstallDrivers`, which the GitHub updater uses to install downloads.
