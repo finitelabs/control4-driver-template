@@ -114,6 +114,7 @@ test/test_values.lua
 test/test_websocket.lua
 test/testlib.lua
 test/values_harness.lua
+tools/check-loads.lua
 tools/deps.py
 tools/docs.py
 tools/gen-squishy.lua
