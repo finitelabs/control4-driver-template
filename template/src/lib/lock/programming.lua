@@ -66,16 +66,10 @@ Programming.CONDITIONALS = {
   },
 }
 
---- Events an earlier version made, which the proxy now fires instead.
-Programming.RETIRED = { "locked", "unlocked", "jammed" }
-
---- From OnDriverLateInit: restore the events saved before, drop the retired ones, then make or update each.
+--- From OnDriverLateInit: restore the events saved before, then make or update each.
 --- @param lock Lock
 function Programming.start(lock)
   Events:restoreEvents()
-  for _, key in ipairs(Programming.RETIRED) do
-    Events:deleteEvent(Programming.NAMESPACE, key)
-  end
   for _, event in ipairs(Programming.EVENTS) do
     Events:getOrAddEvent(Programming.NAMESPACE, event.key, event.name, event.description)
   end
