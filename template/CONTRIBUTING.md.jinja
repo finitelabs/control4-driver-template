@@ -558,16 +558,15 @@ when those items run an older version than the host, so updating the host also
 updates them. It runs from the item of the host's file with the lowest id, so a
 project with many of them checks once. A driver the project has no item of yet
 is left out: `lib.companions` installs its file just before it adds the first
-companion. On systems without `GetDriverFileName`, pass the host's package name
-to `embedded:install` as a fallback.
+companion. On systems without `GetDriverFileName`, the library finds the host by
+its device ID among the drivers that embed others.
 
 For installer-selected additions outside `lib.companions`, await
-`embedded:prepare(files)` before adding devices. Supply a list of package names
-from the host's own catalog. A file with no devices has no reliable installed
-version, so preparation refreshes a differing store copy from the bundle.
-Drivers in use keep their normal version checks. Preparation itself adds and
-binds nothing. It returns the files written, so check the store for availability
-before adding a device.
+`embedded:prepare(files)` before adding devices. It prepares only packages this
+host embeds and rejects with the filename if a selection is unavailable. An
+unused copy can still have a readable version. A current or newer copy stays in
+place. Before the first add, an unused copy with an unknown version can be
+refreshed from a versioned host. Preparation adds and binds nothing.
 
 The build writes the list into `lib.embedded` from the `embedded_drivers`
 answer, under the names each driver is packaged as.

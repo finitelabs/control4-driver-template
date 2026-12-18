@@ -210,7 +210,7 @@ end
 
 --- @class DriverPackage
 --- @field name string The driver's file name, such as `example_light.c4z`.
---- @field firstUse? boolean Use the embedded copy before the first add, even when the store already has a file.
+--- @field firstUse? boolean Allow an unused store copy with no readable version to be refreshed before the first add.
 --- @field body? string The .c4z file's contents. When nil, the copy this driver embeds in its package is used.
 
 -- The folder in a host's package where `make package` puts the drivers it embeds.
@@ -223,8 +223,8 @@ local function versionNumber(version)
   return tonumber(string.match(tostring(version or ""), "^%d+$") or "")
 end
 
---- Returns the contents to install for a package, or nil when there is nothing to install. If the store has a copy but
---- no device runs it, leave the copy alone unless preparing for first use.
+--- Returns the contents to install for a package, or nil when there is nothing to install. A store copy with no readable
+--- version is left alone unless preparing for first use.
 --- @param package DriverPackage
 --- @return string|nil body
 local function bodyToInstall(package)
@@ -236,9 +236,8 @@ local function bodyToInstall(package)
   UnlockC4ZRoot()
   C4:FileSetDir("C4Z_ROOT")
   if
-    not package.firstUse
-    and C4:FileExists(package.name)
-    and (unpacked == nil or embedded == nil or unpacked >= embedded)
+    C4:FileExists(package.name)
+    and (embedded == nil or (unpacked == nil and not package.firstUse) or (unpacked ~= nil and unpacked >= embedded))
   then
     return nil
   end
@@ -270,8 +269,8 @@ end
 
 --- Installs drivers the same way an update in Composer does. Each package is written to the controller's driver store,
 --- then Director is asked (on port 5020) to update the project's devices that use each file. A package with no body is
---- the embedded copy. Install it when missing, before first use when requested, or when the project's devices
---- run an older version than this driver. A file being replaced is first copied to `<name>.bak` in
+--- the embedded copy. Install it when missing, when older, or on first use if the store version is unknown
+--- and the embedded version is known. A file being replaced is first copied to `<name>.bak` in
 --- the store. If the new file doesn't read back, the old contents are put back and nothing is sent to Director; the
 --- copy is kept, and the error names it, only when the old contents don't read back either. Director is
 --- asked about one file at a time, because it drops requests still queued on a closed socket. An update that fails
