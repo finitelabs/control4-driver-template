@@ -85,7 +85,12 @@
       <!-- #endif -->
     </properties>
     <commands/>
-    <actions/>
+    <actions>
+      <action>
+        <name>Show Only in This Room</name>
+        <command>Show_Only_in_This_Room</command>
+      </action>
+    </actions>
   </config>
   <capabilities>
     <has_connection_status>True</has_connection_status>
