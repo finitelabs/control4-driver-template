@@ -25,9 +25,12 @@ end
 dofile("../../../../test/c4_shim.lua")
 package.loaded["c4_shim"] = true
 do
+  local fixtures = dofile("../../../../test/c4_fixtures.lua")
   local f = assert(io.open("driver.xml"))
-  ShimSetCapabilities(dofile("../../../../test/c4_fixtures.lua").capabilities(f:read("*a")))
+  local xml = f:read("*a")
   f:close()
+  fixtures.answerConfig(xml)
+  fixtures.seedProperties(xml)
 end
 
 -- Only the package's own preloads are left to find a module in.
@@ -55,13 +58,53 @@ require = function(name)
   return loaded
 end
 
-local chunk = assert(loadfile(packaged))
-pcall(chunk)
+-- The C4 functions the driver looked for that the shim lacks.
+local unshimmed = {}
+setmetatable(C4, {
+  __index = function(_, name)
+    unshimmed[name] = true
+  end,
+})
+
+--- Runs one step of start-up, and says when it stops on an error, since no require after that was checked. An error a
+--- controller wouldn't have, from a C4 function the shim lacks or a module that isn't here, is left out.
+--- @param step string
+--- @param run fun()
+local function start(step, run)
+  local ok, err = pcall(run)
+  if ok then
+    return
+  end
+  local message = tostring(err):match("^[^\n]*")
+  local called = message:match("attempt to call %a+ '([^']+)' %(a nil value%)")
+  if unshimmed[called] or message:find("module '[^']+' not found") then
+    return
+  end
+  io.stderr:write(
+    string.format("%s: %s stopped on an error, so requires after it weren't checked: %s\n", packaged, step, message)
+  )
+end
+
+start("driver.lua", assert(loadfile(packaged)))
 if OnDriverInit then
-  pcall(OnDriverInit)
+  start("OnDriverInit", OnDriverInit)
 end
 if OnDriverLateInit then
-  pcall(OnDriverLateInit)
+  start("OnDriverLateInit", function()
+    -- lib.diagnostics' wrapLateInit reports the late init's error instead of raising it.
+    local diagnostics, reported = package.loaded["lib.diagnostics"], nil
+    if type(diagnostics) == "table" then
+      local captureError = diagnostics.captureError
+      diagnostics.captureError = function(self, message, traceback, source)
+        reported = reported or source == "OnDriverLateInit" and message
+        return captureError(self, message, traceback, source)
+      end
+    end
+    OnDriverLateInit()
+    if reported then
+      error(reported, 0)
+    end
+  end)
 end
 
 local names = {}

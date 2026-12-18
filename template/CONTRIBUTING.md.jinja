@@ -194,7 +194,10 @@ with `copier update`.
 - `deps.py`: build preflight, checks the `.venv` against `requirements.txt`
 - `gen-squishy.lua`: auto-generates squishy files from driver.c4zproj
 - `check-loads.lua`: `make package` fails a driver whose squished Lua requires a
-  module it doesn't bundle, which would fail on the controller at load
+  module it doesn't bundle, which would fail on the controller at load or at
+  start-up. It can't check a require that comes after an error. It prints a note
+  when start-up stops on one, but not for a `C4` function the test shim lacks or
+  an error inside a property's handler.
 - `github-markdown.css`: vendored stylesheet for the rendered docs
 - `github-setup`: checks the GitHub repo against the standard settings and
   prints the drift; `--apply` fixes it
