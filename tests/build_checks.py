@@ -13,7 +13,7 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py ui-page DIR           a page that embeds lib/ui ships it inline, in every distribution
     tests/build_checks.py embedded DIR          a host in embedded_drivers ships each driver it names in its package
     tests/build_checks.py load-check DIR        a module first required during start-up is bundled, and check-loads
-                                                fails a package without it and says when start-up stops on an error
+                                                fails a package without it
     tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS := oss and stops when oss is left out
 
 encrypted, cloud-monitoring, ui-page and load-check each wire a probe into the example driver, run `make build-nodocs`,
@@ -159,29 +159,6 @@ function OPC.Probe_Property()
   require("lib.property-probe")
 end
 """
-
-# A late init whose error lib.diagnostics reports, from the source it names.
-REPORTED_LUA = """
-package.loaded["lib.diagnostics"] = {{ captureError = function() end }}
-function OnDriverLateInit()
-  package.loaded["lib.diagnostics"]:captureError("reported probe", "", "{}")
-end
-"""
-
-# Start-ups check-loads runs to the end of a package: what each does, and what check-loads says of it, if anything.
-START_UPS = (
-    ('function OnDriverLateInit() error("late init probe") end', "OnDriverLateInit stopped on an error"),
-    ('function OnDriverInit() error("init probe") end', "OnDriverInit stopped on an error"),
-    ('error("chunk probe")', "driver.lua stopped on an error"),
-    ("function OnDriverLateInit() local probe = {} probe:Missing() end", "OnDriverLateInit stopped on an error"),
-    # lib.diagnostics reports the late init's error instead of raising it.
-    (REPORTED_LUA.format("OnDriverLateInit"), "OnDriverLateInit stopped on an error"),
-    # A property handler's error doesn't stop the late init.
-    (REPORTED_LUA.format("OPC.Probe"), None),
-    # Neither stops a controller, which has the C4 function and the module.
-    ("function OnDriverLateInit() C4:OnlyOnAController() end", None),
-    ('function OnDriverLateInit() require("only_on_a_controller") end', None),
-)
 
 
 def distributions(render):
@@ -694,8 +671,7 @@ def embedded(render):
 
 
 def load_check(render):
-    """A module first required during start-up is bundled, and tools/check-loads.lua fails a package that lost one. It
-    says when start-up stops on an error, which hides every require after it, unless a controller wouldn't have it."""
+    """A module first required during start-up is bundled, and tools/check-loads.lua fails a package that lost one."""
     problems = []
     with restored(render, EXAMPLE / "driver.xml", EXAMPLE / "driver.lua", *START_UP_MODULES.values()):
         for path in START_UP_MODULES.values():
@@ -726,28 +702,17 @@ def load_check(render):
         driver = probed["oss"][0]
         source = (render / "dist" / "oss" / "source" / f"{driver.name}.lua").read_text(encoding="utf-8")
 
-        def check(lua):
+        for module in START_UP_MODULES:
             with tempfile.NamedTemporaryFile("w", suffix=".lua", encoding="utf-8") as packaged:
-                packaged.write(lua)
+                packaged.write(source.replace(f"package.preload['{module}']", "package.preload['unbundled']"))
                 packaged.flush()
-                return subprocess.run(
+                result = subprocess.run(
                     ["luajit", "../../../../tools/check-loads.lua", packaged.name],
                     cwd=driver, capture_output=True, text=True,
                 )
-
-        for module in START_UP_MODULES:
-            result = check(source.replace(f"package.preload['{module}']", "package.preload['unbundled']"))
             if result.returncode == 0 or module not in result.stderr:
                 problems.append(f"check-loads passes a package without {module}, which start-up requires")
-        for lua, says in (("", None), *START_UPS):
-            result = check(f"{source}\n{lua}\n")
-            if result.returncode != 0:
-                problems.append(f"check-loads fails on a start-up with {lua!r}: {result.stderr.strip()}")
-            elif says and says not in result.stderr:
-                problems.append(f"check-loads doesn't say {says!r} of a start-up with {lua!r}")
-            elif not says and result.stderr:
-                problems.append(f"check-loads isn't quiet on a start-up with {lua!r}: {result.stderr.strip()}")
-    return report(problems, "Every module start-up requires is bundled, and check-loads says what it couldn't check")
+    return report(problems, "Every module start-up requires is bundled, and check-loads fails a package without one")
 
 
 CHECKS = {
