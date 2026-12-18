@@ -79,6 +79,36 @@ do
   T.check("left out, it is caught", capsEmbed(problems(raw(""))))
 end
 
+-- The kit reads the proxy's binding from driver.xml, so a driver whose Lock proxy is not on 5001 runs the same cases.
+do
+  T.section("the kit: the fake proxy follows the binding driver.xml declares")
+  local P = require("lock_proxy_fake")
+  local xml = '<proxies><proxy proxybindingid="5002" primary="True" name="Lock">lock</proxy></proxies>'
+  T.eq("the binding is read from the lock proxy", D.proxyBinding(xml), 5002)
+  T.eq("none without a lock proxy", D.proxyBinding('<proxy proxybindingid="5001">light_v2</proxy>'), nil)
+  local proxy = P.install(D.proxyBinding(xml))
+  C4:SendToProxy(5002, "LOCK_STATUS_CHANGED", { LOCK_STATUS = "locked" })
+  C4:SendToProxy(5001, "LOCK_STATUS_CHANGED", { LOCK_STATUS = "unlocked" })
+  proxy:restore()
+  T.eq("it keeps what that binding is told", proxy.status, "locked")
+  T.eq("and finds its notifies there", #proxy:told("LOCK_STATUS_CHANGED"), 1)
+
+  T.section("the kit: a capability is read as the shim answers it")
+  local lock = { given = { proxy = 5001 }, adapter = {} }
+  local function flagged(caps)
+    local found = {}
+    for _, problem in ipairs(D.problems(lock, "<capabilities>" .. caps .. "</capabilities>", "")) do
+      if problem:match("but the adapter gives no") then
+        found[#found + 1] = problem
+      end
+    end
+    return #found
+  end
+  T.eq("history claimed without a hook", flagged("<has_internal_history> True </has_internal_history>"), 1)
+  T.eq("users claimed without a hook", flagged("<max_users>8</max_users><can_edit_user>True</can_edit_user>"), 2)
+  T.eq("nothing claimed, nothing flagged", flagged("<has_internal_history>False</has_internal_history>"), 0)
+end
+
 local locks = D.locks(root)
 local rigsFile = io.open(root .. "/test/lock_rigs.lua")
 local hasRigs = rigsFile ~= nil

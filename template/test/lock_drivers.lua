@@ -84,6 +84,19 @@ function D.locks(root)
   return folders
 end
 
+--- The binding driver.xml declares for its Lock proxy, or nil.
+--- @param xml string
+--- @return integer|nil
+function D.proxyBinding(xml)
+  for attrs in xml:gmatch("<proxy(%s[^>]*)>%s*lock%s*</proxy>") do
+    local id = tonumber(attrs:match('proxybindingid="(%d+)"'))
+    if id then
+      return id
+    end
+  end
+  return nil
+end
+
 --- The driver's driver.lua path.
 --- @param root string
 --- @param folder string
@@ -112,14 +125,12 @@ function D.load(root, folder)
   return Lock.made[#Lock.made], nil
 end
 
---- A capability's text in driver.xml, or nil.
---- @param xml string
+--- Whether driver.xml sets capability `name` True, read as the shim's C4:GetCapabilityById answers it.
+--- @param caps table<string, string> F.capabilities(xml)
 --- @param name string
---- @return string|nil
-local function capability(xml, name)
-  local block = xml:match("<capabilities>(.-)</capabilities>") or ""
-  local value = block:match("<" .. name .. ">%s*(.-)%s*</" .. name .. ">")
-  return value
+--- @return boolean
+local function on(caps, name)
+  return (caps[name] or ""):match("^%s*(.-)%s*$"):lower() == "true"
 end
 
 --- Whether driver.xml has a connection `id` of class `class`.
@@ -227,15 +238,16 @@ function D.problems(lock, xml, raw)
       end
     end
   end
-  if (capability(xml, "has_internal_history") or ""):lower() == "true" and adapter.history == nil then
+  local caps = F.capabilities(xml)
+  if on(caps, "has_internal_history") and adapter.history == nil then
     problems[#problems + 1] = "has_internal_history is True, but the adapter gives no history"
   end
-  local users = tonumber(capability(xml, "max_users") or "0") or 0
+  local users = tonumber((caps.max_users or ""):match("^%s*(.-)%s*$")) or 0
   if users > 0 and adapter.users == nil then
     problems[#problems + 1] = "max_users is above 0, but the adapter gives no users"
   end
   for _, name in ipairs({ "can_add_remove_user", "can_edit_user", "can_edit_user_pin" }) do
-    if (capability(xml, name) or ""):lower() == "true" and adapter.users == nil then
+    if on(caps, name) and adapter.users == nil then
       problems[#problems + 1] = string.format("%s is True, but the adapter gives no users", name)
     end
   end

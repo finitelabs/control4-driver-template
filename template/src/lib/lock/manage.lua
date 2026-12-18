@@ -56,7 +56,6 @@ local SCHEDULE = {
 
 local WRITE_CAPABILITIES = { "can_add_remove_user", "can_edit_user", "can_edit_user_pin" }
 
-local VERB = { add = "Adding", edit = "Saving", delete = "Deleting" }
 local DONE = { add = "Added", edit = "Saved", delete = "Deleted" }
 local REPLY = { add = "USER_ADDED", edit = "USER_CHANGED", delete = "USER_DELETED" }
 

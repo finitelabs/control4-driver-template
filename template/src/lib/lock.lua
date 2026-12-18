@@ -188,7 +188,6 @@ function Lock.new(adapter, profile)
   end, function(request, reason)
     self:_moved(request, reason)
   end)
-  -- One timer per lock, named after its ledger's.
   self.holdTimer = self.ledger.timer .. ".hold"
   self.battery = Battery.new(function()
     Programming.fire("low_battery")
@@ -196,7 +195,6 @@ function Lock.new(adapter, profile)
     adapter.lowBattery(adapter, percent)
   end or nil)
   self.proxy = LockProxy.new(checked.proxy, checked.relay)
-  -- Manage Lock: Users and History over the adapter's hooks, and empty answers for a driver without them.
   self.manager = require("lib.lock.manage").new(self)
   Handlers.register(self)
   Lock.made[#Lock.made + 1] = self
