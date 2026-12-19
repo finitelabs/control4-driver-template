@@ -564,6 +564,18 @@ do
   T.check("and told again each time", #sent > before)
 end
 
+T.section("selected before the device is known, the setting is off once it turns out to take no remote reading")
+do
+  local t = fresh({ record = { letter = "C", chosen = true } })
+  t:start()
+  ReceivedFromProxy(PROXY, "SET_REMOTE_SENSOR", { IN_USE = "true" })
+  t:declare(dual())
+  t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", fanMode = "Auto" })
+  ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = "18", TIMESTAMP = tostring(os.time()) })
+  T.eq("told off", last("REMOTE_SENSOR_CHANGED"), { IN_USE = "false" })
+  T.eq("the device's reading is shown", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "21", SCALE = "C" })
+end
+
 T.section("after a reconnect, a device last sent a reading is handed its own sensor back")
 do
   local t, adapter = online("C", dual({ remote = { timeoutS = 900 } }))
