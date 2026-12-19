@@ -399,5 +399,29 @@ do
   p:restore()
 end
 
+T.section("a press it does not hear echoed is sent again before its click, and not before a hold's release")
+do
+  local p = P.install(clock)
+  local got, echo, onProxy = {}, false, RFP[P.PROXY]
+  RFP[P.PROXY] = function(_, cmd, params)
+    got[#got + 1] = tonumber(params.ACTION)
+    if echo then
+      tell(cmd, { BUTTON_ID = params.BUTTON_ID, ACTION = params.ACTION })
+    end
+  end
+  local function press(release)
+    got = {}
+    p:send("BUTTON_ACTION", { BUTTON_ID = 2, ACTION = 1 })
+    p:send("BUTTON_ACTION", { BUTTON_ID = 2, ACTION = release })
+    return got
+  end
+  T.eq("a click, unechoed", press(2), { 1, 1, 2 })
+  T.eq("a hold, unechoed", press(0), { 1, 0 })
+  echo = true
+  T.eq("a click, echoed", press(2), { 1, 2 })
+  RFP[P.PROXY] = onProxy
+  p:restore()
+end
+
 clock.restore()
 T.finish()
