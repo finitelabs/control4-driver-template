@@ -156,6 +156,51 @@ case(function()
   w.restore()
 end)
 
+T.section("a press a group in sync takes is echoed after what the group has the light do, and a link's is not")
+case(function()
+  local w = world()
+  w.proxy:send("JOIN_GROUP", { GROUP_ID = GROUP, KEEP_SYNC = 1 })
+  local handed = {}
+  local sendToDevice = C4.SendToDevice
+  -- The group answers inside the command: a press from off starts a hold up, and its click goes to full.
+  C4.SendToDevice = function(_, _, cmd, params)
+    handed[#handed + 1] = { cmd, tonumber(params.BUTTON_ID), tonumber(params.ACTION) }
+    if tonumber(params.ACTION) == 1 then
+      w.proxy:send("GROUP_START_RAMP", { GROUP_ID = GROUP, RAMP_UP = 1, RATE = 5000 })
+    else
+      w.proxy:send("GROUP_RAMP_TO_LEVEL", { GROUP_ID = GROUP, LEVEL = 100, TIME = 250 })
+    end
+  end
+  local function said()
+    local out = {}
+    for _, cmd in ipairs(w.proxy:said()) do
+      if cmd == "LIGHT_BRIGHTNESS_CHANGING" or cmd == "BUTTON_ACTION" then
+        out[#out + 1] = cmd
+      end
+    end
+    return out
+  end
+  w.proxy:mark()
+  K.button(w, 2, 1)
+  T.eq("the press, after its ramp", said(), { "LIGHT_BRIGHTNESS_CHANGING", "BUTTON_ACTION" })
+  T.eq("as it came", w.proxy:last("BUTTON_ACTION"), { BUTTON_ID = 2, ACTION = 1 })
+  w.run(100)
+  w.proxy:mark()
+  K.button(w, 2, 2)
+  T.eq("the click, after its ramp", said(), { "LIGHT_BRIGHTNESS_CHANGING", "BUTTON_ACTION" })
+  T.eq("as it came", w.proxy:last("BUTTON_ACTION"), { BUTTON_ID = 2, ACTION = 2 })
+  w.run(5000)
+  T.eq("the group had one press and one click", handed, { { "BUTTON_ACTION", 2, 1 }, { "BUTTON_ACTION", 2, 2 } })
+  T.eq("and the light is full", w.proxy.level, 100)
+  w.proxy:mark()
+  w.proxy:link(301, "DO_PUSH")
+  w.proxy:link(301, "DO_CLICK")
+  T.eq("a link's press goes to the group", #handed, 4)
+  T.eq("and is not echoed", w.proxy:last("BUTTON_ACTION"), nil)
+  C4.SendToDevice = sendToDevice
+  w.restore()
+end)
+
 T.section("membership survives a driver restart")
 case(function()
   local w = world(30)

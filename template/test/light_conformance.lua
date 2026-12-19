@@ -580,7 +580,12 @@ function C.run(T, rig)
     for _, mode in ipairs({
       { name = "the On and Dim colors the same", dim = preset(3200), top = preset(3200), other = far },
       { name = "the On and Dim colors apart", dim = preset(2700), top = preset(4000), other = far },
-      { name = "a white between the On and Dim colors", dim = preset(2700), top = preset(4000), other = preset(3000) },
+      {
+        name = "a white between the On and Dim colors",
+        dim = preset(2700),
+        top = preset(4000),
+        other = preset(3000),
+      },
     }) do
       local other = mode.other
       --- @param h LightRigHarness
@@ -870,6 +875,34 @@ function C.run(T, rig)
       T.eq(name .. ": out of the group, the On lights it", h.device.state().on, true)
       finish(h)
     end)
+
+    if profile.links then
+      T.section(name .. ": a load group in sync takes a Toggle click on the light once")
+      C.case(T, name, function()
+        local h = fresh(rig)
+        local p = h.proxy
+        local handed = {}
+        local sendToDevice = C4.SendToDevice
+        C4.SendToDevice = function(c4, id, cmd, params, ...)
+          handed[#handed + 1] = { id, cmd, tonumber(params.BUTTON_ID), tonumber(params.ACTION) }
+          return sendToDevice(c4, id, cmd, params, ...)
+        end
+        open[#open + 1] = function()
+          C4.SendToDevice = sendToDevice
+        end
+        p:send("JOIN_GROUP", { GROUP_ID = 9001, KEEP_SYNC = 1 })
+        p:send("BUTTON_ACTION", { BUTTON_ID = 2, ACTION = 1 })
+        h.clock.run(100)
+        p:send("BUTTON_ACTION", { BUTTON_ID = 2, ACTION = 2 })
+        h.clock.run(ms)
+        T.eq(name .. ": one press and one click", handed, {
+          { 9001, "BUTTON_ACTION", 2, 1 },
+          { 9001, "BUTTON_ACTION", 2, 2 },
+        })
+        p:send("LEAVE_GROUP", { GROUP_ID = 9001 })
+        finish(h)
+      end)
+    end
 
     T.section(name .. ": a group driver's decided level reaches the device, and the group is told it")
     C.case(T, name, function()

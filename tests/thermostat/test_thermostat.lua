@@ -209,6 +209,25 @@ do
   T.eq("the same report tells nothing", #sent, 0)
 end
 
+T.section("each connection has the proxy write its variables again, after every value and before CONNECTION true")
+do
+  local t = fresh()
+  t:start()
+  t:declare(dual())
+  T.eq("none offline", #told("FORCE_INFO"), 0)
+  sent = {}
+  t:report({ kind = "push", temperature = 21, heat = 20, cool = 25, hvacMode = "Heat", hvacState = "Heat" })
+  local o = order()
+  T.eq("just before CONNECTION", { o[#o - 1], o[#o] }, { "FORCE_INFO", "CONNECTION" })
+  T.check("after the state", indexOf(o, "HVAC_STATE_CHANGED") < indexOf(o, "FORCE_INFO"))
+  T.eq("once", #told("FORCE_INFO"), 1)
+  t:report({ kind = "push", hvacState = "Off" })
+  T.eq("not at a change", #told("FORCE_INFO"), 1)
+  t:lost()
+  t:report({ kind = "push", hvacState = "Off" })
+  T.eq("again at the next connection", #told("FORCE_INFO"), 2)
+end
+
 T.section("a report before declare is dropped; one before start waits for it")
 do
   local t = fresh({ record = { letter = "C", chosen = true } })
@@ -843,6 +862,7 @@ do
   local caps = last("DYNAMIC_CAPABILITIES_CHANGED")
   T.eq("no temperature, no scale control", { caps.HAS_TEMPERATURE, caps.CAN_CHANGE_SCALE }, { "false", "false" })
   T.eq("humidity controls", { caps.HAS_HUMIDITY, caps.CAN_HUMIDIFY }, { "true", "true" })
+  T.eq("nor does it show one of its own", #told("FORCE_INFO"), 0)
   t:report({ kind = "push", humidity = 50, temperature = 21 })
   T.eq("no temperature told", #told("TEMPERATURE_CHANGED"), 0)
   T.eq("no scale told", #told("SCALE_CHANGED"), 0)

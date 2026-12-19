@@ -574,7 +574,7 @@ function LightProxy:sync(view, awaiting, now)
   local presses = self.presses
   self.presses = {}
   for _, press in ipairs(presses) do
-    SendToProxy(self.profile.proxy, "BUTTON_ACTION", { BUTTON_ID = press.button, ACTION = press.action }, "NOTIFY")
+    self:echo(press.button, press.action)
   end
   self:_syncSettings()
 end
@@ -715,6 +715,14 @@ function LightProxy:pressed(button, action, echo)
   if echo == true then
     self.presses[#self.presses + 1] = { button = button, action = action }
   end
+end
+
+--- Echo one of the proxy's own presses. It sends a press it never hears back a second time before its click, which a
+--- toggle takes as another click.
+--- @param button integer
+--- @param action integer
+function LightProxy:echo(button, action)
+  SendToProxy(self.profile.proxy, "BUTTON_ACTION", { BUTTON_ID = button, ACTION = action }, "NOTIFY")
 end
 
 --- What the proxy shows that a device page may mirror: at each connection's first sync, then whenever it

@@ -305,6 +305,11 @@ function ThermostatProxy:sync(view, force)
   end
   self:_panel(view, force)
   if view.online and self.connected ~= true then
+    -- A driver update blanks the proxy's variables but not the state it holds, and it skips a notify that repeats that
+    -- state: HVAC_STATE would stay blank until the next change. With no temperature told, it would show a made-up one.
+    if view.caps.HAS_TEMPERATURE then
+      SendToProxy(self.profile.proxy, "FORCE_INFO", {}, "NOTIFY")
+    end
     self:_connection(true)
   end
 end

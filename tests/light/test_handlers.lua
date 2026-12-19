@@ -26,7 +26,7 @@ local function fakeLight(profile, online)
   function light.settings:colorPreset(id, origin)
     return id == 4 and (origin == nil or origin == 1) and PRESET or nil
   end
-  for _, name in ipairs({ "command", "button", "scene", "setting", "ask", "membership", "groupHold" }) do
+  for _, name in ipairs({ "command", "button", "handed", "scene", "setting", "ask", "membership", "groupHold" }) do
     light[name] = function(self, ...)
       self.calls[#self.calls + 1] = { name, ... }
     end
@@ -105,7 +105,12 @@ do
     },
     {
       "SET_COLOR_TARGET",
-      { LIGHT_COLOR_TARGET_X = "0.64", LIGHT_COLOR_TARGET_Y = "0.33", LIGHT_COLOR_TARGET_MODE = "0", RATE = "500" },
+      {
+        LIGHT_COLOR_TARGET_X = "0.64",
+        LIGHT_COLOR_TARGET_Y = "0.33",
+        LIGHT_COLOR_TARGET_MODE = "0",
+        RATE = "500",
+      },
       { kind = "color", color = { x = 0.64, y = 0.33, mode = "xy" }, rateMs = 500, source = "proxy" },
     },
     {
@@ -376,10 +381,14 @@ do
     { "BUTTON_ACTION", { BUTTON_ID = "0", ACTION = "1" }, "BUTTON_ACTION", { BUTTON_ID = "0", ACTION = "1" } },
   }
   for _, c in ipairs(cases) do
-    T.eq(c[1] .. " goes to the group as " .. c[3], run(light, PROXY, c[1], c[2]), { { "toGroups", c[3], c[4] } })
+    local expected = { { "toGroups", c[3], c[4] } }
+    if c[1] == "BUTTON_ACTION" then
+      expected[2] = { "handed", 0, 1 }
+    end
+    T.eq(c[1] .. " goes to the group as " .. c[3], run(light, PROXY, c[1], c[2]), expected)
   end
   T.eq(
-    "a link press goes as BUTTON_ACTION",
+    "a link press goes as BUTTON_ACTION, with no echo due",
     run(light, 302, "DO_PUSH"),
     { { "toGroups", "BUTTON_ACTION", { BUTTON_ID = "1", ACTION = "1" } } }
   )
