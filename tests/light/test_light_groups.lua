@@ -182,6 +182,122 @@ case(function()
   w.restore()
 end)
 
+T.section("a press a group in sync takes is echoed after what the group has the light do, and a link's is not")
+case(function()
+  local w = world()
+  w.proxy:send("JOIN_GROUP", { GROUP_ID = GROUP, KEEP_SYNC = 1 })
+  local handed = {}
+  local sendToDevice = C4.SendToDevice
+  -- Answer inside the command, so the light tells its CHANGING before the handoff returns.
+  C4.SendToDevice = function(_, _, cmd, params)
+    handed[#handed + 1] = { cmd, tonumber(params.BUTTON_ID), tonumber(params.ACTION) }
+    if tonumber(params.ACTION) == 1 then
+      w.proxy:send("GROUP_START_RAMP", { GROUP_ID = GROUP, RAMP_UP = 1, RATE = 5000 })
+    else
+      w.proxy:send("GROUP_RAMP_TO_LEVEL", { GROUP_ID = GROUP, LEVEL = 100, TIME = 250 })
+    end
+  end
+  local function said()
+    local out = {}
+    for _, cmd in ipairs(w.proxy:said()) do
+      if cmd == "LIGHT_BRIGHTNESS_CHANGING" or cmd == "BUTTON_ACTION" then
+        out[#out + 1] = cmd
+      end
+    end
+    return out
+  end
+  w.proxy:mark()
+  K.button(w, 2, 1)
+  T.eq("the press, after its ramp", said(), { "LIGHT_BRIGHTNESS_CHANGING", "BUTTON_ACTION" })
+  T.eq("as it came", w.proxy:last("BUTTON_ACTION"), { BUTTON_ID = 2, ACTION = 1 })
+  w.run(100)
+  w.proxy:mark()
+  K.button(w, 2, 2)
+  T.eq("the click, after its ramp", said(), { "LIGHT_BRIGHTNESS_CHANGING", "BUTTON_ACTION" })
+  T.eq("as it came", w.proxy:last("BUTTON_ACTION"), { BUTTON_ID = 2, ACTION = 2 })
+  w.run(5000)
+  T.eq("the group had one press and one click", handed, { { "BUTTON_ACTION", 2, 1 }, { "BUTTON_ACTION", 2, 2 } })
+  T.eq("and the light is full", w.proxy.level, 100)
+  w.proxy:mark()
+  w.proxy:link(301, "DO_PUSH")
+  w.proxy:link(301, "DO_CLICK")
+  T.eq("a link's press goes to the group", #handed, 4)
+  T.eq("and is not echoed", w.proxy:last("BUTTON_ACTION"), nil)
+  C4.SendToDevice = sendToDevice
+  w.restore()
+end)
+
+T.section("a hold during a fade, on a light whose groups in sync take it, dims on, is echoed, and stops at the release")
+for _, c in ipairs({
+  { name = "Bottom, fading to off", button = 1, from = 80, to = 0 },
+  { name = "Bottom, fading to off, two groups", button = 1, from = 80, to = 0, second = true },
+  { name = "Top, fading up", button = 0, from = 20, to = 100 },
+  { name = "Top, fading up, two groups", button = 0, from = 20, to = 100, second = true },
+}) do
+  case(function()
+    local w = world(c.from)
+    local groups = { GROUP, c.second and GROUP + 1 or nil }
+    for _, group in ipairs(groups) do
+      w.proxy:send("JOIN_GROUP", { GROUP_ID = group, KEEP_SYNC = 1 })
+    end
+    local handed = {}
+    local sendToDevice = C4.SendToDevice
+    C4.SendToDevice = function(_, id, _, params)
+      handed[#handed + 1] = { id, tonumber(params.BUTTON_ID), tonumber(params.ACTION) }
+      if tonumber(params.ACTION) == 1 then
+        w.proxy:send("GROUP_START_RAMP", { GROUP_ID = id, RAMP_UP = c.to > 0 and 1 or 0, RATE = 5000 })
+      else
+        w.proxy:send("GROUP_STOP_RAMP", { GROUP_ID = id })
+      end
+    end
+    for _, group in ipairs(groups) do
+      w.proxy:send("GROUP_RAMP_TO_LEVEL", { GROUP_ID = group, LEVEL = c.to, TIME = 4000 })
+    end
+    w.run(1000)
+    w.proxy:mark()
+    K.button(w, c.button, 1)
+    T.eq(c.name .. ": the press, after its ramp", w.proxy:said(), { "LIGHT_BRIGHTNESS_CHANGING", "BUTTON_ACTION" })
+    w.run(1000)
+    T.eq(c.name .. ": no end is told while it ramps", w.proxy:changed(), {})
+    K.button(w, c.button, 0)
+    local echoed = {}
+    for _, params in ipairs(w.proxy:told("BUTTON_ACTION")) do
+      echoed[#echoed + 1] = { params.BUTTON_ID, params.ACTION }
+    end
+    T.eq(c.name .. ": the press and the release are echoed", echoed, { { c.button, 1 }, { c.button, 0 } })
+    w.run(8000)
+    local each = {}
+    for _, action in ipairs({ 1, 0 }) do
+      for _, group in ipairs(groups) do
+        each[#each + 1] = { group, c.button, action }
+      end
+    end
+    T.eq(c.name .. ": each group has one press and one release", handed, each)
+    T.eq(c.name .. ": one stop is sent", #w.m:sentOf("stop"), 1)
+    local held = w.proxy.level
+    T.check(c.name .. ": held on the way", held > math.min(c.from, c.to) and held < math.max(c.from, c.to), held)
+    T.eq(c.name .. ": and the light is there", K.devicePercent(w), held)
+    C4.SendToDevice = sendToDevice
+    w.restore()
+  end)
+end
+
+T.section("an offline light in a group in sync still echoes, so the group has each press once")
+case(function()
+  local w = world(30)
+  w.proxy:send("JOIN_GROUP", { GROUP_ID = GROUP, KEEP_SYNC = 1 })
+  local handed, restore = recordHanded()
+  w.m.light:lost()
+  K.button(w, 2, 1)
+  K.button(w, 2, 2)
+  T.eq("one press and one click", handed, {
+    { GROUP, "BUTTON_ACTION", { BUTTON_ID = 2, ACTION = 1 } },
+    { GROUP, "BUTTON_ACTION", { BUTTON_ID = 2, ACTION = 2 } },
+  })
+  restore()
+  w.restore()
+end)
+
 T.section("membership survives a driver restart")
 case(function()
   local w = world(30)
