@@ -580,12 +580,7 @@ function C.run(T, rig)
     for _, mode in ipairs({
       { name = "the On and Dim colors the same", dim = preset(3200), top = preset(3200), other = far },
       { name = "the On and Dim colors apart", dim = preset(2700), top = preset(4000), other = far },
-      {
-        name = "a white between the On and Dim colors",
-        dim = preset(2700),
-        top = preset(4000),
-        other = preset(3000),
-      },
+      { name = "a white between the On and Dim colors", dim = preset(2700), top = preset(4000), other = preset(3000) },
     }) do
       local other = mode.other
       --- @param h LightRigHarness

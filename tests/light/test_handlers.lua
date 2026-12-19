@@ -105,12 +105,7 @@ do
     },
     {
       "SET_COLOR_TARGET",
-      {
-        LIGHT_COLOR_TARGET_X = "0.64",
-        LIGHT_COLOR_TARGET_Y = "0.33",
-        LIGHT_COLOR_TARGET_MODE = "0",
-        RATE = "500",
-      },
+      { LIGHT_COLOR_TARGET_X = "0.64", LIGHT_COLOR_TARGET_Y = "0.33", LIGHT_COLOR_TARGET_MODE = "0", RATE = "500" },
       { kind = "color", color = { x = 0.64, y = 0.33, mode = "xy" }, rateMs = 500, source = "proxy" },
     },
     {
