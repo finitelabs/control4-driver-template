@@ -63,7 +63,7 @@ Types.API = 2
 --- @field proxy integer|nil The thermostatV2 proxy binding. Default 5001.
 --- @field outputs ThermostatOutputs|nil Default none.
 --- @field remoteSensor integer|nil A TEMPERATURE_VALUE consumer binding; driver.xml's has_remote_sensor is True with
----   it. A sensor bound there is in use from its first reading. Default none.
+---   it. Default none.
 --- @field setpoints ThermostatSetpoints[]|nil Further setpoint models a device of this driver may declare, beyond the
 ---   one driver.xml declares. Default none.
 --- @field customFanModes boolean|nil A device may offer fan modes beyond driver.xml's fan_modes, each under its own
