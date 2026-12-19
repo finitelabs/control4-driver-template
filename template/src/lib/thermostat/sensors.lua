@@ -22,7 +22,8 @@ local KEY_READING, KEY_IN_USE = "RemoteReading", "RemoteSensorInUse"
 
 --- @class ThermostatSensors
 --- @field profile ThermostatCaps
---- @field chosen boolean|nil What SET_REMOTE_SENSOR chose; nil when it has not since the sensor was bound.
+--- @field inUse boolean|nil The remote sensor is in use; nil until a bound one gives a reading or
+---   SET_REMOTE_SENSOR chooses.
 --- @field reading ThermostatRemoteReading|nil
 --- @field delivered ThermostatRemoteCommand|nil What the device was last sent.
 --- @field told table<integer, string> Each output's value as last told.
@@ -36,7 +37,7 @@ Sensors.__index = Sensors
 function Sensors.new(profile, onChange)
   local self = setmetatable({ profile = profile, told = {}, onChange = onChange }, Sensors)
   if profile.remoteSensor then
-    self.chosen = persist:get(KEY_IN_USE)
+    self.inUse = persist:get(KEY_IN_USE)
     local r = persist:get(KEY_READING)
     if type(r) == "table" and Scale.finite(r.celsius) and type(r.at) == "number" then
       self.reading = { celsius = r.celsius, at = r.at }
@@ -104,20 +105,11 @@ end
 -- The remote sensor
 -----------------------------------------------------------------------------------------------------
 
---- Whether the remote sensor is in use: as chosen, else once it has given a reading.
---- @return boolean
-function Sensors:inUse()
-  if self.chosen ~= nil then
-    return self.chosen
-  end
-  return self.reading ~= nil
-end
-
 --- Whether the remote reading is the one in force: in use, and no older than the device's timeout.
 --- @param device ThermostatDevice|nil
 --- @return boolean
 function Sensors:active(device)
-  if not self.profile.remoteSensor or not self:inUse() or not self.reading then
+  if not self.profile.remoteSensor or not self.inUse or not self.reading then
     return false
   end
   local timeout = device and device.remote and device.remote.timeoutS or Caps.REMOTE_TIMEOUT_S
@@ -138,7 +130,7 @@ end
 --- SET_REMOTE_SENSOR.
 --- @param inUse boolean
 function Sensors:choose(inUse)
-  self.chosen = inUse
+  self.inUse = inUse
   persist:set(KEY_IN_USE, inUse)
   log:info("the remote sensor is %s", inUse and "in use" or "not in use")
 end
@@ -152,13 +144,16 @@ function Sensors:read(celsius)
   else
     self.reading = { celsius = celsius, at = os.time() }
     persist:set(KEY_READING, self.reading)
+    if self.inUse == nil then
+      self:choose(true)
+    end
   end
 end
 
 --- The sensor was unbound: the next one bound is in use.
 function Sensors:unbound()
   self:read(nil)
-  self.chosen = nil
+  self.inUse = nil
   persist:delete(KEY_IN_USE)
 end
 

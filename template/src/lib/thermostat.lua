@@ -998,7 +998,7 @@ function Thermostat:_view()
   end
   local remoteInUse
   if self.profile.remoteSensor then
-    remoteInUse = self.sensors:inUse()
+    remoteInUse = self.sensors.inUse == true
   end
   return {
     online = self.online,
