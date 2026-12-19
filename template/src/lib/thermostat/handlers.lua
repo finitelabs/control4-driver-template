@@ -284,7 +284,7 @@ function Handlers.register(thermostat)
     end
     OBC[remote] = function(_idBinding, _strClass, bIsBound)
       if not bIsBound and thermostat:_load() then
-        thermostat:remoteReading(nil)
+        thermostat:remoteUnbound()
       end
     end
   end

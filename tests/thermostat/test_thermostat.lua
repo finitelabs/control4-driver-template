@@ -547,8 +547,30 @@ do
   t:report({ kind = "push", temperature = 21 })
   T.eq("the device's own reading is not shown", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "18", SCALE = "C" })
   ReceivedFromProxy(PROXY, "SET_REMOTE_SENSOR", { IN_USE = "false" })
+  T.eq("not in use told", last("REMOTE_SENSOR_CHANGED"), { IN_USE = "false" })
   T.eq("not in use: the device's reading", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "21", SCALE = "C" })
   T.eq("the device takes its own sensor back", adapter.sent[#adapter.sent].remote, { inUse = false })
+end
+
+T.section("a bound remote sensor is in use from its first reading, until the proxy chooses otherwise or it is unbound")
+do
+  local t, adapter = online("C", dual({ remote = { timeoutS = 900 } }))
+  t:report({ kind = "push", temperature = 21 })
+  ReceivedFromProxy(REMOTE, "VALUE_INITIALIZED", { CELSIUS = "18", TIMESTAMP = tostring(os.time()) })
+  T.eq("in use told", last("REMOTE_SENSOR_CHANGED"), { IN_USE = "true" })
+  T.eq("shown", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "18", SCALE = "C" })
+  T.eq("sent", adapter.sent[#adapter.sent].remote, { inUse = true, celsius = 18 })
+  ReceivedFromProxy(PROXY, "SET_REMOTE_SENSOR", { IN_USE = "false" })
+  ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = "19", TIMESTAMP = tostring(os.time()) })
+  T.eq("chosen off, a reading does not turn it on", last("REMOTE_SENSOR_CHANGED"), { IN_USE = "false" })
+  OBC[REMOTE](REMOTE, "TEMPERATURE_VALUE", false)
+  T.eq("the choice went with the sensor", persist:get("RemoteSensorInUse"), nil)
+  ReceivedFromProxy(REMOTE, "VALUE_INITIALIZED", { CELSIUS = "17", TIMESTAMP = tostring(os.time()) })
+  T.eq("the next one bound is in use", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "17", SCALE = "C" })
+  OBC[REMOTE](REMOTE, "TEMPERATURE_VALUE", false)
+  T.eq("unbound: told not in use", last("REMOTE_SENSOR_CHANGED"), { IN_USE = "false" })
+  T.eq("unbound: the device's reading", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "21", SCALE = "C" })
+  T.eq("unbound: its own sensor", adapter.sent[#adapter.sent].remote, { inUse = false })
 end
 
 T.section("after a reconnect, a device last sent a reading is handed its own sensor back")

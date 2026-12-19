@@ -548,10 +548,16 @@ function Thermostat:remote(inUse)
   self:_followUp({})
 end
 
---- A reading from the remote sensor binding; nil when it is unavailable or unbound.
+--- A reading from the remote sensor binding; nil when it is unavailable.
 --- @param celsius number|nil
 function Thermostat:remoteReading(celsius)
   self.sensors:read(celsius)
+  self:_followUp({})
+end
+
+--- The remote sensor was unbound.
+function Thermostat:remoteUnbound()
+  self.sensors:unbound()
   self:_followUp({})
 end
 
@@ -990,6 +996,10 @@ function Thermostat:_view()
   if self.profile.humidityOnly then
     tellScale = self.profile.misreportHumidityAsTemperature and self.online
   end
+  local remoteInUse
+  if self.profile.remoteSensor then
+    remoteInUse = self.sensors:inUse()
+  end
   return {
     online = self.online,
     scale = self.display:values(),
@@ -1007,7 +1017,7 @@ function Thermostat:_view()
     hvacState = r.hvacState,
     fanState = r.fanState,
     humidityState = r.humidityState,
-    remoteInUse = self.profile.remoteSensor and self.sensors.inUse or nil,
+    remoteInUse = remoteInUse,
     extrasSetup = Extras.setup(sections, self.extraState, self.extraHidden),
     extrasState = Extras.state(sections, self.extraState, self.extraHidden),
     message = self.message,
