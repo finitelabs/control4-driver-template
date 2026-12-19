@@ -299,6 +299,65 @@ case(function()
   w.restore()
 end)
 
+T.section("two ramps up alike send one pre-on, so no report of a second ends the ramp early")
+for _, split in ipairs({ false, true }) do
+  for _, gap in ipairs({ 0, 20, 60, 300 }) do
+    case(function()
+      local w = K.world(K.ES, { split = split })
+      K.target(w, 100, 5000)
+      w.run(gap)
+      K.target(w, 100, 5000)
+      w.run(2500)
+      local name = string.format("%s reports, %d ms apart", split and "split" or "whole", gap)
+      T.eq(name .. ": one pre-on", #w.m:sentOf("preOn"), 1)
+      T.eq(name .. ": no end is told while it ramps", w.proxy:changed(), {})
+      w.proxy:send("SET_BRIGHTNESS_STOP")
+      w.run(8000)
+      T.check(name .. ": the stop holds it on the way", w.proxy.level > 10 and w.proxy.level < 90, w.proxy.level)
+      T.eq(name .. ": and the light is there", K.devicePercent(w), w.proxy.level)
+      w.restore()
+    end)
+  end
+end
+
+T.section("a second ramp up taken while the first reads as off goes on from where the first has the light")
+case(function()
+  local w = K.world(K.ZB, {})
+  w.proxy:send("SET_MIN_ON_LEVEL", { LEVEL = 40 })
+  K.target(w, 100, 5000)
+  w.run(900)
+  local before = K.device(w).level
+  K.target(w, 100, 5000)
+  T.check("the light goes on from there", near(w.m.sent[#w.m.sent].from.level, before, 0.01), w.m.sent[#w.m.sent].from)
+  w.run(2000)
+  before = K.device(w).level
+  w.proxy:send("SET_BRIGHTNESS_STOP")
+  w.run(100)
+  T.check("a stop holds it where it is", near(K.device(w).level, before, 0.01), { before, K.device(w).level })
+  w.run(8000)
+  w.restore()
+end)
+
+T.section("a second ramp up from off in another color still sends the pre-on that places its color")
+case(function()
+  local w = K.world(K.ES, {})
+  for i, color in ipairs({ K.RED, K.GREEN }) do
+    K.scene(w, i, { { level = 100, color = color, rate = 5000 } })
+    w.proxy:send("ACTIVATE_SCENE", { SCENE_ID = i })
+    w.run(20)
+  end
+  local preOns = w.m:sentOf("preOn")
+  T.eq("two pre-ons", #preOns, 2)
+  T.check(
+    "the second sets the second color",
+    (preOns[2] or {}).setsColor and near(preOns[2].color.x, K.GREEN.x),
+    preOns[2]
+  )
+  w.run(10000)
+  T.check("the light ends in it", near(K.device(w).color.x, K.GREEN.x), K.device(w).color)
+  w.restore()
+end)
+
 T.section("history held to the deadline, with no echo of the newest, is adopted then")
 case(function()
   local w = quiet(K.ES, 20)

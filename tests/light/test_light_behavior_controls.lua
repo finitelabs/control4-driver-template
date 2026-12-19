@@ -138,6 +138,48 @@ case(function()
   w.restore()
 end)
 
+T.section("a hold during a fade to off goes on from where the fade has got to, and its release holds the light there")
+for _, base in ipairs({ K.ES, K.ZB, K.WALK }) do
+  case(function()
+    local w = K.world(base, {}, 80)
+    w.proxy:send("SET_HOLD_RATE_DOWN", { RATE = 5000 })
+    K.target(w, 0, 5000)
+    w.run(1000)
+    w.proxy:mark()
+    K.button(w, BOTTOM, PRESS)
+    w.run(300)
+    local told = w.proxy:last("LIGHT_BRIGHTNESS_CHANGING") or {}
+    local from = tonumber(told.LIGHT_BRIGHTNESS_CURRENT) or 0
+    T.check("the hold starts lit", from > 50 and from < 80, told)
+    -- A walk's hold starts from the last step sent, which the level told can be a level off.
+    T.check("over the hold rate scaled by what is left", near(tonumber(told.RATE), from * 50, 50), told)
+    w.run(950)
+    K.button(w, BOTTOM, RELEASE_HOLD)
+    w.run(8000)
+    T.check("the release holds it on the way", w.proxy.level > 0 and w.proxy.level < from, w.proxy.level)
+    T.eq("and the light is there", K.devicePercent(w), w.proxy.level)
+    w.restore()
+  end)
+end
+
+T.section("a hold up during a fade to off goes over the hold rate scaled by what the fade took")
+case(function()
+  local w = K.world(K.ZB, {}, 100)
+  w.proxy:send("SET_HOLD_RATE_UP", { RATE = 5000 })
+  K.target(w, 0, 5000)
+  w.run(2000)
+  w.m.sent = {}
+  K.button(w, TOP, PRESS)
+  w.run(300)
+  local up = changes(w)[1] or {}
+  -- The hold starts 2.25 s into the fade, at 55.
+  T.check("to full", up.on == true and near(up.level, 1, 0.01), up)
+  T.check("over 45 % of the hold rate", near(up.transitionMs, 2250, 50), up.transitionMs)
+  K.button(w, TOP, RELEASE_HOLD)
+  w.run(8000)
+  w.restore()
+end)
+
 T.section("a Toggle hold alternates its direction")
 case(function()
   local w = K.world(K.ES, {}, 50)
