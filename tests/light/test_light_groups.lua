@@ -256,6 +256,7 @@ for _, c in ipairs({
     w.run(1000)
     w.proxy:mark()
     K.button(w, c.button, 1)
+    T.eq(c.name .. ": the press, after its ramp", w.proxy:said(), { "LIGHT_BRIGHTNESS_CHANGING", "BUTTON_ACTION" })
     w.run(1000)
     T.eq(c.name .. ": no end is told while it ramps", w.proxy:changed(), {})
     K.button(w, c.button, 0)
