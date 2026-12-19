@@ -120,6 +120,32 @@ case(function()
   w.restore()
 end)
 
+T.section("two groups that both answer one held press ramp the light once, and their stops hold it on the way")
+for _, c in ipairs({ { name = "down from 80", from = 80, up = 0 }, { name = "up from off", from = 0, up = 1 } }) do
+  case(function()
+    local w = world(80)
+    if c.from == 0 then
+      w.proxy:send("OFF")
+      w.run(10000)
+      w.proxy:mark()
+    end
+    for _, group in ipairs({ GROUP, GROUP + 1 }) do
+      w.proxy:send("GROUP_START_RAMP", { GROUP_ID = group, RAMP_UP = c.up, RATE = 5000 })
+    end
+    w.run(1500)
+    T.eq(c.name .. ": no end is told while it ramps", w.proxy:changed(), {})
+    for _, group in ipairs({ GROUP, GROUP + 1 }) do
+      w.proxy:send("GROUP_STOP_RAMP", { GROUP_ID = group })
+    end
+    T.eq(c.name .. ": one stop is sent", #w.m:sentOf("stop"), 1)
+    w.run(8000)
+    local held = w.proxy.level
+    T.check(c.name .. ": part way", held > 0 and held < 80, held)
+    T.eq(c.name .. ": and the light is there", K.devicePercent(w), held)
+    w.restore()
+  end)
+end
+
 T.section("a group in sync takes the light's On, Off, levels and buttons; the group's own commands still act")
 case(function()
   local w = world(30)
