@@ -108,13 +108,15 @@ with `copier update`.
   window (see [The Support Code](#the-support-code))
 - `update-settings.lua`: keeps Automatic Updates and Update Channel the same on
   every item of the drivers the repo builds, in DriverCentral and OSS builds. A
-  driver's Reset Driver leaves both as they are
+  driver's Reset Driver leaves both as they are. An OSS build also puts back a
+  change made just before an update, which Director undoes
 {%- else %}
 - `support-code.lua`: the DriverCentral edition's Support Code, which this
   repo's OSS-only build leaves out
 - `update-settings.lua`: keeps Automatic Updates and Update Channel the same on
   every item of the drivers the repo builds. A driver's Reset Driver leaves both
-  as they are
+  as they are. It also puts back a change made just before an update, which
+  Director undoes
 {%- endif %}
 - `utils.lua`: general utilities (XML, device queries, table helpers, type
   coercion)
@@ -724,6 +726,9 @@ a fresh process and runs `OnDriverInit`, then `OnDriverLateInit`. A driver fails
 when its code loads one of these libraries and doesn't call its restore in that
 init. A driver that loads none owes none. A new library that keeps saved state
 declares its own `RESTORE`, and the test covers it with no list to update.
+
+`lib.update-settings` owes no call: it restores as it loads, so it works in
+every driver that loads it.
 
 ## Adding Companion Drivers
 
