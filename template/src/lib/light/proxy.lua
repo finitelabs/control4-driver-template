@@ -717,8 +717,8 @@ function LightProxy:pressed(button, action, echo)
   end
 end
 
---- Echo one of the proxy's own presses. It sends a press it never hears back a second time before its click, which a
---- toggle takes as another click.
+--- Echo one of the proxy's own presses. A press it hears no echo of, it sends again just before the click, and a
+--- toggle that acts on each press goes back.
 --- @param button integer
 --- @param action integer
 function LightProxy:echo(button, action)

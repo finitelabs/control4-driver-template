@@ -121,16 +121,15 @@ local function restart(rig, h, unreadableMs)
   return fresh(rig, state, { variables = variables, keep = true, unreadableMs = unreadableMs })
 end
 
---- A driver update: the proxy keeps the state it holds but its HVAC_STATE variable is blank, the device keeps its
---- state, and the driver loads afresh with what it persisted.
+--- A driver update: the proxy keeps the state it holds but its variables start over, the device keeps its state, and
+--- the driver loads afresh with what it persisted.
 --- @param rig ThermostatRig
 --- @param h ThermostatRigHarness
 --- @return ThermostatRigHarness
 local function update(rig, h)
   local state, hvacState = h.device.state(), h.proxy.hvacState
-  local variables = { [P.SCALE_VARIABLE] = h.proxy.vars[tostring(P.SCALE_VARIABLE)] }
   h.done()
-  return fresh(rig, state, { variables = variables, keep = true, hvacState = hvacState })
+  return fresh(rig, state, { keep = true, hvacState = hvacState })
 end
 
 --- Run one case: a raise in it fails by name and the run goes on, with what it installed put back.
@@ -608,6 +607,9 @@ function C.run(T, rig)
     local was = h.proxy.hvacState
     h = update(rig, h)
     T.eq(name .. ": the state", h.proxy.vars[tostring(P.HVAC_STATE_VARIABLE)], was)
+    for _, params in ipairs(h.proxy:told("HVAC_STATE_CHANGED")) do
+      T.eq(name .. ": told only the state it holds, so no event fires", params.STATE, was)
+    end
     finish(h)
   end)
 end

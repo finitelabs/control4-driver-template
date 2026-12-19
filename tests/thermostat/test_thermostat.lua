@@ -228,6 +228,20 @@ do
   T.eq("again at the next connection", #told("FORCE_INFO"), 2)
 end
 
+T.section("with no temperature reported, the proxy is not asked to write one, until the first arrives")
+do
+  local t = fresh()
+  t:start()
+  t:declare(dual())
+  t:report({ kind = "push", heat = 20, cool = 25, hvacMode = "Heat", hvacState = "Heat" })
+  T.eq("connected", last("CONNECTION"), { CONNECTED = "true" })
+  T.eq("not asked", #told("FORCE_INFO"), 0)
+  t:report({ kind = "push", temperature = 21 })
+  T.eq("asked once it is told", #told("FORCE_INFO"), 1)
+  t:report({ kind = "push", temperature = 22 })
+  T.eq("and not at the next", #told("FORCE_INFO"), 1)
+end
+
 T.section("a report before declare is dropped; one before start waits for it")
 do
   local t = fresh({ record = { letter = "C", chosen = true } })

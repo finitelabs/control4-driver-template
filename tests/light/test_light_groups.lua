@@ -162,7 +162,7 @@ case(function()
   w.proxy:send("JOIN_GROUP", { GROUP_ID = GROUP, KEEP_SYNC = 1 })
   local handed = {}
   local sendToDevice = C4.SendToDevice
-  -- The group answers inside the command: a press from off starts a hold up, and its click goes to full.
+  -- Answer inside the command, so the light tells its CHANGING before the handoff returns.
   C4.SendToDevice = function(_, _, cmd, params)
     handed[#handed + 1] = { cmd, tonumber(params.BUTTON_ID), tonumber(params.ACTION) }
     if tonumber(params.ACTION) == 1 then
@@ -198,6 +198,22 @@ case(function()
   T.eq("a link's press goes to the group", #handed, 4)
   T.eq("and is not echoed", w.proxy:last("BUTTON_ACTION"), nil)
   C4.SendToDevice = sendToDevice
+  w.restore()
+end)
+
+T.section("an offline light in a group in sync still echoes, so the group has each press once")
+case(function()
+  local w = world(30)
+  w.proxy:send("JOIN_GROUP", { GROUP_ID = GROUP, KEEP_SYNC = 1 })
+  local handed, restore = recordHanded()
+  w.m.light:lost()
+  K.button(w, 2, 1)
+  K.button(w, 2, 2)
+  T.eq("one press and one click", handed, {
+    { GROUP, "BUTTON_ACTION", { BUTTON_ID = 2, ACTION = 1 } },
+    { GROUP, "BUTTON_ACTION", { BUTTON_ID = 2, ACTION = 2 } },
+  })
+  restore()
   w.restore()
 end)
 

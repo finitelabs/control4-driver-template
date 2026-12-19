@@ -11,8 +11,8 @@
 --- - It takes no hold mode beyond Off until ALLOWED_HOLD_MODES_CHANGED.
 --- - Its fan and humidity mode lists are driver.xml's fan_modes and humidity_modes until a non-empty
 ---   ALLOWED_FAN_MODES_CHANGED or ALLOWED_HUMIDITY_MODES_CHANGED replaces them. An empty one changes nothing.
---- - A driver update blanks its HVAC_STATE variable (1107) but not the state it holds: an HVAC_STATE_CHANGED that
----   repeats that state changes nothing, and FORCE_INFO writes the variable from it.
+--- - A driver update blanks its variables, HVAC_STATE (1107) among them, but not the state it holds: an
+---   HVAC_STATE_CHANGED that repeats that state changes nothing, and FORCE_INFO writes the variable from it.
 ---
 --- It is the driver's library-independent view of the proxy: it knows no lib.thermostat internals.
 
