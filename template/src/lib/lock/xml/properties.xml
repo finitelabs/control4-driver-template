@@ -1,0 +1,33 @@
+      <!-- lib.lock: the lock's standard properties, which the library keeps. -->
+      <property>
+        <name>Lock State</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Unknown</default>
+      </property>
+      <property>
+        <name>Battery</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Unknown</default>
+      </property>
+      <property>
+        <name>Low Battery</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Unknown</default>
+      </property>
+      <property>
+        <name>Last Update</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default />
+        <tooltip>Controller local time of the last state the lock reported.</tooltip>
+      </property>
+      <property>
+        <name>Command Outcome</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>none</default>
+        <tooltip>Where the last lock or unlock from Control4 got to.</tooltip>
+      </property>

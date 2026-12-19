@@ -100,6 +100,9 @@ shade driver feeds through its own adapter, so a repo without shades carries
 neither.
 `thermostat` gates `src/lib/thermostat.lua`, `src/lib/thermostat/` and its test
 kit, as `light` does, with the library's own tests in `tests/thermostat/`.
+`lock` gates `src/lib/lock.lua`, `src/lib/lock/` (its driver.xml fragments
+under `xml/` included) and its test kit, as `thermostat` does, with the
+library's own tests in `tests/lock/` (the render leg's `render-lock` target).
 There is no other module-to-module gating: every other `src/lib/*.lua` renders unconditionally, and
 `gen-squishy` bundles only what a driver actually requires, so a rendered-but-unused
 module is zero bytes in the `.c4z`. A new `src/lib` file needs no `_exclude` entry.
