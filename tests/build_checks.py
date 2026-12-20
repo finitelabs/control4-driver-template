@@ -7,6 +7,7 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py doc-alerts DIR        docs.py renders each GitHub alert as GitHub does, and fmt keeps it
     tests/build_checks.py idempotent DIR        make build, commit, make build: the second build changes nothing
     tests/build_checks.py doc-titles DIR        each driver's HTML and PDF docs are titled as the PDF is named
+    tests/build_checks.py extra-docs DIR        each EXTRA_DOCS document is built, preprocessed, into its titled PDF
     tests/build_checks.py readme-images DIR     README.md links an image, and every ./images/ link resolves
     tests/build_checks.py encrypted DIR         a build that substitutes a secret packages every distribution encrypted
     tests/build_checks.py cloud-monitoring DIR  Cloud Monitoring as CONTRIBUTING.md wires it reaches only DriverCentral
@@ -382,6 +383,62 @@ def doc_titles(render):
     return report(problems, f"The HTML and the PDF of all {checked} built documents are titled as the PDF is named")
 
 
+EXTRA_DOC_TITLE = "Probe Guide & Notes"
+EXTRA_DOC = """# A heading the title replaces
+
+<!-- #ifdef DRIVERCENTRAL -->
+
+Only in the DriverCentral guide.
+
+<!-- #else -->
+
+Only in the open source guide.
+
+<!-- #endif -->
+"""
+
+
+def extra_docs(render):
+    """A repo lists extra documents in Makefile.local. Each must build in every distribution, after the
+    preprocessor, into its titled PDF beside the drivers' own, and a name with no title must stop the build."""
+    problems = []
+    docs_dir = render / "documentation"
+    made_dir = not docs_dir.exists()
+    try:
+        docs_dir.mkdir(exist_ok=True)
+        with restored(render, Path("Makefile.local"), Path("documentation") / "guide.md"):
+            (docs_dir / "guide.md").write_text(EXTRA_DOC, encoding="utf-8")
+            (render / "Makefile.local").write_text(
+                f"EXTRA_DOCS := guide\nEXTRA_DOC_TITLE_guide := {EXTRA_DOC_TITLE}\n"
+            )
+            run(["make", "preprocess", "docs-extra"], render)
+            for build in distributions(render):
+                pdf = render / "dist" / build / "docs" / f"{EXTRA_DOC_TITLE}.pdf"
+                page = render / "build" / build / "documentation" / "guide.html"
+                if not pdf.is_file():
+                    problems.append(f"{build}: EXTRA_DOCS made no {pdf.name}")
+                elif f"/Title ({EXTRA_DOC_TITLE})".encode() not in pdf_objects(pdf):
+                    problems.append(f"{build}: {pdf.name} is not titled {EXTRA_DOC_TITLE}")
+                text = page.read_text(encoding="utf-8") if page.is_file() else ""
+                want, other = (
+                    ("Only in the DriverCentral guide.", "Only in the open source guide.")
+                    if build == "drivercentral"
+                    else ("Only in the open source guide.", "Only in the DriverCentral guide.")
+                )
+                if want not in text or other in text:
+                    problems.append(f"{build}: guide.html is not the preprocessed {build} guide")
+                pdf.unlink(missing_ok=True)
+
+            (render / "Makefile.local").write_text("EXTRA_DOCS := guide\n")
+            result = subprocess.run(["make", "docs-extra"], cwd=render, capture_output=True, text=True)
+            if result.returncode == 0 or "EXTRA_DOC_TITLE_guide is not set" not in result.stderr:
+                problems.append("docs-extra passes a name in EXTRA_DOCS that has no EXTRA_DOC_TITLE")
+    finally:
+        if made_dir:
+            shutil.rmtree(docs_dir, ignore_errors=True)
+    return report(problems, "An EXTRA_DOCS document builds, preprocessed, into its titled PDF in every distribution")
+
+
 def release_versions(render):
     """The render's numbered_releases answer sets the tags CI takes and the date an ordinary build stamps."""
     python = str(render / ".venv" / "bin" / "python3")
@@ -721,6 +778,7 @@ CHECKS = {
     "driverless": driverless,
     "idempotent": idempotent,
     "doc-titles": doc_titles,
+    "extra-docs": extra_docs,
     "readme-images": readme_images,
     "encrypted": encrypted,
     "cloud-monitoring": cloud_monitoring,
