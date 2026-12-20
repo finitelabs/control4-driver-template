@@ -22,12 +22,6 @@ local MINUTE_S = 60
 --- was set, and those minutes were not lived through.
 local CATCH_UP = 5
 
---- The wall clock's time, as os.time gives it.
---- @return integer
-local function wallTime()
-  return os.time(os.date("*t") --[[@as osdateparam]])
-end
-
 --- @class ThermostatEvent
 --- @field preset string
 --- @field weekday integer 0 Sunday to 6 Saturday; 7 is taken as Sunday.
@@ -152,7 +146,7 @@ function Events:_poll()
   end
   self.polling = want
   if want then
-    self.looked = math.floor(wallTime() / MINUTE_S)
+    self.looked = math.floor(os.time() / MINUTE_S)
     self:_nextMinute()
   else
     CancelTimer("Thermostat.boundary")
@@ -162,7 +156,7 @@ end
 --- Look again as the next minute starts.
 --- @private
 function Events:_nextMinute()
-  SetTimer("Thermostat.boundary", (MINUTE_S - wallTime() % MINUTE_S) * 1000, function()
+  SetTimer("Thermostat.boundary", (MINUTE_S - os.time() % MINUTE_S) * 1000, function()
     self:_nextMinute()
     self:_look()
   end)
@@ -171,7 +165,7 @@ end
 --- Look at each minute since the last look.
 --- @private
 function Events:_look()
-  local minute = math.floor(wallTime() / MINUTE_S)
+  local minute = math.floor(os.time() / MINUTE_S)
   local from = self.looked + 1
   if minute < from or minute - from >= CATCH_UP then
     from = minute
