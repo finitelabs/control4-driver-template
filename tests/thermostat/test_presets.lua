@@ -283,9 +283,10 @@ do
   clock.run(60000)
   T.eq("no boundary at 7:01", #adapter.sent, n)
   now = now + 60
-  clock.run(60000)
+  clock.run(30000) -- to the look itself, before the device has answered
   T.eq("7:02 applies Home", adapter.sent[#adapter.sent].preset, "Home")
   T.eq("released", last("HOLD_MODE_CHANGED"), { MODE = "Off" })
+  settle(t, adapter)
   now = now + 30
   clock.run(60000)
   T.eq("once per minute", #adapter.sent, n + 1)
