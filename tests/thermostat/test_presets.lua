@@ -15,11 +15,15 @@ local PROXY = 5001
 
 local clock = F.virtualClock()
 
--- os.date reads a clock of the test's, so a boundary falls when the test says.
+-- os.date and os.time read a clock of the test's, so a boundary falls when the test says.
 local realDate = os.date
 local now = os.time({ year = 2026, month = 12, day = 2, hour = 7, min = 0, sec = 30 }) -- a Wednesday
 os.date = function(fmt, t)
   return realDate(fmt, t or now)
+end
+local realTime = os.time
+os.time = function(t)
+  return t and realTime(t) or now
 end
 
 local sent = {}
@@ -283,12 +287,35 @@ do
   clock.run(60000)
   T.eq("no boundary at 7:01", #adapter.sent, n)
   now = now + 60
-  clock.run(60000)
+  clock.run(30000) -- to the look itself, before the device has answered
   T.eq("7:02 applies Home", adapter.sent[#adapter.sent].preset, "Home")
   T.eq("released", last("HOLD_MODE_CHANGED"), { MODE = "Off" })
+  settle(t, adapter)
   now = now + 30
   clock.run(60000)
   T.eq("once per minute", #adapter.sent, n + 1)
+end
+
+T.section("a look that comes late still applies the minutes it missed, but not those a clock change skipped")
+do
+  --- Diverged from Home at 7:00:30, with Home again at the time given; the next look comes after `seconds`.
+  local function applied(hour, minute, seconds)
+    now = os.time({ year = 2026, month = 12, day = 2, hour = 7, min = 0, sec = 30 })
+    local t, adapter = fresh()
+    ReceivedFromProxy(PROXY, "SET_EVENTS", events({ { "Home", 3, 7, 0 }, { "Home", 3, hour, minute } }))
+    ReceivedFromProxy(PROXY, "SET_EVENT", { PRESET = "Home" })
+    ReceivedFromProxy(PROXY, "SET_SETPOINT_HEAT", { CELSIUS = "22" })
+    settle(t, adapter)
+    local n = #adapter.sent
+    now = now + seconds
+    clock.run(30000)
+    return #adapter.sent > n
+  end
+  T.eq("7:02, looked for at 7:03", applied(7, 2, 150), true)
+  T.eq("7:02, with the clock set on to 8:00", applied(7, 2, 3570), false)
+  T.eq("8:00, with the clock set on to it", applied(8, 0, 3570), true)
+  T.eq("6:30, with the clock set back to it", applied(6, 30, -1830), true)
+  T.eq("6:10, with the clock set back to 6:30", applied(6, 10, -1830), false)
 end
 
 T.section("a device that doesn't run the schedule applies no scheduled preset and holds nothing over it")
