@@ -6,6 +6,7 @@ declared build secrets.
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -491,6 +492,128 @@ class CheckBuildSecretsTest(unittest.TestCase):
             "        env:\n          API_KEY: ${{secrets.API_KEY}}\n", encoding="utf-8"
         )
         self.assertEqual(self._check(d)[0], 0)
+
+
+class ListingsTest(unittest.TestCase):
+    """A repo sold as several DriverCentral products: each driver gets its listing's product id and changelog."""
+
+    def _repo(self, drivers=("hub", "hub_light", "solo")):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for name in drivers:
+            (root / "drivers" / name).mkdir(parents=True)
+        (root / "CHANGELOG.md").write_text("# Changelog\n\nrepo\n", encoding="utf-8")
+        return root
+
+    def test_parses_each_listing(self):
+        self.assertEqual(
+            preprocess.parse_listings("hub=12:hub,hub_light solo=0:solo"),
+            {"hub": (12, ["hub", "hub_light"]), "solo": (0, ["solo"])},
+        )
+        self.assertEqual(preprocess.parse_listings(""), {})
+
+    def test_a_malformed_or_repeated_listing_is_a_hard_error(self):
+        for value in ("hub=12", "Hub=1:hub", "hub=x:hub", "hub=1:hub hub=2:solo"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                preprocess.parse_listings(value)
+
+    def test_each_variant_sells_in_its_source_folders_listing(self):
+        root = self._repo()
+        listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
+        sources = {
+            "hub": "hub",
+            "hub_light": "hub_light",
+            "solo_a": "solo",
+            "solo_b": "solo",
+        }
+        self.assertEqual(
+            preprocess.driver_listings(listings, sources, root / "drivers"),
+            {"hub": "hub", "hub_light": "hub", "solo_a": "solo", "solo_b": "solo"},
+        )
+
+    def test_a_driver_in_no_listing_is_a_hard_error(self):
+        root = self._repo()
+        listings = preprocess.parse_listings("hub=12:hub,hub_light")
+        with self.assertRaisesRegex(ValueError, "solo is in no DriverCentral listing"):
+            preprocess.driver_listings(
+                listings,
+                {"hub": "hub", "hub_light": "hub_light", "solo": "solo"},
+                root / "drivers",
+            )
+
+    def test_a_folder_drivers_lacks_or_one_in_two_listings_is_a_hard_error(self):
+        root = self._repo()
+        for value in ("hub=1:hub,gone", "hub=1:hub solo=2:hub,solo"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                preprocess.driver_listings(
+                    preprocess.parse_listings(value), {"hub": "hub"}, root / "drivers"
+                )
+
+    def test_a_listing_with_its_own_changelog_uses_it(self):
+        root = self._repo()
+        own = root / "resources" / "drivercentral" / "hub" / "CHANGELOG.md"
+        own.parent.mkdir(parents=True)
+        own.write_text("# Changelog\n\nhub\n", encoding="utf-8")
+        self.assertEqual(preprocess.listing_changelog(root, "hub"), own)
+        self.assertEqual(
+            preprocess.listing_changelog(root, "solo"), root / "CHANGELOG.md"
+        )
+
+    def test_each_driver_embeds_its_listings_changelog(self):
+        root = self._repo()
+        own = root / "resources" / "drivercentral" / "hub" / "CHANGELOG.md"
+        own.parent.mkdir(parents=True)
+        own.write_text("hub changes\n", encoding="utf-8")
+        build = root / "build"
+        for name in ("hub", "solo"):
+            doc = build / "drivers" / name / "www" / "documentation" / "index.md"
+            doc.parent.mkdir(parents=True)
+            doc.write_text("<!-- #embed-changelog -->\n", encoding="utf-8")
+        changelogs = {
+            build / "drivers" / "hub": own,
+            build / "drivers" / "solo": root / "CHANGELOG.md",
+        }
+        preprocess.process_directory(build, {"OSS"}, changelogs=changelogs)
+
+        def read(name):
+            doc = build / "drivers" / name / "www" / "documentation" / "index.md"
+            return doc.read_text(encoding="utf-8")
+
+        self.assertEqual(read("hub"), "hub changes\n")
+        self.assertIn("repo", read("solo"))
+
+    def test_the_driverCentral_build_gets_each_drivers_product_id(self):
+        root = self._repo()
+        listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
+        built = {"hub": "hub", "hub_light": "hub", "solo": "solo"}
+        for build, conditions in (
+            ("drivercentral", {"DRIVERCENTRAL"}),
+            ("oss", {"OSS"}),
+        ):
+            out = root / "build" / build
+            for name in built:
+                (out / "drivers" / name).mkdir(parents=True)
+            preprocess.write_listings(out, root, listings, built, conditions)
+            self.assertEqual(
+                json.loads((out / "listings.json").read_text(encoding="utf-8")),
+                {"hub": ["hub", "hub_light"], "solo": ["solo"]},
+            )
+            self.assertIn(
+                "repo", (out / "listings" / "solo.md").read_text(encoding="utf-8")
+            )
+            products = {
+                name: out / "drivers" / name / "dc-product.lua" for name in built
+            }
+            if build == "drivercentral":
+                self.assertEqual(
+                    products["hub_light"].read_text(encoding="utf-8"), "return 12\n"
+                )
+                self.assertEqual(
+                    products["solo"].read_text(encoding="utf-8"), "return 34\n"
+                )
+            else:
+                self.assertFalse(any(path.exists() for path in products.values()))
 
 
 if __name__ == "__main__":

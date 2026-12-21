@@ -16,6 +16,8 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py load-check DIR        a module first required during start-up is bundled, and check-loads
                                                 fails a package without it
     tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS := oss and stops when oss is left out
+    tests/build_checks.py listings DIR          with several DriverCentral listings, each driver's build carries its
+                                                listing's product id, and each listing its own changelog and upload
 
 encrypted, cloud-monitoring, ui-page and load-check each wire a probe into the example driver, run `make build-nodocs`,
 the first two with fake secrets, and put the files they edit back afterwards. None depends on how those files are
@@ -23,6 +25,7 @@ formatted.
 """
 
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -772,6 +775,71 @@ def load_check(render):
     return report(problems, "Every module start-up requires is bundled, and check-loads fails a package without one")
 
 
+LISTING_RELEASE = "## v20260101 - 2026-01-01\n\n### Added\n\n- Added the {listing} listing's first release.\n"
+
+
+def listings(render):
+    """With several DriverCentral listings, each driver's DriverCentral build bundles its listing's product id, each
+    listing's Revisions tab comes from its own CHANGELOG.md, and each listing's zip holds only the drivers it sells."""
+    import yaml
+
+    answer = (yaml.safe_load((render / ".copier-answers.yml").read_text(encoding="utf-8")) or {}).get("dc_pid")
+    if not isinstance(answer, dict):
+        print("This render has one DriverCentral listing.")
+        return 0
+    first, *_, last = list(answer)
+    own = Path("resources") / "drivercentral" / last / "CHANGELOG.md"
+    problems = []
+    with restored(render, own):
+        (render / own).parent.mkdir(parents=True, exist_ok=True)
+        (render / own).write_text("# Changelog\n\n" + LISTING_RELEASE.format(listing=last), encoding="utf-8")
+        run(["make", "build"], render)
+        dist = render / "dist" / "drivercentral"
+        if (dist / "listing").exists():
+            problems.append("a build with several listings made dist/drivercentral/listing")
+        drivers = render / "build" / "drivercentral" / "drivers"
+        sold = json.loads((render / "build" / "drivercentral" / "listings.json").read_text(encoding="utf-8"))
+        unsold = {driver.name for driver in drivers.iterdir()} - {folder for folders in sold.values() for folder in folders}
+        if unsold:
+            problems.append(f"no listing sells {', '.join(sorted(unsold))}")
+        for name, listing in answer.items():
+            built = [drivers / folder for folder in sold.get(name, [])]
+            if not built:
+                problems.append(f"the build lists no driver for the {name} listing")
+            want = set()
+            for driver in built:
+                product = driver / "dc-product.lua"
+                if not product.exists() or product.read_text(encoding="utf-8") != f"return {listing['pid']}\n":
+                    problems.append(f"the DriverCentral build of {driver.name} has no dc-product returning {listing['pid']}")
+                if 'Module "dc-product"' not in (driver / "squishy").read_text(encoding="utf-8"):
+                    problems.append(f"the DriverCentral build of {driver.name} doesn't bundle dc-product")
+                if (render / "build" / "oss" / "drivers" / driver.name / "dc-product.lua").exists():
+                    problems.append(f"the oss build of {driver.name} has a dc-product")
+                archive = ElementTree.parse(driver / "driver.c4zproj").getroot().get("name") + ".c4z"
+                want.add(f"c4z/{archive}")
+            upload = dist / f"{name}.zip"
+            if not upload.exists():
+                problems.append(f"the build made no {upload.relative_to(render)}")
+            else:
+                with zipfile.ZipFile(upload) as zf:
+                    got = {member for member in zf.namelist() if member.startswith("c4z/")}
+                    docs = [member for member in zf.namelist() if member.startswith("docs/")]
+                if got != want:
+                    problems.append(f"{upload.relative_to(render)} holds {sorted(got)}, not {sorted(want)}")
+                if not docs:
+                    problems.append(f"{upload.relative_to(render)} holds no PDF")
+            revisions = dist / name / "revisions.html"
+            if not revisions.exists():
+                problems.append(f"the build made no {revisions.relative_to(render)}")
+                continue
+            has_release = f"the {name} listing's first release" in revisions.read_text(encoding="utf-8")
+            if has_release != (name == last):
+                problems.append(f"{revisions.relative_to(render)} {'lacks' if name == last else 'has'} {last}'s own changelog")
+        if first == last:
+            problems.append("the render's dc_pid needs two listings")
+    return report(problems, "Each listing's drivers carry its product id, and each listing has its own changelog and upload")
+
+
 CHECKS = {
     "doc-alerts": doc_alerts,
     "release-versions": release_versions,
@@ -786,6 +854,7 @@ CHECKS = {
     "embedded": embedded,
     "load-check": load_check,
     "narrowed": narrowed,
+    "listings": listings,
 }
 
 

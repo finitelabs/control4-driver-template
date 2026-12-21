@@ -7,6 +7,7 @@ runs on every driver.xml, and the tag version and post-build checks CI runs.
 
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -24,6 +25,7 @@ from package import (  # noqa: E402
     check_size,
     check_sort_order,
     check_version,
+    listing_zips,
     next_tag,
     tag_version,
 )
@@ -529,6 +531,59 @@ class CheckSortOrderTest(InTempDir):
         self.assertEqual(code, 1)
         self.assertNotIn("a.xml", err)
         self.assertIn("b.xml: conditional C2", err)
+
+
+class ListingZipsTest(InTempDir):
+    def _driver(self, folder, archive, name, pdf=None):
+        driver = Path("build") / "drivercentral" / "drivers" / folder
+        driver.mkdir(parents=True)
+        (driver / "driver.c4zproj").write_text(
+            f'<Driver type="c4z" name="{archive}"/>', encoding="utf-8"
+        )
+        (driver / "driver.xml").write_text(
+            f"<devicedata><name>{name}</name></devicedata>", encoding="utf-8"
+        )
+        if pdf:
+            (driver / ".variant_pdf").write_text(pdf, encoding="utf-8")
+        dist = Path("dist") / "drivercentral"
+        (dist / "c4z").mkdir(parents=True, exist_ok=True)
+        (dist / "docs").mkdir(parents=True, exist_ok=True)
+        (dist / "c4z" / f"{archive}.c4z").write_text(archive, encoding="utf-8")
+        (dist / "docs" / f"{pdf or name} Documentation.pdf").write_text(
+            name, encoding="utf-8"
+        )
+
+    def _listings(self, listings):
+        Path("build", "drivercentral", "listings.json").write_text(
+            json.dumps(listings), encoding="utf-8"
+        )
+
+    def test_each_listing_zips_only_the_drivers_it_sells(self):
+        self._driver("hub", "hub", "Hub")
+        self._driver("solo_a", "solo_a", "Solo A", pdf="Solo")
+        self._driver("solo_b", "solo_b", "Solo B", pdf="Solo")
+        self._listings({"hub": ["hub"], "solo": ["solo_a", "solo_b"]})
+        code, _, err = self._run(listing_zips, "drivercentral")
+        self.assertEqual((code, err), (0, ""))
+
+        def names(listing):
+            with zipfile.ZipFile(Path("dist", "drivercentral", f"{listing}.zip")) as zf:
+                return sorted(zf.namelist())
+
+        self.assertEqual(names("hub"), ["c4z/hub.c4z", "docs/Hub Documentation.pdf"])
+        self.assertEqual(
+            names("solo"),
+            ["c4z/solo_a.c4z", "c4z/solo_b.c4z", "docs/Solo Documentation.pdf"],
+        )
+
+    def test_a_listing_missing_a_package_fails(self):
+        self._driver("hub", "hub", "Hub")
+        Path("dist", "drivercentral", "c4z", "hub.c4z").unlink()
+        self._listings({"hub": ["hub"]})
+        code, _, err = self._run(listing_zips, "drivercentral")
+        self.assertEqual(code, 1)
+        self.assertIn("hub.c4z", err)
+        self.assertFalse(Path("dist", "drivercentral", "hub.zip").exists())
 
 
 if __name__ == "__main__":
