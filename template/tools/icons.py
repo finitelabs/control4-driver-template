@@ -9,7 +9,7 @@ documentation/ a root-docs README is built from. The DriverCentral card is also 
 to resources/drivercentral/. Needs Sketch.
 
 With --source svg they come from resources/icons/ instead, rendered with resvg:
-icon.svg is the icon, state_<id>.svg a state's, header.svg the documentation header
+icon.svg is the icon, state_<id>.svg a state's, and header.svg the documentation header.
 A folder named after a driver holds that driver's own icons and header, and its render
 wins over the repo's when it is refreshed. The DriverCentral card is rendered from
 resources/drivercentral/product-card.svg, beside the listing it belongs to. The website

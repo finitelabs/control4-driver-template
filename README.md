@@ -227,7 +227,7 @@ Copier will show diffs for any files that changed in the template and let you re
 | `dc_pid` | DriverCentral product id; 0 until the product exists (asked with the `drivercentral` distribution) | `0` |
 | `readme_driver_slug` | Driver slug for README generation (`root` for a suite README) | (required) |
 | `primary_color` | Accent color for generated docs | `#17BCF2` |
-| `icon_source` | Where `make icons` takes the icons, documentation header and DriverCentral card from: `sketch` (`resources/Driver Icons.sketch`) or `svg` (`resources/icons/`, rendered with resvg) | `sketch` |
+| `icon_source` | Where `make icons` takes the icons, documentation header and DriverCentral card from: `sketch` (`resources/Driver Icons.sketch`) or `svg` (SVGs rendered with resvg: the icons and header in `resources/icons/`, the card at `resources/drivercentral/product-card.svg`) | `sketch` |
 | `icon_style` | Control4 icon artboard `make icons` exports: `shaped` (Shadow Shaped) or `square` (Shadow Square) (asked with `icon_source` `sketch`) | `shaped` |
 | `vendor_modules` | Space-separated *optional* `vendor` modules (bitn crypto bthome noiseprotocol protobuf oauth), `expressions` for the `src/lib` expression engine, `ui` for the custom Composer tab kit, `light` for the Light V2 library, and `blind` for the blind proxy library | (empty) |
 | `cloud_diagnostics` | Ship `lib.diagnostics` (Cloud Monitoring), which reports a DriverCentral build's memory use and errors to InfluxDB; needs four build secrets (asked with the `drivercentral` distribution) | `false` |

@@ -139,7 +139,7 @@ primary_color:
 
 icon_source:
   type: str
-  help: "Where `make icons` takes the driver icons, documentation header and DriverCentral card from: resources/Driver Icons.sketch, or the SVGs in resources/icons/, rendered with resvg"
+  help: "Where `make icons` takes the driver icons, documentation header and DriverCentral card from: resources/Driver Icons.sketch, or SVGs rendered with resvg (the icons and header in resources/icons/, the card at resources/drivercentral/product-card.svg)"
   choices:
     Sketch: sketch
     SVG: svg
