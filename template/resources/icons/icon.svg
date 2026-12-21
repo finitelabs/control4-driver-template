@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Placeholder: replace with the driver's icon, square and on a transparent background. -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#8A9099"/>
+  <circle cx="512" cy="512" r="256" fill="#FFFFFF"/>
+</svg>

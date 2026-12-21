@@ -141,7 +141,7 @@ hold. `dc_pid` names the DriverCentral product and renders into
 `src/lib/drivercentral.lua`.
 
 `_skip_if_exists` holds `CHANGELOG.md`, `src/constants.lua`, `.env.default`,
-`resources/Driver Icons.sketch` and `resources/drivercentral/**` except
+`resources/Driver Icons.sketch`, `resources/icons/**` and `resources/drivercentral/**` except
 `resources/drivercentral/render.sh`, so existing repos never receive changes to them;
 only newly created ones do, and a repo gets any of them it lacks. `render.sh` is the
 template's tool, not driver content, so `copier update` keeps it current.
@@ -150,6 +150,12 @@ This is why the template can seed `src/constants.lua`
 build secrets it passes) without clobbering what a driver has since added. A repo
 without `resources/Driver Icons.sketch` gets the template's on its next `copier
 update`, even when it keeps its own icons under another name.
+
+`icon_source` gates the icon sources the same way: `sketch` renders the Sketch file and
+`svg` renders `resources/icons/` (its placeholder SVGs, the DriverCentral card's only with
+the `drivercentral` distribution) in its place. An `_exclude` entry removes the file at
+`copier update` even when `_skip_if_exists` holds it, so a repo that switches loses the
+other source; the README says so.
 
 ## Jinja
 

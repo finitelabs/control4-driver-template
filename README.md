@@ -26,8 +26,8 @@ packager's crypto/XML libs), and re-installs whenever that list changes.
 - **github-setup**: checks the GitHub repository against the standard settings and prints the
   drift; with `--apply` it creates the repository if needed and fixes the drift.
 - **icons.py**: `make icons`, which exports the icons and doc images from
-  `resources/Driver Icons.sketch` with Sketch's `sketchtool`, or with `icon_source` `svg` renders the
-  icons from `resources/icons/` with `resvg`. No build runs it.
+  `resources/Driver Icons.sketch` with Sketch's `sketchtool`, or with `icon_source` `svg` renders them
+  from the SVGs in `resources/icons/` with `resvg`. No build runs it.
 - **test_preprocess.py**: tests for preprocess.py's directives, shared doc images, build encryption and
   secrets check, run by `make test`.
 
@@ -178,18 +178,23 @@ none and takes the proxy's icons.
 
 #### Icons from SVGs
 
-With `icon_source` `svg`, `make icons` renders the icons from square SVGs in `resources/icons/`
-with [resvg](https://github.com/linebender/resvg) (`brew install resvg`, or set `RESVG`), at the
-same 18 sizes, and needs no Sketch:
+With `icon_source` `svg`, a repo has no Sketch file, and `make icons` renders the SVGs in
+`resources/icons/` with [resvg](https://github.com/linebender/resvg) (`brew install resvg`, or set
+`RESVG`) into the same `dist/icons/` files. A new repo starts with a placeholder of each:
 
-- `icon.svg`: the icon, as `experience_70.png` and so on
-- `state_<id>.svg`: a state's icon, as `<id>_experience_70.png` and so on
-- `<driver>/`: a folder named after a folder in `drivers/`, holding that driver's own `icon.svg` or
-  `state_<id>.svg`, rendered to `dist/icons/drivers/<driver>/`
+- `icon.svg`: the icon, square, as `experience_70.png` and so on at the 18 sizes
+- `state_<id>.svg`: a state's icon, square, as `<id>_experience_70.png` and so on
+- `header.svg`: the documentation header, 3358x649, as `www/documentation/images/header.png`
+- `drivercentral-card.svg`: the DriverCentral card, 300x300, with the `drivercentral` distribution
+- `<driver>/`: a folder named after a folder in `drivers/`, holding that driver's own `icon.svg`,
+  `state_<id>.svg` or `header.svg`, rendered to `dist/icons/drivers/<driver>/`
 
-The refresh is the same, except that a driver's own render wins over the repo's, so a repo whose
-drivers share an icon keeps one SVG and a driver that looks different adds its own. The
-documentation header and the cards still come only from the Sketch file.
+Each SVG is scaled to its file's size, and one of another shape fails, since resvg keeps its aspect
+ratio. The refresh is the same, except that a driver's own render wins over the repo's, so a repo
+whose drivers share an icon or header keeps one SVG and a driver that looks different adds its own.
+The light and dark website cards come only from the Sketch file, so an `svg` repo has none.
+Switching `icon_source` with `copier update` removes the other source's files, the Sketch file or
+`resources/icons/`, so commit them first if you may switch back.
 
 ### Update an Existing Driver with Latest Template
 
@@ -216,8 +221,8 @@ Copier will show diffs for any files that changed in the template and let you re
 | `dc_pid` | DriverCentral product id; 0 until the product exists (asked with the `drivercentral` distribution) | `0` |
 | `readme_driver_slug` | Driver slug for README generation (`root` for a suite README) | (required) |
 | `primary_color` | Accent color for generated docs | `#17BCF2` |
-| `icon_style` | Control4 icon artboard `make icons` exports: `shaped` (Shadow Shaped) or `square` (Shadow Square) | `shaped` |
-| `icon_source` | Where `make icons` takes the icons from: `sketch` (`resources/Driver Icons.sketch`) or `svg` (`resources/icons/`, rendered with resvg) | `sketch` |
+| `icon_source` | Where `make icons` takes the icons, documentation header and DriverCentral card from: `sketch` (`resources/Driver Icons.sketch`) or `svg` (`resources/icons/`, rendered with resvg) | `sketch` |
+| `icon_style` | Control4 icon artboard `make icons` exports: `shaped` (Shadow Shaped) or `square` (Shadow Square) (asked with `icon_source` `sketch`) | `shaped` |
 | `vendor_modules` | Space-separated *optional* `vendor` modules (bitn crypto bthome noiseprotocol protobuf oauth), `expressions` for the `src/lib` expression engine, `ui` for the custom Composer tab kit, `light` for the Light V2 library, and `blind` for the blind proxy library | (empty) |
 | `cloud_diagnostics` | Ship `lib.diagnostics` (Cloud Monitoring), which reports a DriverCentral build's memory use and errors to InfluxDB; needs four build secrets (asked with the `drivercentral` distribution) | `false` |
 | `extra_build_secrets` | Space-separated build secrets `.env.default` declares besides the template's own (with the `drivercentral` distribution, `SUPPORT_CODE_SECRET`, `SUPPORT_PHONE` and `SUPPORT_EMAIL`, and the four `INFLUXDB_*` with `cloud_diagnostics`); the Build workflow passes each by name | (empty) |

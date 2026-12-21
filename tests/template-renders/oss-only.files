@@ -10,7 +10,8 @@ CONTRIBUTING.md
 LICENSE
 Makefile
 requirements.txt
-resources/Driver Icons.sketch
+resources/icons/header.svg
+resources/icons/icon.svg
 src/constants.lua
 src/lib/bindings.lua
 src/lib/companions.lua

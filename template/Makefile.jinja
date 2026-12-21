@@ -517,7 +517,7 @@ ICON_STYLE ?= {{ icon_style }}
 ICON_SOURCE ?= {{ icon_source }}
 
 .PHONY: icons
-icons: ## Export the icons and doc images from resources/Driver Icons.sketch, or render the icons from resources/icons/, then compress them
+icons: ## Export the icons and doc images from resources/Driver Icons.sketch, or render them from resources/icons/, then compress them
 	python3 tools/icons.py --source $(ICON_SOURCE) --style $(ICON_STYLE)
 	@$(MAKE) --no-print-directory images
 

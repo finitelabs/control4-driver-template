@@ -1,2 +1,4 @@
-# lib.diagnostics (Cloud Monitoring), its tests and its CONTRIBUTING section.
+# lib.diagnostics (Cloud Monitoring), its tests and its CONTRIBUTING section. Its icons are SVGs, and with the
+# drivercentral distribution resources/icons/ holds the DriverCentral card's too.
 cloud_diagnostics: true
+icon_source: svg

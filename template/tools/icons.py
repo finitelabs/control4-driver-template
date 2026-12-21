@@ -8,10 +8,11 @@ file a driver already has under drivers/*/www/ is refreshed, and so is the repo-
 documentation/ a root-docs README is built from. The DriverCentral card is also copied
 to resources/drivercentral/. Needs Sketch.
 
-With --source svg the icons come from resources/icons/ instead, rendered with resvg:
-icon.svg is the icon and state_<id>.svg a state's, and a folder named after a driver
-holds that driver's own. A driver's own render wins over the repo's when it is
-refreshed. The documentation header and the cards still come only from Sketch.
+With --source svg they come from resources/icons/ instead, rendered with resvg:
+icon.svg is the icon, state_<id>.svg a state's, header.svg the documentation header
+and drivercentral-card.svg the DriverCentral card. A folder named after a driver holds
+that driver's own icons and header, and its render wins over the repo's when it is
+refreshed. The website cards still come only from Sketch.
 """
 
 from __future__ import annotations
@@ -54,6 +55,13 @@ ICON_SIZES = {
 # resources/icons/state_<id>.svg renders a state's icons, as <id>_<name>.png.
 STATE_SVG_PREFIX = "state_"
 
+# The other SVGs in resources/icons/: the file each renders to, at its frame's size.
+# Only the header can be a driver's own.
+SVG_FRAMES = {
+    "header": (FRAMES["Documentation Header"], (3358, 649)),
+    "drivercentral-card": (FRAMES["Driver Central Driver Card"], (300, 300)),
+}
+
 
 def export(sketchtool: str, args: list[str], out: Path) -> list[Path]:
     out.mkdir(parents=True)
@@ -90,18 +98,20 @@ def state_icons(sketch: Path) -> dict[str, list[str]]:
     return states
 
 
-def svg_icons(folder: Path) -> list[tuple[Path, str]]:
-    """Each icon SVG in a folder, with the prefix of the PNGs it renders to."""
-    found = []
-    for svg in sorted(folder.glob("*.svg")):
-        state = svg.stem[len(STATE_SVG_PREFIX) :]
-        if svg.stem == "icon":
-            found.append((svg, ""))
-        elif svg.stem.startswith(STATE_SVG_PREFIX) and state:
-            found.append((svg, f"{state}_"))
-        else:
-            print(f"skipped {svg}: not icon.svg or {STATE_SVG_PREFIX}<id>.svg")
-    return found
+def svg_targets(svg: Path, dest: Path, own: bool) -> list[tuple[Path, int, int]]:
+    """The PNGs an SVG in resources/icons/ renders to, under dest, with their sizes;
+    none for an SVG that is none of them."""
+    state = svg.stem[len(STATE_SVG_PREFIX) :]
+    if svg.stem == "icon" or (svg.stem.startswith(STATE_SVG_PREFIX) and state):
+        prefix = f"{state}_" if svg.stem != "icon" else ""
+        return [
+            (dest / "www/icons" / f"{prefix}{name}.png", size, size)
+            for name, size in ICON_SIZES.items()
+        ]
+    if svg.stem in SVG_FRAMES and (not own or svg.stem == "header"):
+        rel, (width, height) = SVG_FRAMES[svg.stem]
+        return [(dest / rel, width, height)]
+    return []
 
 
 def png_size(png: Path) -> tuple[int, int]:
@@ -111,31 +121,32 @@ def png_size(png: Path) -> tuple[int, int]:
 
 
 def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path) -> int:
-    """Render the repo's icon SVGs to out/www/icons/, and each driver's own to
-    out/drivers/<driver>/www/icons/."""
-    folders = [(icons, out)]
+    """Render the repo's SVGs to out/, and a driver's own to out/drivers/<driver>/."""
+    folders = [(icons, out, False)]
     for folder in sorted(p for p in icons.iterdir() if p.is_dir()):
         if (drivers / folder.name).is_dir():
-            folders.append((folder, out / "drivers" / folder.name))
+            folders.append((folder, out / "drivers" / folder.name, True))
         else:
             print(f"skipped {folder}: no driver {drivers / folder.name}")
     rendered = 0
-    for folder, dest in folders:
-        for svg, prefix in svg_icons(folder):
-            for name, size in ICON_SIZES.items():
-                png = dest / "www/icons" / f"{prefix}{name}.png"
+    for folder, dest, own in folders:
+        for svg in sorted(folder.glob("*.svg")):
+            targets = svg_targets(svg, dest, own)
+            if not targets:
+                print(f"skipped {svg}: not an icon, header or card this folder holds")
+            for png, width, height in targets:
                 png.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run(
-                    [resvg, "-w", str(size), "-h", str(size), str(svg), str(png)],
+                    [resvg, "-w", str(width), "-h", str(height), str(svg), str(png)],
                     check=True,
                 )
-                # resvg keeps the SVG's aspect ratio, so a wide one renders short.
-                if png_size(png) != (size, size):
-                    print(f"{svg} is not square", file=sys.stderr)
+                # resvg keeps the aspect ratio, so another shape renders short.
+                if png_size(png) != (width, height):
+                    print(f"{svg} is not {width}x{height} in shape", file=sys.stderr)
                     return 1
-            rendered += 1
+            rendered += bool(targets)
     if not rendered:
-        print(f"no icon.svg or {STATE_SVG_PREFIX}<id>.svg in {icons}", file=sys.stderr)
+        print(f"no SVG to render in {icons}", file=sys.stderr)
         return 1
     return 0
 
@@ -174,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         failed = render_svgs(resvg, args.icons, args.out, args.drivers)
         if failed:
             return failed
-        print("skipped the documentation header and cards: they come only from Sketch")
+        print("skipped the website cards: they come only from Sketch")
         return refresh(args)
 
     sketchtool = os.environ.get("SKETCHTOOL", SKETCHTOOL)
