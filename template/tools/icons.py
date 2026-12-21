@@ -10,9 +10,10 @@ to resources/drivercentral/. Needs Sketch.
 
 With --source svg they come from resources/icons/ instead, rendered with resvg:
 icon.svg is the icon, state_<id>.svg a state's, header.svg the documentation header
-and drivercentral-card.svg the DriverCentral card. A folder named after a driver holds
-that driver's own icons and header, and its render wins over the repo's when it is
-refreshed. The website cards still come only from Sketch.
+A folder named after a driver holds that driver's own icons and header, and its render
+wins over the repo's when it is refreshed. The DriverCentral card is rendered from
+resources/drivercentral/product-card.svg, beside the listing it belongs to. The website
+cards still come only from Sketch.
 """
 
 from __future__ import annotations
@@ -52,15 +53,12 @@ ICON_SIZES = {
     "device_lg": 32,
 }
 
-# resources/icons/state_<id>.svg renders a state's icons, as <id>_<name>.png.
 STATE_SVG_PREFIX = "state_"
 
-# The other SVGs in resources/icons/: the file each renders to, at its frame's size.
-# Only the header can be a driver's own.
-SVG_FRAMES = {
-    "header": (FRAMES["Documentation Header"], (3358, 649)),
-    "drivercentral-card": (FRAMES["Driver Central Driver Card"], (300, 300)),
-}
+# The sizes of the header and the DriverCentral card, which are scaled to their frames.
+HEADER_SIZE = (3358, 649)
+CARD_SIZE = (300, 300)
+CARD_SVG = "resources/drivercentral/product-card.svg"
 
 
 def export(sketchtool: str, args: list[str], out: Path) -> list[Path]:
@@ -98,7 +96,7 @@ def state_icons(sketch: Path) -> dict[str, list[str]]:
     return states
 
 
-def svg_targets(svg: Path, dest: Path, own: bool) -> list[tuple[Path, int, int]]:
+def svg_targets(svg: Path, dest: Path) -> list[tuple[Path, int, int]]:
     """The PNGs an SVG in resources/icons/ renders to, under dest, with their sizes;
     none for an SVG that is none of them."""
     state = svg.stem[len(STATE_SVG_PREFIX) :]
@@ -108,9 +106,8 @@ def svg_targets(svg: Path, dest: Path, own: bool) -> list[tuple[Path, int, int]]
             (dest / "www/icons" / f"{prefix}{name}.png", size, size)
             for name, size in ICON_SIZES.items()
         ]
-    if svg.stem in SVG_FRAMES and (not own or svg.stem == "header"):
-        rel, (width, height) = SVG_FRAMES[svg.stem]
-        return [(dest / rel, width, height)]
+    if svg.stem == "header":
+        return [(dest / FRAMES["Documentation Header"], *HEADER_SIZE)]
     return []
 
 
@@ -120,31 +117,43 @@ def png_size(png: Path) -> tuple[int, int]:
     return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
 
 
-def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path) -> int:
-    """Render the repo's SVGs to out/, and a driver's own to out/drivers/<driver>/."""
-    folders = [(icons, out, False)]
+def render_svg(resvg: str, svg: Path, png: Path, width: int, height: int) -> bool:
+    """Render an SVG to a PNG of that size; False, with a message, if its shape differs."""
+    png.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [resvg, "-w", str(width), "-h", str(height), str(svg), str(png)], check=True
+    )
+    # resvg keeps the aspect ratio, so another shape renders short.
+    if png_size(png) != (width, height):
+        print(f"{svg} is not {width}x{height} in shape", file=sys.stderr)
+        return False
+    return True
+
+
+def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path, card: Path) -> int:
+    """Render the repo's SVGs to out/, a driver's own to out/drivers/<driver>/, and the
+    DriverCentral card to out/ if the repo has one."""
+    folders = [(icons, out)]
     for folder in sorted(p for p in icons.iterdir() if p.is_dir()):
         if (drivers / folder.name).is_dir():
-            folders.append((folder, out / "drivers" / folder.name, True))
+            folders.append((folder, out / "drivers" / folder.name))
         else:
             print(f"skipped {folder}: no driver {drivers / folder.name}")
     rendered = 0
-    for folder, dest, own in folders:
+    for folder, dest in folders:
         for svg in sorted(folder.glob("*.svg")):
-            targets = svg_targets(svg, dest, own)
+            targets = svg_targets(svg, dest)
             if not targets:
-                print(f"skipped {svg}: not an icon, header or card this folder holds")
+                print(f"skipped {svg}: not an icon or header")
             for png, width, height in targets:
-                png.parent.mkdir(parents=True, exist_ok=True)
-                subprocess.run(
-                    [resvg, "-w", str(width), "-h", str(height), str(svg), str(png)],
-                    check=True,
-                )
-                # resvg keeps the aspect ratio, so another shape renders short.
-                if png_size(png) != (width, height):
-                    print(f"{svg} is not {width}x{height} in shape", file=sys.stderr)
+                if not render_svg(resvg, svg, png, width, height):
                     return 1
             rendered += bool(targets)
+    if card.is_file():
+        png = out / FRAMES["Driver Central Driver Card"]
+        if not render_svg(resvg, card, png, *CARD_SIZE):
+            return 1
+        rendered += 1
     if not rendered:
         print(f"no SVG to render in {icons}", file=sys.stderr)
         return 1
@@ -182,7 +191,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"no {args.icons}", file=sys.stderr)
             return 1
         shutil.rmtree(args.out, ignore_errors=True)
-        failed = render_svgs(resvg, args.icons, args.out, args.drivers)
+        failed = render_svgs(
+            resvg, args.icons, args.out, args.drivers, args.root / CARD_SVG
+        )
         if failed:
             return failed
         print("skipped the website cards: they come only from Sketch")
@@ -246,7 +257,6 @@ def refresh(args: argparse.Namespace) -> int:
         own = args.out / "drivers" / driver.name
         for dest in sorted((driver / "www").rglob("*.png")):
             rel = dest.relative_to(driver)
-            # A driver's own render wins over the repo's.
             src = own / rel if (own / rel).is_file() else args.out / rel
             if src.is_file():
                 shutil.copyfile(src, dest)

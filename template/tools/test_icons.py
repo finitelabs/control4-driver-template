@@ -153,25 +153,36 @@ class SvgIconsTest(unittest.TestCase):
         self.assertEqual(self.source(own), "own/header.svg")
         self.assertEqual(self.source(root), "header.svg")
 
-    def test_the_drivercentral_card_reaches_the_listing(self):
-        self.svg("drivercentral-card.svg")
-        (self.root / "resources" / "drivercentral").mkdir()
+    def listing_svg(self, text="<svg/>"):
+        svg = self.root / "resources" / "drivercentral" / "product-card.svg"
+        svg.parent.mkdir(parents=True, exist_ok=True)
+        svg.write_text(text)
+        return svg
+
+    def test_the_drivercentral_card_renders_beside_its_listing(self):
+        self.svg("icon.svg")
+        svg = self.listing_svg()
         self.assertEqual(self.run_icons(), (0, ""))
         card = self.root / "resources" / "drivercentral" / "product-card-300x300.png"
         self.assertEqual(icons.png_size(card), (300, 300))
-        self.assertEqual(self.source(card), "drivercentral-card.svg")
+        self.assertEqual(Path(card.read_bytes()[24:].decode()), svg)
 
-    def test_a_driver_has_no_drivercentral_card_of_its_own(self):
+    def test_a_card_of_another_shape_fails(self):
         self.svg("icon.svg")
-        self.svg("own/drivercentral-card.svg")
-        self.assertEqual(self.run_icons(), (0, ""))
-        self.assertFalse((self.out / "drivers" / "own").exists())
+        self.listing_svg("<svg><!-- wide --></svg>")
+        code, stderr = self.run_icons()
+        self.assertEqual(code, 1)
+        self.assertIn("product-card.svg is not 300x300 in shape", stderr)
 
     def test_an_svg_named_for_nothing_is_skipped(self):
         self.svg("logo.svg")
         code, stderr = self.run_icons()
         self.assertEqual(code, 1)
         self.assertIn("no SVG to render", stderr)
+
+    def test_a_card_alone_is_enough_to_render(self):
+        self.listing_svg()
+        self.assertEqual(self.run_icons(), (0, ""))
 
     def test_an_icon_that_is_not_square_fails(self):
         self.svg("icon.svg", "<svg><!-- wide --></svg>")

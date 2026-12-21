@@ -152,10 +152,11 @@ without `resources/Driver Icons.sketch` gets the template's on its next `copier
 update`, even when it keeps its own icons under another name.
 
 `icon_source` gates the icon sources the same way: `sketch` renders the Sketch file and
-`svg` renders `resources/icons/` (its placeholder SVGs, the DriverCentral card's only with
-the `drivercentral` distribution) in its place. An `_exclude` entry removes the file at
+`svg` renders `resources/icons/` (its placeholder SVGs, and `product-card.svg` in the
+DriverCentral listing) in its place. An `_exclude` entry removes the file at
 `copier update` even when `_skip_if_exists` holds it, so a repo that switches loses the
-other source; the README says so.
+template's files of the other source, but not its own `state_<id>.svg` or `<driver>/`
+folders; the README says so.
 
 ## Jinja
 

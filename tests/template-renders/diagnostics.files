@@ -21,8 +21,8 @@ resources/drivercentral/banners/spotlight-4096x848.html
 resources/drivercentral/description.md
 resources/drivercentral/photos/frame.html
 resources/drivercentral/photos/photos.txt
+resources/drivercentral/product-card.svg
 resources/drivercentral/render.sh
-resources/icons/drivercentral-card.svg
 resources/icons/header.svg
 resources/icons/icon.svg
 src/constants.lua

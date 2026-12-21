@@ -180,21 +180,27 @@ none and takes the proxy's icons.
 
 With `icon_source` `svg`, a repo has no Sketch file, and `make icons` renders the SVGs in
 `resources/icons/` with [resvg](https://github.com/linebender/resvg) (`brew install resvg`, or set
-`RESVG`) into the same `dist/icons/` files. A new repo starts with a placeholder of each:
+`RESVG`) into the same `dist/icons/` files. A new repo starts with a placeholder of each, and
+`make icons` copies them over every existing PNG that has no render of its own, so replace each
+with the driver's art first. A deleted placeholder comes back at the next `copier update`.
 
 - `icon.svg`: the icon, square, as `experience_70.png` and so on at the 18 sizes
 - `state_<id>.svg`: a state's icon, square, as `<id>_experience_70.png` and so on
 - `header.svg`: the documentation header, 3358x649, as `www/documentation/images/header.png`
-- `drivercentral-card.svg`: the DriverCentral card, 300x300, with the `drivercentral` distribution
 - `<driver>/`: a folder named after a folder in `drivers/`, holding that driver's own `icon.svg`,
   `state_<id>.svg` or `header.svg`, rendered to `dist/icons/drivers/<driver>/`
+
+With the `drivercentral` distribution, `resources/drivercentral/product-card.svg` is the
+DriverCentral card, 300x300, rendered to `product-card-300x300.png` beside it. It belongs to the
+listing, not to a driver, so it isn't in `resources/icons/`.
 
 Each SVG is scaled to its file's size, and one of another shape fails, since resvg keeps its aspect
 ratio. The refresh is the same, except that a driver's own render wins over the repo's, so a repo
 whose drivers share an icon or header keeps one SVG and a driver that looks different adds its own.
 The light and dark website cards come only from the Sketch file, so an `svg` repo has none.
-Switching `icon_source` with `copier update` removes the other source's files, the Sketch file or
-`resources/icons/`, so commit them first if you may switch back.
+Switching `icon_source` with `copier update` removes the other source's files that the template
+renders: the Sketch file, or the placeholder SVGs, which leaves the repo's own `state_<id>.svg` and
+`<driver>/` folders for you to delete. Commit them first if you may switch back.
 
 ### Update an Existing Driver with Latest Template
 
