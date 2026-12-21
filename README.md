@@ -26,7 +26,8 @@ packager's crypto/XML libs), and re-installs whenever that list changes.
 - **github-setup**: checks the GitHub repository against the standard settings and prints the
   drift; with `--apply` it creates the repository if needed and fixes the drift.
 - **icons.py**: `make icons`, which exports the icons and doc images from
-  `resources/Driver Icons.sketch` with Sketch's `sketchtool`. Needs Sketch; no build runs it.
+  `resources/Driver Icons.sketch` with Sketch's `sketchtool`, or with `icon_source` `svg` renders the
+  icons from `resources/icons/` with `resvg`. No build runs it.
 - **test_preprocess.py**: tests for preprocess.py's directives, shared doc images, build encryption and
   secrets check, run by `make test`.
 
@@ -175,6 +176,21 @@ file, so `make icons` leaves a clean tree. For a new driver, copy the ones it us
 the brand ships all 18 sizes, a companion included; a companion for a generic class of device ships
 none and takes the proxy's icons.
 
+#### Icons from SVGs
+
+With `icon_source` `svg`, `make icons` renders the icons from square SVGs in `resources/icons/`
+with [resvg](https://github.com/linebender/resvg) (`brew install resvg`, or set `RESVG`), at the
+same 18 sizes, and needs no Sketch:
+
+- `icon.svg`: the icon, as `experience_70.png` and so on
+- `state_<id>.svg`: a state's icon, as `<id>_experience_70.png` and so on
+- `<driver>/`: a folder named after a folder in `drivers/`, holding that driver's own `icon.svg` or
+  `state_<id>.svg`, rendered to `dist/icons/drivers/<driver>/`
+
+The refresh is the same, except that a driver's own render wins over the repo's, so a repo whose
+drivers share an icon keeps one SVG and a driver that looks different adds its own. The
+documentation header and the cards still come only from the Sketch file.
+
 ### Update an Existing Driver with Latest Template
 
 Copier is only needed for this occasional sync. It is not a build dependency.
@@ -201,6 +217,7 @@ Copier will show diffs for any files that changed in the template and let you re
 | `readme_driver_slug` | Driver slug for README generation (`root` for a suite README) | (required) |
 | `primary_color` | Accent color for generated docs | `#17BCF2` |
 | `icon_style` | Control4 icon artboard `make icons` exports: `shaped` (Shadow Shaped) or `square` (Shadow Square) | `shaped` |
+| `icon_source` | Where `make icons` takes the icons from: `sketch` (`resources/Driver Icons.sketch`) or `svg` (`resources/icons/`, rendered with resvg) | `sketch` |
 | `vendor_modules` | Space-separated *optional* `vendor` modules (bitn crypto bthome noiseprotocol protobuf oauth), `expressions` for the `src/lib` expression engine, `ui` for the custom Composer tab kit, `light` for the Light V2 library, and `blind` for the blind proxy library | (empty) |
 | `cloud_diagnostics` | Ship `lib.diagnostics` (Cloud Monitoring), which reports a DriverCentral build's memory use and errors to InfluxDB; needs four build secrets (asked with the `drivercentral` distribution) | `false` |
 | `extra_build_secrets` | Space-separated build secrets `.env.default` declares besides the template's own (with the `drivercentral` distribution, `SUPPORT_CODE_SECRET`, `SUPPORT_PHONE` and `SUPPORT_EMAIL`, and the four `INFLUXDB_*` with `cloud_diagnostics`); the Build workflow passes each by name | (empty) |

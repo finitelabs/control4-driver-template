@@ -1,3 +1,4 @@
 # An outside org's repo: distributions defaults to oss alone, so it builds and releases only the OSS edition, with no
-# DriverCentral secrets, listing, artifact or Finite Labs logo.
+# DriverCentral secrets, listing, artifact or Finite Labs logo. Its icons are SVGs, so make icons needs no Sketch.
 github_org: example-org
+icon_source: svg

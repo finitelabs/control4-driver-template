@@ -361,6 +361,14 @@ def check_icon_style(data, directory):
     return []
 
 
+def check_icon_source(data, directory):
+    want = data.get("icon_source", "sketch")
+    lines = (Path(directory) / "Makefile").read_text(encoding="utf-8").splitlines()
+    if f"ICON_SOURCE ?= {want}" not in lines:
+        return [f"the Makefile does not set ICON_SOURCE ?= {want}"]
+    return []
+
+
 def check_product_id(data, directory):
     want = int(data.get("dc_pid", 0))
     lines = (Path(directory) / "src" / "lib" / "drivercentral.lua").read_text(encoding="utf-8").splitlines()
@@ -423,6 +431,7 @@ CHECKS = [
     check_build_secrets,
     check_named_secrets,
     check_icon_style,
+    check_icon_source,
     check_product_id,
     check_distributions,
     check_branding,

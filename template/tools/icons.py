@@ -7,6 +7,11 @@ www/documentation/images/) plus cards/ for DriverCentral and the website. Each
 file a driver already has under drivers/*/www/ is refreshed, and so is the repo-root
 documentation/ a root-docs README is built from. The DriverCentral card is also copied
 to resources/drivercentral/. Needs Sketch.
+
+With --source svg the icons come from resources/icons/ instead, rendered with resvg:
+icon.svg is the icon and state_<id>.svg a state's, and a folder named after a driver
+holds that driver's own. A driver's own render wins over the repo's when it is
+refreshed. The documentation header and the cards still come only from Sketch.
 """
 
 from __future__ import annotations
@@ -38,6 +43,16 @@ FRAMES = {
 
 # A state icon's artboard holds a copy of the icon group, with the same export formats.
 STATE_PREFIX = "State Icon / "
+
+# The icon sizes the Sketch artboards export, in pixels, square.
+ICON_SIZES = {
+    **{f"experience_{n}": n for n in (*range(20, 150, 10), 300, 512, 1024)},
+    "device_sm": 16,
+    "device_lg": 32,
+}
+
+# resources/icons/state_<id>.svg renders a state's icons, as <id>_<name>.png.
+STATE_SVG_PREFIX = "state_"
 
 
 def export(sketchtool: str, args: list[str], out: Path) -> list[Path]:
@@ -75,6 +90,56 @@ def state_icons(sketch: Path) -> dict[str, list[str]]:
     return states
 
 
+def svg_icons(folder: Path) -> list[tuple[Path, str]]:
+    """Each icon SVG in a folder, with the prefix of the PNGs it renders to."""
+    found = []
+    for svg in sorted(folder.glob("*.svg")):
+        state = svg.stem[len(STATE_SVG_PREFIX) :]
+        if svg.stem == "icon":
+            found.append((svg, ""))
+        elif svg.stem.startswith(STATE_SVG_PREFIX) and state:
+            found.append((svg, f"{state}_"))
+        else:
+            print(f"skipped {svg}: not icon.svg or {STATE_SVG_PREFIX}<id>.svg")
+    return found
+
+
+def png_size(png: Path) -> tuple[int, int]:
+    with png.open("rb") as f:
+        header = f.read(24)
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path) -> int:
+    """Render the repo's icon SVGs to out/www/icons/, and each driver's own to
+    out/drivers/<driver>/www/icons/."""
+    folders = [(icons, out)]
+    for folder in sorted(p for p in icons.iterdir() if p.is_dir()):
+        if (drivers / folder.name).is_dir():
+            folders.append((folder, out / "drivers" / folder.name))
+        else:
+            print(f"skipped {folder}: no driver {drivers / folder.name}")
+    rendered = 0
+    for folder, dest in folders:
+        for svg, prefix in svg_icons(folder):
+            for name, size in ICON_SIZES.items():
+                png = dest / "www/icons" / f"{prefix}{name}.png"
+                png.parent.mkdir(parents=True, exist_ok=True)
+                subprocess.run(
+                    [resvg, "-w", str(size), "-h", str(size), str(svg), str(png)],
+                    check=True,
+                )
+                # resvg keeps the SVG's aspect ratio, so a wide one renders short.
+                if png_size(png) != (size, size):
+                    print(f"{svg} is not square", file=sys.stderr)
+                    return 1
+            rendered += 1
+    if not rendered:
+        print(f"no icon.svg or {STATE_SVG_PREFIX}<id>.svg in {icons}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def place(src: Path, dest: Path) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dest)
@@ -86,10 +151,31 @@ def main(argv: list[str] | None = None) -> int:
         "--sketch", type=Path, default=Path("resources/Driver Icons.sketch")
     )
     parser.add_argument("--style", choices=sorted(ICON_ARTBOARDS), default="shaped")
+    parser.add_argument("--source", choices=["sketch", "svg"], default="sketch")
+    parser.add_argument("--icons", type=Path, default=Path("resources/icons"))
     parser.add_argument("--out", type=Path, default=Path("dist/icons"))
     parser.add_argument("--drivers", type=Path, default=Path("drivers"))
     parser.add_argument("--root", type=Path, default=Path("."))
     args = parser.parse_args(argv)
+
+    if args.source == "svg":
+        resvg = os.environ.get("RESVG") or shutil.which("resvg")
+        if not resvg:
+            print(
+                "make icons needs resvg to render SVGs: brew install resvg"
+                " (or set RESVG to point at it)",
+                file=sys.stderr,
+            )
+            return 1
+        if not args.icons.is_dir():
+            print(f"no {args.icons}", file=sys.stderr)
+            return 1
+        shutil.rmtree(args.out, ignore_errors=True)
+        failed = render_svgs(resvg, args.icons, args.out, args.drivers)
+        if failed:
+            return failed
+        print("skipped the documentation header and cards: they come only from Sketch")
+        return refresh(args)
 
     sketchtool = os.environ.get("SKETCHTOOL", SKETCHTOOL)
     if not Path(sketchtool).is_file():
@@ -139,14 +225,22 @@ def main(argv: list[str] | None = None) -> int:
                 place(found[0], args.out / dest)
             else:
                 print(f"skipped {frame}: not in {args.sketch}")
+    return refresh(args)
 
+
+def refresh(args: argparse.Namespace) -> int:
+    """Copy each exported file over the one a driver, or the repo root, already has."""
     refreshed = []
-    for src in sorted((args.out / "www").rglob("*.png")):
-        for driver in sorted(p for p in args.drivers.glob("*") if p.is_dir()):
-            dest = driver / src.relative_to(args.out)
-            if dest.is_file():
+    for driver in sorted(p for p in args.drivers.glob("*") if p.is_dir()):
+        own = args.out / "drivers" / driver.name
+        for dest in sorted((driver / "www").rglob("*.png")):
+            rel = dest.relative_to(driver)
+            # A driver's own render wins over the repo's.
+            src = own / rel if (own / rel).is_file() else args.out / rel
+            if src.is_file():
                 shutil.copyfile(src, dest)
                 refreshed.append(dest)
+    for src in sorted((args.out / "www").rglob("*.png")):
         root = args.root / src.relative_to(args.out / "www")
         if root.is_file():
             shutil.copyfile(src, root)
