@@ -638,6 +638,28 @@ C4.FileWrite = write
 tcp.restore()
 restore()
 
+T.section("A copy of the old file that can't be deleted is logged")
+project({ [500] = existing("Island", KITCHEN) })
+restore = store({ stored = "older package", running = "20261101", embedded = EMBEDDED, version = "20261125" })
+tcp = F.captureTcpClient()
+local log = require("lib.logging")
+local fileDelete, warn, warned = C4.FileDelete, log.warn, {}
+C4.FileDelete = function(self, name, ...)
+  if name == LIGHT .. ".bak" then
+    return false
+  end
+  return fileDelete(self, name, ...)
+end
+log.warn = function(_, message, ...)
+  warned[#warned + 1] = message:format(...)
+end
+T.eq("the install is not refused", install(), nil)
+C4.FileDelete, log.warn = fileDelete, warn
+T.eq("and the copy is named", warned, { "Couldn't delete " .. LIGHT .. ".bak from the controller's driver store" })
+ShimFiles("C4Z_ROOT")[LIGHT .. ".bak"] = nil
+tcp.restore()
+restore()
+
 T.section("Two needs for one file put it in the store and ask for its update once")
 project({ [500] = existing("Island", KITCHEN) })
 restore = store({ stored = "older package", running = "20261101", embedded = EMBEDDED, version = "20261125" })
