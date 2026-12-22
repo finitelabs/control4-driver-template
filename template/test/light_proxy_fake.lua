@@ -220,9 +220,9 @@ function P.install(clock, opts)
     return C4:GetVariable(deviceId, variableId)
   end
   p.prior = C4.SendToProxy
-  C4.SendToProxy = function(self, id, cmd, params, kind, ...)
-    p:_heard(id, cmd, params, kind)
-    return p.prior(self, id, cmd, params, kind, ...)
+  C4.SendToProxy = function(self, id, cmd, params, ...)
+    p:_heard(id, cmd, params, (...))
+    return p.prior(self, id, cmd, params, ...)
   end
   return p
 end
