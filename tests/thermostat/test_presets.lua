@@ -170,6 +170,20 @@ do
   T.eq("matched", last("PRESET_CHANGED"), { NAME = "Home" })
 end
 
+T.section("loaded with presets stored, the preset is told blank and then by name, once a load")
+do
+  fresh()
+  local kept = persist:get("Presets")
+  local t = fresh({ persisted = { Presets = kept }, noPresets = true })
+  local names = {}
+  for _, p in ipairs(told("PRESET_CHANGED")) do
+    names[#names + 1] = p.NAME
+  end
+  T.eq("so a driver update's blank variable is filled", names, { "Home", "", "Home" })
+  t:report({ kind = "push", temperature = 22 })
+  T.eq("not again at the next report", #told("PRESET_CHANGED"), 3)
+end
+
 T.section("SET_PRESET applies one command, Fahrenheit-only fields read and the device's own field carried")
 do
   local t, adapter = fresh()
