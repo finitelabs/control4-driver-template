@@ -46,7 +46,8 @@ end
 --- logged, never raised, so the rest of OnDriverLateInit runs. A host that shows its update status, or checks for
 --- updates itself, can say from the result that an install failed, and call this again: one whose write or update was
 --- lost is asked for again.
---- @return Deferred<string[], string> installed As InstallDrivers; resolves with none when there is nothing to install.
+--- @return Deferred<string[], string> installed As InstallDrivers; resolves with none when there is nothing to
+---   install, or when another item of this driver does it.
 function Embedded:install()
   local ok, installed = pcall(function()
     local own = host()

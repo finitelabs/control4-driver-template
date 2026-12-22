@@ -151,13 +151,6 @@ end
 --- @param contents string
 local function replaceFile(filename, contents)
   local backup = filename .. ".bak"
-  local function deleteBackup()
-    pcall(C4.FileDelete, C4, backup)
-    if C4:FileExists(backup) then
-      -- A later failed write would put this copy back, though the file may be newer by then.
-      log:warn("Couldn't delete %s from the controller's driver store", backup)
-    end
-  end
   local previous = nil
   if C4:FileExists(backup) then
     -- An earlier restoration failed, so the copy holds the last contents that read back.
@@ -165,13 +158,13 @@ local function replaceFile(filename, contents)
   elseif C4:FileExists(filename) then
     previous = FileRead(filename)
     if not writeAndCheck(backup, previous) then
-      deleteBackup()
+      pcall(C4.FileDelete, C4, backup)
       error(string.format("failed to write %s: couldn't save a copy of the old file first", filename), 0)
     end
   end
   if writeAndCheck(filename, contents) then
     if previous ~= nil then
-      deleteBackup()
+      pcall(C4.FileDelete, C4, backup)
     end
     return
   end
@@ -180,7 +173,7 @@ local function replaceFile(filename, contents)
     error(string.format("failed to write %s", filename), 0)
   end
   if writeAndCheck(filename, previous) then
-    deleteBackup()
+    pcall(C4.FileDelete, C4, backup)
     error(string.format("failed to write %s; the old file was put back", filename), 0)
   end
   error(
