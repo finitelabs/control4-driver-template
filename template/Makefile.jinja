@@ -291,8 +291,10 @@ define DOCS_DRIVERCENTRAL
 		if grep -q FACTS-STRIP-URL "$$src/description.md" 2>/dev/null; then \
 			echo "::warning file=$$src/description.md::The facts strip isn't uploaded to DriverCentral yet, so description.html has no facts strip. Upload banners/facts-strip-1200x68.png through the description editor and put its URL in place of FACTS-STRIP-URL."; \
 		fi; \
+		card="$$src/product-card-300x300.png"; [ -f "$$card" ] || card=resources/drivercentral/product-card-300x300.png; \
+		if [ -f "$$card" ]; then cp "$$card" "$$out/" || exit 1; fi; \
 		[ -d "$$src" ] || continue; \
-		(cd "$$src" && for f in product-card-300x300.png banners/*.png photos/*.png; do \
+		(cd "$$src" && for f in banners/*.png photos/*.png; do \
 			[ -f "$$f" ] || continue; \
 			mkdir -p "$(CURDIR)/$$out/$$(dirname "$$f")" && cp "$$f" "$(CURDIR)/$$out/$$f" || exit 1; \
 		done) || exit 1; \

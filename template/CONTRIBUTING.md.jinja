@@ -477,12 +477,14 @@ Revisions tab, every released section of the listing's own
 `resources/drivercentral/<listing>/CHANGELOG.md`, or of the repo's
 `CHANGELOG.md` for a listing without one, as the DriverCentral build shows it.
 The product card, the banners and the listing photos are copied from
-`resources/drivercentral/<listing>/`. A tag build's drivercentral CI artifact
-holds every listing's upload. `make dc-release` downloads the newest release's
-into `dist/release/<tag>/`, or another's with `TAG=v20261111`, from the Build
-run of the tag's push, or of a manual run on the tag, and stops if any `.c4z` in
-it is not encrypted. It needs the GitHub CLI, signed in. When the artifact has
-expired, run the Build workflow on the tag again from the Actions tab.
+`resources/drivercentral/<listing>/`; a listing without a card of its own gets
+`resources/drivercentral/product-card-300x300.png`, where `make icons` writes
+it. A tag build's drivercentral CI artifact holds every listing's upload.
+`make dc-release` downloads the newest release's into `dist/release/<tag>/`, or
+another's with `TAG=v20261111`, from the Build run of the tag's push, or of a
+manual run on the tag, and stops if any `.c4z` in it is not encrypted. It needs
+the GitHub CLI, signed in. When the artifact has expired, run the Build workflow
+on the tag again from the Actions tab.
 {%- elif drivercentral %}
 
 `dist/drivercentral/listing/` holds what a DriverCentral upload needs beyond the

@@ -780,7 +780,8 @@ LISTING_RELEASE = "## v20260101 - 2026-01-01\n\n### Added\n\n- Added the {listin
 
 def listings(render):
     """With several DriverCentral listings, each driver's DriverCentral build bundles its listing's product id, each
-    listing's Revisions tab comes from its own CHANGELOG.md, and each listing's zip holds only the drivers it sells."""
+    listing's Revisions tab comes from its own CHANGELOG.md, its upload gets its own product card or else the shared one,
+    and each listing's zip holds only the drivers it sells."""
     import yaml
 
     answer = (yaml.safe_load((render / ".copier-answers.yml").read_text(encoding="utf-8")) or {}).get("dc_pid")
@@ -790,13 +791,26 @@ def listings(render):
     if len(answer) < 2:
         return report(["the render's dc_pid needs two listings"], "")
     last = list(answer)[-1]
-    own = Path("resources") / "drivercentral" / last / "CHANGELOG.md"
+    art = Path("resources") / "drivercentral"
+    own = art / last / "CHANGELOG.md"
+    card, own_card = art / "product-card-300x300.png", art / last / "product-card-300x300.png"
+    cards = [art / name / card.name for name in answer]
     problems = []
-    with restored(render, own):
+    with restored(render, own, card, *cards):
+        for path in cards:
+            (render / path).unlink(missing_ok=True)
         (render / own).parent.mkdir(parents=True, exist_ok=True)
         (render / own).write_text("# Changelog\n\n" + LISTING_RELEASE.format(listing=last), encoding="utf-8")
+        (render / card).parent.mkdir(parents=True, exist_ok=True)
+        (render / card).write_bytes(b"shared card")
+        (render / own_card).write_bytes(b"own card")
         run(["make", "build"], render)
         dist = render / "dist" / "drivercentral"
+        for name in answer:
+            want_card = b"own card" if name == last else b"shared card"
+            got_card = dist / name / card.name
+            if not got_card.exists() or got_card.read_bytes() != want_card:
+                problems.append(f"{got_card.relative_to(render)} is not the {name} listing's product card")
         if (dist / "listing").exists():
             problems.append("a build with several listings made dist/drivercentral/listing")
         drivers = render / "build" / "drivercentral" / "drivers"

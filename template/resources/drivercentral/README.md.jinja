@@ -8,7 +8,7 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 | `banners/spotlight-4096x848` | 4096x848 | DriverCentral homepage spotlight banner (emailed to DriverCentral, not uploaded) |
 | `banners/launch-post-2400x1200` | 2400x1200 | Launch posts (c4forums, Reddit, Discord) |
 | `banners/facts-strip-1200x68` | 1200x68 | The first image in the listing's description: four facts in a row, three-quarters of the width, on a transparent background. Put it in a plain paragraph in the description, not a heading, which adds its own spacing |
-| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch`{% if dc_pid is mapping %} to this folder; copy it into each listing's{% endif %} |
+| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch`{% if dc_pid is mapping %} to this folder, which every listing's upload gets unless the listing's folder has its own{% endif %} |
 | `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |{%- if dc_pid is mapping %}
 
 This repo sells several products, one per listing in the `dc_pid` answer, so each listing keeps its own set of everything below in `resources/drivercentral/<listing>/`: `description.md`, `banners/`, `photos/`, `assets/`, the product card and, optionally, the listing's own `CHANGELOG.md`, whose released sections are its Revisions tab. `render.sh` stays here and renders every listing's set, and `make build` writes each listing's upload to `dist/drivercentral/<listing>/` beside its `dist/drivercentral/<listing>.zip`. A repo that moves from one listing to several moves its set into the first listing's folder and copies it for each other one.
@@ -113,7 +113,7 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 | `banners/spotlight-4096x848` | 4096x848 | DriverCentral homepage spotlight banner (emailed to DriverCentral, not uploaded) |
 | `banners/launch-post-2400x1200` | 2400x1200 | Launch posts |
 | `banners/facts-strip-1200x68` | 1200x68 | The first image in the listing's description: four facts in a row, on a transparent background |
-| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch`{% if dc_pid is mapping %} to this folder; copy it into each listing's{% endif %} |
+| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch`{% if dc_pid is mapping %} to this folder, which every listing's upload gets unless the listing's folder has its own{% endif %} |
 | `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |{%- if dc_pid is mapping %}
 
 This repo sells several products, one per listing in the `dc_pid` answer, so each listing keeps its own set of everything below in `resources/drivercentral/<listing>/`: `description.md`, `banners/`, `photos/`, `assets/`, the product card and, optionally, the listing's own `CHANGELOG.md`, whose released sections are its Revisions tab. `render.sh` stays here and renders every listing's set, and `make build` writes each listing's upload to `dist/drivercentral/<listing>/` beside its `dist/drivercentral/<listing>.zip`. A repo that moves from one listing to several moves its set into the first listing's folder and copies it for each other one.
