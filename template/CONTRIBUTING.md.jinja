@@ -1073,10 +1073,10 @@ manual too, by the backend's name, while `profile.unexplainedManual` is true,
 its default; a driver that can't tell its own commands from other changes sets
 it false, and such a change then goes as not manual. A change nothing names
 reaches the proxy up to a second late (`Sources.HOLD_MS`), so a code use
-reported just after it can still name it. After an unreadable status, one nothing
-names is no change: it only sets the status, unless a code use reported within
-that second shows there was one. A command the lock never carries out fails, or
-expires after `windowMs`, and fires Command failed.
+reported just after it can still name it. After an unreadable status, one
+nothing names is no change: it only sets the status, unless a code use reported
+within that second shows there was one. A command the lock never carries out
+fails, or expires after `windowMs`, and fires Command failed.
 
 `test/test_lock_conformance.lua` proves each lock driver over the repo's own
 `test/lock_rigs.lua`, written to the rig interface in `test/lock_rig.lua`. It
