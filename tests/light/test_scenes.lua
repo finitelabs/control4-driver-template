@@ -82,6 +82,7 @@ do
     level = 60,
     rateMs = 3000,
     source = "scene",
+    step = "1:1",
   })
   w.clock.run(3000)
   T.eq("a level and a color go as one level intent with its color", w.got[2].intent, {
@@ -90,6 +91,7 @@ do
     color = { x = 0.6, y = 0.3, mode = "xy" },
     rateMs = 1000,
     source = "scene",
+    step = "1:2",
   })
   w.clock.run(1000)
   T.eq("a color alone is a color intent, color mode 1 a color temperature", w.got[3].intent, {
@@ -97,6 +99,7 @@ do
     color = { x = 0.45, y = 0.41, mode = "cct" },
     rateMs = 500,
     source = "scene",
+    step = "1:3",
   })
   T.eq("each step went when the step before it had run its own rate", { w.got[2].at, w.got[3].at }, { 3000, 4000 })
   w.clock.run(10000)

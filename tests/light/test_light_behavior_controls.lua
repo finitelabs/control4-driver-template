@@ -458,6 +458,40 @@ case(function()
   w.restore()
 end)
 
+T.section("a scene step's commands carry the step's key, the same each run; no other command carries one")
+case(function()
+  local w = K.world(K.ES, {}, 0)
+  K.scene(w, 1, { { level = 60, rate = 3000 }, { level = 20, rate = 0, delay = 5000 } })
+  local function keys()
+    local out = {}
+    for _, c in ipairs(w.m.sent) do
+      out[#out + 1] = c.step or "-"
+    end
+    w.m.sent = {}
+    return out
+  end
+  w.proxy:send("ACTIVATE_SCENE", { SCENE_ID = 1 })
+  w.run(3500)
+  local first = keys()
+  T.check("the first step's commands carry 1:1", #first > 0, T.show(first))
+  for _, k in ipairs(first) do
+    T.eq("each of them", k, "1:1")
+  end
+  w.run(5000)
+  T.eq("the second step's command carries 1:2", keys(), { "1:2" })
+  w.proxy:send("ACTIVATE_SCENE", { SCENE_ID = 1 })
+  w.run(3500)
+  T.eq("a second run carries the same keys", keys()[1], "1:1")
+  w.proxy:send("SET_LEVEL", { LEVEL = 90 })
+  w.run(1000)
+  local after = keys()
+  T.check("a level command sends", #after > 0, T.show(after))
+  for _, k in ipairs(after) do
+    T.eq("with no key", k, "-")
+  end
+  w.restore()
+end)
+
 T.section("a flash scene runs its steps once; Deactivate stops a scene")
 case(function()
   local w = K.world(K.ES, {}, 0)
