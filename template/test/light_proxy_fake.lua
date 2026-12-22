@@ -220,9 +220,9 @@ function P.install(clock, opts)
     return C4:GetVariable(deviceId, variableId)
   end
   p.prior = C4.SendToProxy
-  C4.SendToProxy = function(self, id, cmd, params, ...)
-    p:_heard(id, cmd, params)
-    return p.prior(self, id, cmd, params, ...)
+  C4.SendToProxy = function(self, id, cmd, params, kind, ...)
+    p:_heard(id, cmd, params, kind)
+    return p.prior(self, id, cmd, params, kind, ...)
   end
   return p
 end
@@ -309,11 +309,12 @@ function Proxy:_takeCaps(told)
 end
 
 --- @private
-function Proxy:_heard(id, cmd, params)
+function Proxy:_heard(id, cmd, params, kind)
   local links = self.links or {}
   local now = self.clock.now()
   if id == links.top or id == links.toggle or id == links.bottom then
-    if cmd == "MATCH_LED_STATE" then
+    -- A Control4 keypad lights its button from a COMMAND and ignores the same message as a NOTIFY.
+    if cmd == "MATCH_LED_STATE" and kind == "COMMAND" then
       self.leds[id] = params.STATE
     end
     self.notes[#self.notes + 1] = { at = now, binding = id, cmd = cmd, params = params }
