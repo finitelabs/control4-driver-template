@@ -8,7 +8,7 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 | `banners/spotlight-4096x848` | 4096x848 | DriverCentral homepage spotlight banner (emailed to DriverCentral, not uploaded) |
 | `banners/launch-post-2400x1200` | 2400x1200 | Launch posts (c4forums, Reddit, Discord) |
 | `banners/facts-strip-1200x68` | 1200x68 | The first image in the listing's description: four facts in a row, three-quarters of the width, on a transparent background. Put it in a plain paragraph in the description, not a heading, which adds its own spacing |
-| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch` |
+| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch`{% if dc_pid is mapping %} to this folder, from which each listing's own is copied{% endif %} |
 | `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |{%- if dc_pid is mapping %}
 
 This repo sells several products, one per listing in the `dc_pid` answer, so each listing keeps its own set of everything below in `resources/drivercentral/<listing>/`: `description.md`, `banners/`, `photos/`, `assets/`, the product card and, optionally, the listing's own `CHANGELOG.md`, whose released sections are its Revisions tab. `render.sh` stays here and renders every listing's set, and `make build` writes each listing's upload to `dist/drivercentral/<listing>/` beside its `dist/drivercentral/<listing>.zip`. A repo that moves from one listing to several moves its set into the first listing's folder and copies it for each other one.
@@ -16,7 +16,7 @@ This repo sells several products, one per listing in the `dc_pid` answer, so eac
 
 `assets/` holds what the pages share: the Finite Labs logo, `scene.js`, which draws the banners' art, and the brand's logo as `brand-mark.png`.
 
-`description.md` is the listing's description, written as below. `make build` turns it into `dist/drivercentral/listing/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `listing/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload.
+`description.md` is the listing's description, written as below. `make build` turns it into `dist/drivercentral/{% if dc_pid is mapping %}<listing>{% else %}listing{% endif %}/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `{% if dc_pid is mapping %}<listing>{% else %}listing{% endif %}/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload.
 
 ## Writing the description
 
@@ -113,7 +113,7 @@ Marketing images for the driver's DriverCentral listing. Each banner and photo i
 | `banners/spotlight-4096x848` | 4096x848 | DriverCentral homepage spotlight banner (emailed to DriverCentral, not uploaded) |
 | `banners/launch-post-2400x1200` | 2400x1200 | Launch posts |
 | `banners/facts-strip-1200x68` | 1200x68 | The first image in the listing's description: four facts in a row, on a transparent background |
-| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch` |
+| `product-card-300x300.png` | 300x300 | The listing's product card, written by `make icons` from `resources/Driver Icons.sketch`{% if dc_pid is mapping %} to this folder, from which each listing's own is copied{% endif %} |
 | `photos/1-...` onward | 2000x2000 | Listing photos, uploaded in number order |{%- if dc_pid is mapping %}
 
 This repo sells several products, one per listing in the `dc_pid` answer, so each listing keeps its own set of everything below in `resources/drivercentral/<listing>/`: `description.md`, `banners/`, `photos/`, `assets/`, the product card and, optionally, the listing's own `CHANGELOG.md`, whose released sections are its Revisions tab. `render.sh` stays here and renders every listing's set, and `make build` writes each listing's upload to `dist/drivercentral/<listing>/` beside its `dist/drivercentral/<listing>.zip`. A repo that moves from one listing to several moves its set into the first listing's folder and copies it for each other one.
@@ -121,7 +121,7 @@ This repo sells several products, one per listing in the `dc_pid` answer, so eac
 
 `assets/` holds what the pages share: your own logo as `vendor-logo.png` and the brand's logo as `brand-mark.png`. A page leaves out a logo it can't find. Every page takes its accent, `--accent`, from the repo's `primary_color`.
 
-`description.md` is the listing's description. `make build` turns it into `dist/drivercentral/listing/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `listing/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload. The facts strip goes in through DriverCentral's description editor, which gives the URL to put in place of `FACTS-STRIP-URL`.
+`description.md` is the listing's description. `make build` turns it into `dist/drivercentral/{% if dc_pid is mapping %}<listing>{% else %}listing{% endif %}/description.html`, with `##` as the editor's section headings, for pasting into the listing. The Revisions tab comes from the build too, as `{% if dc_pid is mapping %}<listing>{% else %}listing{% endif %}/revisions.html`, and the build copies the product card, banners and listing photos beside them. A tag build's drivercentral artifact holds the whole upload. The facts strip goes in through DriverCentral's description editor, which gives the URL to put in place of `FACTS-STRIP-URL`.
 
 ## Rendering
 

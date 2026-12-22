@@ -576,6 +576,19 @@ class ListingZipsTest(InTempDir):
             ["c4z/solo_a.c4z", "c4z/solo_b.c4z", "docs/Solo Documentation.pdf"],
         )
 
+    def test_every_listing_zips_the_extra_docs(self):
+        self._driver("hub", "hub", "Hub")
+        self._driver("solo", "solo", "Solo")
+        Path("dist", "drivercentral", "docs", "Guide.pdf").write_text(
+            "guide", encoding="utf-8"
+        )
+        self._listings({"hub": ["hub"], "solo": ["solo"]})
+        code, _, err = self._run(listing_zips, "drivercentral", "Guide.pdf")
+        self.assertEqual((code, err), (0, ""))
+        for listing in ("hub", "solo"):
+            with zipfile.ZipFile(Path("dist", "drivercentral", f"{listing}.zip")) as zf:
+                self.assertIn("docs/Guide.pdf", zf.namelist())
+
     def test_a_listing_missing_a_package_fails(self):
         self._driver("hub", "hub", "Hub")
         Path("dist", "drivercentral", "c4z", "hub.c4z").unlink()

@@ -17,11 +17,12 @@ Subcommands:
       directories are added recursively, preserving their relative paths.
       (replaces: the `zip` CLI)
 
-  package.py listing-zips <build>
+  package.py listing-zips <build> [<extra doc>...]
       Zip each listing in build/<build>/listings.json, which preprocess.py
       writes for a repo with several DriverCentral listings, into
       dist/<build>/<listing>.zip: the c4z/ and docs/ of the drivers it sells,
-      as the build's own zip holds them. Exit 1 if one is missing.
+      as the build's own zip holds them, and each extra doc, a PDF in docs/
+      that every listing carries. Exit 1 if one is missing.
 
   package.py check-encrypted <build> [<c4z folder>]
       Exit 1 unless every .c4z in dist/<build>/c4z, or the folder given, holds
@@ -142,7 +143,7 @@ def doc_pdf(driver: Path) -> str:
     return f"{name} Documentation.pdf"
 
 
-def listing_zips(build: str) -> int:
+def listing_zips(build: str, *extra_docs: str) -> int:
     dist = Path("dist") / build
     listings = json.loads(
         (Path("build") / build / "listings.json").read_text(encoding="utf-8")
@@ -155,6 +156,8 @@ def listing_zips(build: str) -> int:
             c4z = c4z_filename(driver / "driver.c4zproj")
             members[f"c4z/{c4z}"] = dist / "c4z" / c4z
             pdf = doc_pdf(driver)
+            members[f"docs/{pdf}"] = dist / "docs" / pdf
+        for pdf in extra_docs:
             members[f"docs/{pdf}"] = dist / "docs" / pdf
         missing = [str(path) for path in members.values() if not path.is_file()]
         if missing:
@@ -438,8 +441,8 @@ def main() -> int:
         xml_set(Path(rest[0]).resolve(), rest[1], rest[2])
     elif cmd == "zip" and len(rest) >= 2:
         make_zip(Path(rest[0]).resolve(), rest[1:])
-    elif cmd == "listing-zips" and len(rest) == 1:
-        return listing_zips(rest[0])
+    elif cmd == "listing-zips" and len(rest) >= 1:
+        return listing_zips(*rest)
     elif cmd == "check-encrypted" and len(rest) in (1, 2):
         return check_encrypted(*rest)
     elif cmd == "check-license" and len(rest) == 1:

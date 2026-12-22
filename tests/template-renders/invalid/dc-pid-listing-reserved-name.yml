@@ -1,0 +1,3 @@
+# expect: docs is a folder or zip the build already makes
+dc_pid:
+  docs: {pid: 1, drivers: [example]}

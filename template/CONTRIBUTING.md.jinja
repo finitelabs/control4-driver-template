@@ -469,9 +469,9 @@ the release carry it with the drivers' PDFs. It ships in no `.c4z`.
 {%- if dc_pid is mapping %}
 
 Each listing in the `dc_pid` answer is its own upload. `dist/drivercentral/`
-holds `<listing>.zip`, the `c4z/` and `docs/` of the drivers that listing sells,
-and `<listing>/`, what its upload needs beyond the zip and the PDFs.
-`description.html` is made from
+holds `<listing>.zip`, the `c4z/` and `docs/` of the drivers that listing sells
+with the `EXTRA_DOCS` PDFs, and `<listing>/`, what its upload needs beyond the
+zip and the PDFs. `description.html` is made from
 `resources/drivercentral/<listing>/description.md`. `revisions.html` is the
 Revisions tab, every released section of the listing's own
 `resources/drivercentral/<listing>/CHANGELOG.md`, or of the repo's
@@ -556,7 +556,10 @@ folder with `variants.json` sells every variant in its listing. The Makefile
 holds the map as `DC_LISTINGS`, and the DriverCentral build writes
 `dc-product.lua` into each driver's build folder, returning its listing's
 product id, which `lib.drivercentral` bundles. A build stops when a driver is in
-no listing or a listing names a folder `drivers/` doesn't have.
+no listing, a listing names a folder `drivers/` doesn't have, or a host in
+`embedded_drivers` embeds a driver from another listing, whose license its
+buyers don't have. A listing can't take a name the build already uses: the
+project name, `c4z`, `docs`, `source`, `banners`, `photos` or `assets`.
 {%- endif %}
 
 Every DriverCentral build is packaged encrypted, `encryption="2"` on each

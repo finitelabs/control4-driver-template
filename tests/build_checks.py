@@ -787,7 +787,9 @@ def listings(render):
     if not isinstance(answer, dict):
         print("This render has one DriverCentral listing.")
         return 0
-    first, *_, last = list(answer)
+    if len(answer) < 2:
+        return report(["the render's dc_pid needs two listings"], "")
+    last = list(answer)[-1]
     own = Path("resources") / "drivercentral" / last / "CHANGELOG.md"
     problems = []
     with restored(render, own):
@@ -835,8 +837,6 @@ def listings(render):
             has_release = f"the {name} listing's first release" in revisions.read_text(encoding="utf-8")
             if has_release != (name == last):
                 problems.append(f"{revisions.relative_to(render)} {'lacks' if name == last else 'has'} {last}'s own changelog")
-        if first == last:
-            problems.append("the render's dc_pid needs two listings")
     return report(problems, "Each listing's drivers carry its product id, and each listing has its own changelog and upload")
 
 

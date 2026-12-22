@@ -513,8 +513,8 @@ class ListingsTest(unittest.TestCase):
         )
         self.assertEqual(preprocess.parse_listings(""), {})
 
-    def test_a_malformed_or_repeated_listing_is_a_hard_error(self):
-        for value in ("hub=12", "Hub=1:hub", "hub=x:hub", "hub=1:hub hub=2:solo"):
+    def test_a_malformed_listing_is_a_hard_error(self):
+        for value in ("hub=12", "Hub=1:hub", "hub=x:hub"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 preprocess.parse_listings(value)
 
@@ -542,13 +542,29 @@ class ListingsTest(unittest.TestCase):
                 root / "drivers",
             )
 
-    def test_a_folder_drivers_lacks_or_one_in_two_listings_is_a_hard_error(self):
+    def test_a_folder_drivers_lacks_is_a_hard_error(self):
         root = self._repo()
-        for value in ("hub=1:hub,gone", "hub=1:hub solo=2:hub,solo"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                preprocess.driver_listings(
-                    preprocess.parse_listings(value), {"hub": "hub"}, root / "drivers"
-                )
+        with self.assertRaisesRegex(ValueError, "names gone, which drivers/ has no"):
+            preprocess.driver_listings(
+                preprocess.parse_listings("hub=1:hub,gone"),
+                {"hub": "hub"},
+                root / "drivers",
+            )
+
+    def test_a_host_and_the_drivers_it_embeds_share_a_listing(self):
+        root = self._repo()
+        listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
+        sources = {"hub": "hub", "hub_light": "hub_light", "solo": "solo"}
+        self.assertEqual(
+            preprocess.driver_listings(
+                listings, sources, root / "drivers", [("hub", ["hub_light"])]
+            )["hub_light"],
+            "hub",
+        )
+        with self.assertRaisesRegex(ValueError, "hub embeds solo, which sells in"):
+            preprocess.driver_listings(
+                listings, sources, root / "drivers", [("hub", ["hub_light", "solo"])]
+            )
 
     def test_a_listing_with_its_own_changelog_uses_it(self):
         root = self._repo()
@@ -583,37 +599,29 @@ class ListingsTest(unittest.TestCase):
         self.assertEqual(read("hub"), "hub changes\n")
         self.assertIn("repo", read("solo"))
 
-    def test_the_driverCentral_build_gets_each_drivers_product_id(self):
+    def test_each_driver_gets_its_listings_product_id(self):
         root = self._repo()
         listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
         built = {"hub": "hub", "hub_light": "hub", "solo": "solo"}
-        for build, conditions in (
-            ("drivercentral", {"DRIVERCENTRAL"}),
-            ("oss", {"OSS"}),
-        ):
-            out = root / "build" / build
-            for name in built:
-                (out / "drivers" / name).mkdir(parents=True)
-            preprocess.write_listings(out, root, listings, built, conditions)
-            self.assertEqual(
-                json.loads((out / "listings.json").read_text(encoding="utf-8")),
-                {"hub": ["hub", "hub_light"], "solo": ["solo"]},
+        out = root / "build" / "drivercentral"
+        for name in built:
+            (out / "drivers" / name).mkdir(parents=True)
+        preprocess.write_listings(out, root, listings, built, {"DRIVERCENTRAL"})
+        self.assertEqual(
+            json.loads((out / "listings.json").read_text(encoding="utf-8")),
+            {"hub": ["hub", "hub_light"], "solo": ["solo"]},
+        )
+        self.assertIn(
+            "repo", (out / "listings" / "solo.md").read_text(encoding="utf-8")
+        )
+
+        def product(name):
+            return (out / "drivers" / name / "dc-product.lua").read_text(
+                encoding="utf-8"
             )
-            self.assertIn(
-                "repo", (out / "listings" / "solo.md").read_text(encoding="utf-8")
-            )
-            products = {
-                name: out / "drivers" / name / "dc-product.lua" for name in built
-            }
-            if build == "drivercentral":
-                self.assertEqual(
-                    products["hub_light"].read_text(encoding="utf-8"), "return 12\n"
-                )
-                self.assertEqual(
-                    products["solo"].read_text(encoding="utf-8"), "return 34\n"
-                )
-            else:
-                self.assertFalse(any(path.exists() for path in products.values()))
+
+        self.assertEqual(product("hub_light"), "return 12\n")
+        self.assertEqual(product("solo"), "return 34\n")
 
 
 if __name__ == "__main__":

@@ -440,7 +440,8 @@ zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution{% if dc
 	done
 {%- if dc_pid is mapping %}
 	@case " $(DISTRIBUTIONS) " in *" drivercentral "*) \
-		$(VENV_PY) tools/package.py listing-zips drivercentral || exit 1;; \
+		$(VENV_PY) tools/package.py listing-zips drivercentral \
+			$(foreach name,$(EXTRA_DOCS),"$(EXTRA_DOC_TITLE_$(name)).pdf") || exit 1;; \
 	esac
 {%- endif %}
 

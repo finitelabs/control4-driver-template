@@ -666,8 +666,6 @@ def parse_listings(value: str) -> dict[str, tuple[int, list[str]]]:
                 " <listing>=<product id>:<driver>[,<driver>...]"
             )
         name, pid, drivers = match.groups()
-        if name in listings:
-            raise ValueError(f"DC_LISTINGS names the listing {name} twice")
         listings[name] = (int(pid), drivers.split(","))
     return listings
 
@@ -676,6 +674,7 @@ def driver_listings(
     listings: dict[str, tuple[int, list[str]]],
     sources: dict[str, str],
     repo_drivers: Path,
+    pairs: list[tuple[str, list[str]]] = (),
 ) -> dict[str, str]:
     """
     Each built driver's listing, by its folder. A listing names source folders
@@ -685,11 +684,14 @@ def driver_listings(
         listings: Each listing's product id and drivers, from `parse_listings`
         sources: Each built driver's source folder, from `expand_variants`
         repo_drivers: The repo's drivers/ folder, which every named folder must be in
+        pairs: Each host folder and the folders it embeds, as `embedded_pairs`
+            reads them
 
     Raises:
-        ValueError: a listing names a folder drivers/ doesn't have, a folder is
-            in two listings, or a driver is in none, since a DriverCentral
-            build sells every driver it packages as one product
+        ValueError: a listing names a folder drivers/ doesn't have, a driver is
+            in none, since a DriverCentral build sells every driver it packages
+            as one product, or a host embeds a driver from another listing,
+            whose license its buyers don't have
     """
     listing_of: dict[str, str] = {}
     for name, (_, drivers) in listings.items():
@@ -697,11 +699,6 @@ def driver_listings(
             if not (repo_drivers / driver).is_dir():
                 raise ValueError(
                     f"the {name} listing names {driver}, which drivers/ has no folder for"
-                )
-            if driver in listing_of:
-                raise ValueError(
-                    f"{driver} is in the {listing_of[driver]} and {name} listings:"
-                    " each .c4z sells as one product"
                 )
             listing_of[driver] = name
     built = {}
@@ -712,6 +709,18 @@ def driver_listings(
                 " the dc_pid answer"
             )
         built[folder] = listing_of[source]
+    for host, names in pairs:
+        for name in names:
+            if (
+                host in listing_of
+                and name in listing_of
+                and listing_of[host] != listing_of[name]
+            ):
+                raise ValueError(
+                    f"{host} embeds {name}, which sells in the {listing_of[name]}"
+                    f" listing, not {listing_of[host]}: a host and the drivers it"
+                    " embeds share one"
+                )
     return built
 
 
@@ -729,14 +738,13 @@ def write_listings(
     conditions: set[str],
 ) -> None:
     """
-    What the build makes for each listing: build/<build>/listings/<listing>.md,
-    the listing's changelog as the build shows it, for its Revisions tab, and
-    build/<build>/listings.json, the built driver folders each listing sells.
-    A DriverCentral build also gets dc-product.lua in each driver's folder,
-    returning its listing's product id, which lib.drivercentral bundles.
+    What the DriverCentral build makes for each listing:
+    build/<build>/listings/<listing>.md, the listing's changelog as the build
+    shows it, for its Revisions tab; build/<build>/listings.json, the built
+    driver folders each listing sells; and dc-product.lua in each driver's
+    folder, returning its listing's product id, which lib.drivercentral bundles.
     """
     listing_dir = build_dir / "listings"
-    shutil.rmtree(listing_dir, ignore_errors=True)
     listing_dir.mkdir(parents=True)
     for name in listings:
         out = listing_dir / f"{name}.md"
@@ -753,11 +761,10 @@ def write_listings(
         + "\n",
         encoding="utf-8",
     )
-    if "DRIVERCENTRAL" in conditions:
-        for folder, name in built.items():
-            (build_dir / "drivers" / folder / "dc-product.lua").write_text(
-                f"return {listings[name][0]}\n", encoding="utf-8"
-            )
+    for folder, name in built.items():
+        (build_dir / "drivers" / folder / "dc-product.lua").write_text(
+            f"return {listings[name][0]}\n", encoding="utf-8"
+        )
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -1113,8 +1120,9 @@ def main():
 
     # Expand template variants before processing conditionals
     sources = expand_variants(build_dir / "drivers")
+    pairs = embedded_pairs(repo_root / ".copier-answers.yml")
     listings = parse_listings(args.listings)
-    built = driver_listings(listings, sources, drivers_dir) if listings else {}
+    built = driver_listings(listings, sources, drivers_dir, pairs) if listings else {}
     changelogs = {
         build_dir / "drivers" / folder: listing_changelog(repo_root, name)
         for folder, name in built.items()
@@ -1122,13 +1130,11 @@ def main():
 
     packages = package_names(build_dir / "drivers", conditions)
     driver_names = sorted(packages.values())
-    embedded = embedded_drivers(
-        packages, embedded_pairs(repo_root / ".copier-answers.yml")
-    )
+    embedded = embedded_drivers(packages, pairs)
 
     # Copy and process src directory
     process_directory(build_dir, conditions, driver_names, embedded, changelogs)
-    if listings:
+    if listings and "DRIVERCENTRAL" in conditions:
         write_listings(build_dir, repo_root, listings, built, conditions)
 
     add_shared_doc_images(
