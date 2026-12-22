@@ -137,8 +137,8 @@ end
 --- @field ledger LockLedger
 --- @field sources LockSourceTracker
 --- @field held { status: LockStatus, before: LockStatus, params: table, set: boolean|nil }|nil A change the proxy is
----   not yet told of, held for its source; `before` is the status the proxy and the app still show. With `set` they
----   already show it, and only a code use makes it a change.
+---   not yet told of, held for its source; `before` is the status a toggle acts on until then. With `set` it follows an
+---   unreadable status, so it only sets the status unless a code use makes it a change.
 --- @field holdTimer string
 --- @field battery LockBattery
 --- @field proxy LockProxy
@@ -513,11 +513,12 @@ function Lock:_status(status, by, first)
       elseif before == "unknown" and not wasMoving then
         -- The lock said nothing usable before this, a movement included, so it may have been here all along: the
         -- status is set, as the first one is, and no manual change is told unless a code use reported just after
-        -- shows there was one.
-        self.proxy:status(true, { LOCK_STATUS = params.LOCK_STATUS, LAST_ACTION_DESCRIPTION = label })
+        -- shows there was one. The proxy waits for that too: told both, it would add two History entries, and
+        -- fire nothing for the change to a status it already shows. A toggle meanwhile acts on the new status,
+        -- as the old one says nothing.
+        self:_hold({ status = status, before = status, params = params, set = true })
         self.proxy:relayState(status, false)
         Surface.status(status, label, true)
-        self:_hold({ status = status, before = status, params = params, set = true })
         return
       else
         -- Nothing names it yet: a code use the backend reports just after may. The proxy is told once the use
@@ -552,7 +553,10 @@ function Lock:_release()
   end
   self.held = nil
   CancelTimer(self.holdTimer)
-  if not held.set then
+  if held.set then
+    local label = Types.LABEL[held.status]
+    self.proxy:status(true, { LOCK_STATUS = held.params.LOCK_STATUS, LAST_ACTION_DESCRIPTION = label })
+  else
     self.proxy:status(false, held.params)
   end
 end
