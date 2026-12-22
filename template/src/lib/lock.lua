@@ -136,8 +136,9 @@ end
 --- @field waiting LockReport[]
 --- @field ledger LockLedger
 --- @field sources LockSourceTracker
---- @field held { status: LockStatus, before: LockStatus, params: table }|nil A change the proxy is not yet told of,
----   held for its source; `before` is the status the proxy and the app still show.
+--- @field held { status: LockStatus, before: LockStatus, params: table, set: boolean|nil }|nil A change the proxy is
+---   not yet told of, held for its source; `before` is the status the proxy and the app still show. With `set` they
+---   already show it, and only a code use makes it a change.
 --- @field holdTimer string
 --- @field battery LockBattery
 --- @field proxy LockProxy
@@ -312,6 +313,7 @@ function Lock:used(user, operation)
     -- The change held for its source was this use's.
     self.held.params.SOURCE = user
     self.held.params.LAST_ACTION_DESCRIPTION = madeBy(self.held.status, user)
+    self.held.set = nil
     self:_release()
   end
   Surface.code(user, CODE_ACTION[operation] or "Used")
@@ -509,19 +511,18 @@ function Lock:_status(status, by, first)
       if who then
         params.LAST_ACTION_DESCRIPTION = madeBy(status, who)
       elseif before == "unknown" and not wasMoving then
-        -- The lock said nothing usable before this, a movement included, so it may have been here all along: the status is set, as the
-        -- first one is, and no manual change is told.
+        -- The lock said nothing usable before this, a movement included, so it may have been here all along: the
+        -- status is set, as the first one is, and no manual change is told unless a code use reported just after
+        -- shows there was one.
         self.proxy:status(true, { LOCK_STATUS = params.LOCK_STATUS, LAST_ACTION_DESCRIPTION = label })
         self.proxy:relayState(status, false)
         Surface.status(status, label, true)
+        self:_hold({ status = status, before = status, params = params, set = true })
         return
       else
         -- Nothing names it yet: a code use the backend reports just after may. The proxy is told once the use
         -- comes or the hold ends, so History has one entry with the right name; the rest shows the change now.
-        self.held = { status = status, before = before, params = params }
-        SetTimer(self.holdTimer, Sources.HOLD_MS, function()
-          self:_release()
-        end)
+        self:_hold({ status = status, before = before, params = params })
         self.proxy:relayState(status, true)
         Surface.status(status, label, true)
         return
@@ -533,6 +534,15 @@ function Lock:_status(status, by, first)
   Surface.status(status, label, true)
 end
 
+--- Hold a change for a code use reported just after it.
+--- @private
+function Lock:_hold(held)
+  self.held = held
+  SetTimer(self.holdTimer, Sources.HOLD_MS, function()
+    self:_release()
+  end)
+end
+
 --- Tell the proxy of the change held for its source, if one is.
 --- @private
 function Lock:_release()
@@ -542,7 +552,9 @@ function Lock:_release()
   end
   self.held = nil
   CancelTimer(self.holdTimer)
-  self.proxy:status(false, held.params)
+  if not held.set then
+    self.proxy:status(false, held.params)
+  end
 end
 
 --- @private

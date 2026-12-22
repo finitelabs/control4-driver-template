@@ -520,7 +520,7 @@ function Manage:_answered(read, found, reason)
     end
     self.available = found.available == true
     self.writable = found.writable == true
-    self.note = type(found.note) == "string" and found.note:gsub("%c", " "):sub(1, 200) or nil
+    self.note = type(found.note) == "string" and Sources.cut(found.note:gsub("%c", " "), 200) or nil
     self.users = self.available and users or {}
     self.known, self.unread, self.unreadReason = true, false, nil
     self:_capabilities()

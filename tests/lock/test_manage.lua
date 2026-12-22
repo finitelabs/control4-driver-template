@@ -595,6 +595,11 @@ T.eq("after the count", Properties["User Codes"], "0 users; managed by the backe
 nb.available = false
 lockWith(nb)
 T.eq("after not available", Properties["User Codes"], "Not available for this lock; managed by the backend")
+function nb.hooks.read(_, done)
+  done({ available = true, writable = true, users = {}, note = "a" .. string.rep("é", 150) })
+end
+lockWith(nb)
+T.eq("a long one is cut whole", Properties["User Codes"], "0 users; a" .. string.rep("é", 99))
 
 -----------------------------------------------------------------------------------------------------
 T.section("History: the last week, newest first, a code use naming its change")

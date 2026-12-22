@@ -23,6 +23,19 @@ local MAX = 64
 --- @type table<string, string>
 local MADE_BY = { locked = "lock", unlocked = "unlock" }
 
+--- At most `max` bytes of `text`, not cut in the middle of a UTF-8 character: a cut before a continuation byte
+--- moves back to the character's start, at most 3 bytes away.
+--- @param text string
+--- @param max integer
+--- @return string
+function Sources.cut(text, max)
+  local cut = max
+  while cut > max - 3 and text:find("^[\128-\191]", cut + 1) do
+    cut = cut - 1
+  end
+  return text:sub(1, cut)
+end
+
 --- Text a backend gives, as Control4 shows it: control characters gone, trimmed, at most MAX bytes, the first
 --- letter capitalized. nil when it says nothing, including "unknown".
 --- @param value any
@@ -35,15 +48,7 @@ function Sources.clean(value)
   if value == "" or value:lower() == "unknown" then
     return nil
   end
-  if #value > MAX then
-    -- Not in the middle of a UTF-8 character: a cut before a continuation byte moves back to the character's start,
-    -- at most 3 bytes away.
-    local cut = MAX
-    while cut > MAX - 3 and value:find("^[\128-\191]", cut + 1) do
-      cut = cut - 1
-    end
-    value = value:sub(1, cut)
-  end
+  value = Sources.cut(value, MAX)
   return value:sub(1, 1):upper() .. value:sub(2)
 end
 
