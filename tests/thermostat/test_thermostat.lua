@@ -552,6 +552,35 @@ do
   T.eq("the device takes its own sensor back", adapter.sent[#adapter.sent].remote, { inUse = false })
 end
 
+T.section("a remote sensor that wavers is told and saved when it moves a quarter degree, or its reading is 5 min old")
+do
+  online("C", dual({ remote = { timeoutS = 900 }, temperatureStep = 0.1 }))
+  local realTime, now = os.time, 5000000
+  os.time = function(when)
+    return when and realTime(when) or now
+  end
+  ReceivedFromProxy(PROXY, "SET_REMOTE_SENSOR", { IN_USE = "true" })
+  ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = "18", TIMESTAMP = tostring(now) })
+  local n = #told("TEMPERATURE_CHANGED")
+  for _, c in ipairs({ "18.1", "17.9", "18.2", "17.8", "18" }) do
+    now = now + 10
+    ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = c, TIMESTAMP = tostring(now) })
+  end
+  T.eq("a tenth or two either way is not told", #told("TEMPERATURE_CHANGED"), n)
+  T.eq("nor saved", persist:get("RemoteReading"), { celsius = 18, at = 5000000 })
+  now = now + 10
+  ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = "18.3", TIMESTAMP = tostring(now) })
+  T.eq("a quarter degree is", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "18.3", SCALE = "C" })
+  now = now + 300
+  ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = "18.2", TIMESTAMP = tostring(now) })
+  T.eq("and a tenth once the last is 5 min old", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "18.2", SCALE = "C" })
+  T.eq("saved", persist:get("RemoteReading"), { celsius = 18.2, at = now })
+  now = now + 200
+  ReceivedFromProxy(REMOTE, "VALUE_CHANGED", { CELSIUS = "18.1", TIMESTAMP = tostring(now) })
+  T.eq("but not sooner", last("TEMPERATURE_CHANGED"), { TEMPERATURE = "18.2", SCALE = "C" })
+  os.time = realTime
+end
+
 T.section("a device that takes no remote reading has the setting turned back off")
 do
   online("C", dual())
