@@ -711,14 +711,10 @@ def driver_listings(
         built[folder] = listing_of[source]
     for host, names in pairs:
         for name in names:
-            if (
-                host in listing_of
-                and name in listing_of
-                and listing_of[host] != listing_of[name]
-            ):
+            if host in built and name in built and built[host] != built[name]:
                 raise ValueError(
-                    f"{host} embeds {name}, which sells in the {listing_of[name]}"
-                    f" listing, not {listing_of[host]}: a host and the drivers it"
+                    f"{host} embeds {name}, which sells in the {built[name]}"
+                    f" listing, not {built[host]}: a host and the drivers it"
                     " embeds share one"
                 )
     return built

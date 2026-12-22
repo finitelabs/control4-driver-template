@@ -565,6 +565,13 @@ class ListingsTest(unittest.TestCase):
             preprocess.driver_listings(
                 listings, sources, root / "drivers", [("hub", ["hub_light", "solo"])]
             )
+        with self.assertRaisesRegex(ValueError, "hub embeds solo_v2, which sells in"):
+            preprocess.driver_listings(
+                listings,
+                {**sources, "solo_v2": "solo"},
+                root / "drivers",
+                [("hub", ["solo_v2"])],
+            )
 
     def test_a_listing_with_its_own_changelog_uses_it(self):
         root = self._repo()
