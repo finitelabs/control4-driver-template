@@ -127,10 +127,14 @@ local function now()
   return math.floor(C4:GetTime() / 1000)
 end
 
---- Whether the app asked for the user to be active. Anything but false is.
+--- Whether the app asked for the user to be active: anything but false is. `default` when it does not say.
 --- @param params table
+--- @param default boolean
 --- @return boolean
-local function activeOf(params)
+local function activeOf(params, default)
+  if params.IS_ACTIVE == nil or params.IS_ACTIVE == "" then
+    return default
+  end
   local v = tostring(params.IS_ACTIVE):lower()
   return v ~= "false" and v ~= "0"
 end
@@ -270,9 +274,10 @@ function Manage:start()
 end
 
 --- From lock:rebound(): another lock is bound, so nothing read of the last one is shown or kept: its users, the
---- IDs given its keys, and its refusals in History.
+--- IDs given its keys, and its refusals in History. The next ID stays: a Users screen still open on the last lock
+--- names its users by ID, and must not reach one of this lock's.
 function Manage:forget()
-  self.ids, self.nextId = {}, 0
+  self.ids = {}
   self.refusals = {}
   self:start()
 end
@@ -607,7 +612,7 @@ function Manage:_change(change, what, confirmed, before)
       return self:_refuse(type(a.refused) == "string" and scrub(a.refused, pins) or FORBIDDEN, what, false, pins)
     end
     if type(a.refused) == "string" then
-      return self:_refuse(scrub(a.refused, pins), what, false, pins)
+      return self:_refuse(scrub(a.refused, pins), what, a.unsure == true, pins)
     end
     local record = a.user
     if type(record) == "table" and validKey(record.key) then
@@ -731,7 +736,7 @@ function Manage:_add(params)
   if not pin then
     return self:_refuse(self:pinRule(), what)
   end
-  local desired = { name = name, pin = pin, active = activeOf(params) }
+  local desired = { name = name, pin = pin, active = activeOf(params, true) }
   local before = {}
   for _, user in ipairs(self.users) do
     before[user.key] = true
@@ -758,7 +763,8 @@ function Manage:_edit(params)
     return self:_refuse(GONE, "Saving a user")
   end
   local what = "Saving " .. listed.name
-  local name = self:name(params.USER_NAME)
+  -- A name left as it is needs no check: the backend already holds it.
+  local name = params.USER_NAME == listed.name and listed.name or self:name(params.USER_NAME)
   if not name then
     return self:_refuse(self:nameRule(), what)
   end
@@ -769,7 +775,6 @@ function Manage:_edit(params)
       return self:_refuse(self:pinRule(), what)
     end
   end
-  local active = activeOf(params)
   -- Against the users as the backend has them now, with the PIN each holds: read fresh, never kept.
   self:_read(true, function(ok, pins)
     if not ok then
@@ -783,6 +788,7 @@ function Manage:_edit(params)
       return self:_refuse(STALE, what, false, { pin })
     end
     local held = pins[current.id]
+    local active = activeOf(params, current.active)
     local diff = {}
     if name ~= current.name then
       diff.name = name

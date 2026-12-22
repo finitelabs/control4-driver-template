@@ -152,6 +152,12 @@ function Ledger:settled(status)
       self:_move(open, "confirmed")
     end
   end
+  if not commanded then
+    -- No request asked for this, so one for the other status, made when the lock seemed to be there, now waits.
+    for _, open in ipairs(self.requests) do
+      open.waits = open.waits or open.status ~= status
+    end
+  end
   return commanded
 end
 

@@ -48,9 +48,16 @@ end
 --- Make each variable that does not exist yet, so programming can test it from the start.
 function Surface.start()
   for _, v in ipairs(Surface.VARIABLES) do
-    if values:getValue(v.name) == nil then
+    -- A deleted record keeps the ID of a variable an older driver made, which a restart would drop.
+    local record = values:getValue(v.name)
+    if record == nil or record.deleted then
       Surface.variable(v.name, v.initial)
     end
+  end
+  -- A command under way when the driver last stopped has no outcome any more.
+  local outcome = values:getValue("COMMAND_OUTCOME").value
+  if outcome == "queued" or outcome == "pending" then
+    Surface.outcome("none")
   end
 end
 
@@ -63,9 +70,11 @@ function Surface.status(status, label, online)
   Surface.variable("ONLINE", online)
   Surface.variable("LOCK_STATE", status)
   Surface.variable("JAMMED", status == "jammed")
-  if online then
-    Surface.property("Last Update", os.date("%Y-%m-%d %H:%M:%S", math.floor(C4:GetTime() / 1000)) --[[@as string]])
-  end
+end
+
+--- The lock reported its state now, changed or not.
+function Surface.heard()
+  Surface.property("Last Update", os.date("%Y-%m-%d %H:%M:%S", math.floor(C4:GetTime() / 1000)) --[[@as string]])
 end
 
 --- Show the battery.

@@ -11,7 +11,7 @@ local DAY_KEY = "Lock.LowBatteryDay"
 --- The proxy's band for a percentage: normal above 50, warning from 26 to 50, critical at 25 or below.
 --- @param percent number|nil
 --- @return "normal"|"warning"|"critical"|nil
-function Battery.band(percent)
+function Battery.bandOf(percent)
   if type(percent) ~= "number" or percent ~= percent or percent < 0 or percent > 100 then
     return nil
   end
@@ -45,7 +45,7 @@ end
 function Battery:heard(percent, low)
   -- Only what the report carries changes: a missing or unusable percent keeps the last one, and a missing flag
   -- keeps the last flag unless a new percent says it.
-  local band = Battery.band(percent)
+  local band = Battery.bandOf(percent)
   if band == nil and low == nil then
     return false
   end

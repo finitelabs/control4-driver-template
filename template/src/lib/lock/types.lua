@@ -101,6 +101,7 @@ Types.API = 1
 --- @field user LockUser|nil
 --- @field done boolean|nil
 --- @field refused string|nil
+--- @field unsure boolean|nil With refused: the backend may have made it, so it reads "not confirmed", not "failed".
 --- @field forbidden boolean|nil The backend will not let this lock's users be changed at all.
 
 --- One History entry.

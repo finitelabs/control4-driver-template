@@ -247,6 +247,7 @@ function Lock:report(report)
     self.waiting[#self.waiting + 1] = report
     return
   end
+  Surface.heard()
   local first = not self.online
   if first then
     self.online = true
@@ -340,7 +341,11 @@ end
 
 --- The connection is gone. Idempotent.
 function Lock:lost()
-  if not self.online or self.stopped then
+  if self.stopped then
+    return
+  elseif not self.online then
+    -- What the lost connection reported before the library could take it is not the lock's state.
+    self.waiting = {}
     return
   end
   self:_offline("the lock went offline")
@@ -493,6 +498,13 @@ function Lock:_status(status, by, first)
       params.SOURCE = who or self.given.backend
       if who then
         params.LAST_ACTION_DESCRIPTION = madeBy(status, who)
+      elseif before == "unknown" and not wasMoving then
+        -- The lock said nothing usable before this, a movement included, so it may have been here all along: the status is set, as the
+        -- first one is, and no manual change is told.
+        self.proxy:status(true, { LOCK_STATUS = params.LOCK_STATUS, LAST_ACTION_DESCRIPTION = label })
+        self.proxy:relayState(status, false)
+        Surface.status(status, label, true)
+        return
       else
         -- Nothing names it yet: a code use the backend reports just after may. The proxy is told once the use
         -- comes or the hold ends, so History has one entry with the right name; the rest shows the change now.
