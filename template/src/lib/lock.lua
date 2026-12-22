@@ -53,6 +53,18 @@ local function validCode(code)
   return nil
 end
 
+--- Why the lock wanted another code than the Lock Code it was sent, if any was.
+--- @param code any
+--- @return string
+local function codeReason(code)
+  if validCode(code) then
+    return "the lock refused the code: check Lock Code in Properties"
+  elseif type(code) == "string" and code ~= "" then
+    return "Lock Code in Properties was not sent: it must be 1 to 64 characters, without control characters"
+  end
+  return "the lock needs a code: enter Lock Code in Properties"
+end
+
 --- @param v any
 --- @return boolean
 local function positiveInteger(v)
@@ -283,9 +295,7 @@ function Lock:answered(id, answer, reason)
     return
   end
   if answer == "invalid_code" and reason == nil then
-    reason = validCode(Properties and Properties["Lock Code"])
-        and "the lock refused the code: check Lock Code in Properties"
-      or "the lock needs a code: enter Lock Code in Properties"
+    reason = codeReason(Properties and Properties["Lock Code"])
   end
   self.ledger:answered(id, answer, reason or (answer == "refused" and "the lock refused it" or nil))
 end

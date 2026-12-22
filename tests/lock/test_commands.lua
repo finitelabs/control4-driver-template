@@ -170,6 +170,13 @@ T.eq("no code set", Properties["Command Outcome"], "failed: the lock needs a cod
 Properties["Lock Code"] = "2468"
 R.proxy("UNLOCK")
 T.eq("a code set", Properties["Command Outcome"], "failed: the lock refused the code: check Lock Code in Properties")
+Properties["Lock Code"] = string.rep("1", 65)
+R.proxy("UNLOCK")
+T.eq(
+  "a code too long to send",
+  Properties["Command Outcome"],
+  "failed: Lock Code in Properties was not sent: it must be 1 to 64 characters, without control characters"
+)
 
 T.section("two requests while moving: each settles as Control4's")
 lock, adapter = R.lock()
