@@ -248,12 +248,17 @@ with `copier update`.
 - `drivers/*/driver.xml`: driver XML configuration
 - `drivers/*/driver.c4zproj`: driver packaging manifest
 - `drivers/*/www/`: documentation and icons
+{%- if dc_pid is mapping %}
+- `resources/drivercentral/<listing>/CHANGELOG.md`, seeded by the template on
+  first render and left alone after that
+{%- else %}
 - `CHANGELOG.md`, seeded by the template on first render and left alone after
   that
+{%- endif %}
 {%- if dc_pid is mapping %}
 - `resources/drivercentral/<listing>/`: each DriverCentral listing in the
   `dc_pid` answer, one per product. Each holds the listing's banners, photos and
-  `assets/`, `description.md`, the listing's description, and optionally its own
+  `assets/`, `description.md`, the listing's description, and its own
   `CHANGELOG.md`. A description starts from the docs' Overview and Features,
   written to sell the drivers rather than document them. Its first image is the
   facts strip, uploaded through DriverCentral's description editor, which gives

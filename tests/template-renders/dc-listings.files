@@ -5,7 +5,6 @@
 .github/workflows/label-release-pr.yml
 .github/workflows/release.yml
 .gitignore
-CHANGELOG.md
 CONTRIBUTING.md
 LICENSE
 Makefile
@@ -13,8 +12,10 @@ requirements.txt
 resources/documentation/images/check-drivers.png
 resources/documentation/images/finite-labs-logo.png
 resources/drivercentral/README.md
+resources/drivercentral/example/CHANGELOG.md
 resources/drivercentral/product-card.svg
 resources/drivercentral/render.sh
+resources/drivercentral/second/CHANGELOG.md
 resources/icons/header.svg
 resources/icons/icon.svg
 src/constants.lua

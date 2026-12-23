@@ -1,4 +1,4 @@
-_min_copier_version: "9.0.0"
+_min_copier_version: "9.5.0"
 _subdirectory: template
 
 _jinja_extensions:
@@ -64,6 +64,7 @@ _exclude:
   - "{% if not drivercentral %}resources/drivercentral{% endif %}"
   # A repo with several listings keeps each listing's set in its own resources/drivercentral/<listing>/, so none is
   # seeded flat: copier update would bring a moved file back. The product card stays flat, shared by every listing.
+  - "{% if dc_pid is mapping %}/CHANGELOG.md{% endif %}"
   - "{% if dc_pid is mapping %}resources/drivercentral/description.md{% endif %}"
   - "{% if dc_pid is mapping %}resources/drivercentral/banners{% endif %}"
   - "{% if dc_pid is mapping %}resources/drivercentral/photos{% endif %}"

@@ -65,9 +65,15 @@ class EmbedDirectiveTest(unittest.TestCase):
     def test_embed_changelog_is_not_swallowed_by_the_generic_handler(self):
         # #embed-changelog is a distinct directive (no space after #embed); it must
         # still resolve against the repo CHANGELOG rather than error as a missing path.
-        out = self._process("<r>\n<!-- #embed-changelog -->\n</r>\n")
-        self.assertNotIn("#embed-changelog", out)
-        self.assertIn("Changelog", out)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+        with mock.patch.object(
+            preprocess, "__file__", str(root / "tools" / "preprocess.py")
+        ):
+            out = self._process("<r>\n<!-- #embed-changelog -->\n</r>\n")
+        self.assertEqual(out, "<r>\n# Changelog\n</r>\n")
 
 
 class DriverFilenamesDirectiveTest(unittest.TestCase):
