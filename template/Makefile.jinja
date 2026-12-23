@@ -523,7 +523,7 @@ icons: ## Export the icons and doc images from resources/Driver Icons.sketch, th
 
 .PHONY: icons
 icons: ## Render the icons and doc images from the SVGs in resources/, then compress them (needs resvg)
-	python3 tools/icons.py
+	python3 tools/svg_icons.py
 {%- endif %}
 	@$(MAKE) --no-print-directory images
 

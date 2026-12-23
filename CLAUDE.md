@@ -157,15 +157,15 @@ DriverCentral listing) in its place. An `_exclude` entry removes the file at
 `copier update` even when `_skip_if_exists` holds it, so a repo that switches loses the
 template's files of the other source, but not its own `state_<id>.svg` or `<driver>/`
 folders; the README says so. A render carries one source's code and docs only:
-`tools/icons.py` and the text around it are gated on the answer, `tools/test_icons.py`
-renders with `svg` alone, and `check_icon_source` fails a render that names the other.
+`tools/icons.py` exports from Sketch and `tools/svg_icons.py` renders the SVGs, so a change to
+what one refreshes goes in both, and `check_icon_source` fails a render that names the other.
 
 ## Jinja
 
 **Only `.jinja` files have their contents rendered**, with the suffix stripped on
 the way out — currently `Makefile`, `CONTRIBUTING.md`, `CHANGELOG.md`,
 `.env.default`, `src/lib/drivercentral.lua`, the build, stale and
-release-PR label workflows, `tools/github-setup`, `tools/icons.py`, `tools/package.py` and
+release-PR label workflows, `tools/github-setup`, `tools/package.py` and
 `tools/test_package.py`, the
 DriverCentral marketing pages under `resources/drivercentral/`, and the
 answers file. Everything else

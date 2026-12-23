@@ -26,8 +26,9 @@ packager's crypto/XML libs), and re-installs whenever that list changes.
 - **github-setup**: checks the GitHub repository against the standard settings and prints the
   drift; with `--apply` it creates the repository if needed and fixes the drift.
 - **icons.py**: `make icons`, which exports the icons and doc images from
-  `resources/Driver Icons.sketch` with Sketch's `sketchtool`, or with `icon_source` `svg` renders them
-  from the SVGs in `resources/icons/` with `resvg`. No build runs it.
+  `resources/Driver Icons.sketch` with Sketch's `sketchtool`. Needs Sketch; no build runs it.
+- **svg_icons.py**: takes its place with `icon_source` `svg`, and renders them from the SVGs in
+  `resources/icons/` with `resvg`.
 - **test_preprocess.py**: tests for preprocess.py's directives, shared doc images, build encryption and
   secrets check, run by `make test`.
 
@@ -199,8 +200,9 @@ ratio. The refresh is the same, except that a driver's own render wins over the 
 whose drivers share an icon or header keeps one SVG and a driver that looks different adds its own.
 The light and dark website cards come only from the Sketch file, so an `svg` repo has none.
 Switching `icon_source` with `copier update` removes the other source's files that the template
-renders: the Sketch file, or the placeholder SVGs, which leaves the repo's own `state_<id>.svg` and
-`<driver>/` folders for you to delete. Commit them first if you may switch back.
+renders, even with your own art in them: the Sketch file, or `icon.svg`, `header.svg` and
+`product-card.svg`. The repo's own `state_<id>.svg` and `<driver>/` folders stay for you to delete.
+Commit them first if you may switch back.
 
 ### Update an Existing Driver with Latest Template
 
