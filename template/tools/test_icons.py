@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for tools/icons.py's SVG route: what each SVG in resources/icons/ renders to,
-and which render each file a driver or the repo has is refreshed from. A fake resvg
-stands in for the real one, so the tests need neither resvg nor Sketch.
+"""Tests for tools/icons.py: what each SVG in resources/icons/ renders to, and which
+render each file a driver or the repo has is refreshed from. A fake resvg stands in for
+the real one, so the tests don't need it.
 """
 
 import contextlib
@@ -82,7 +82,6 @@ class SvgIconsTest(unittest.TestCase):
         with quiet, contextlib.redirect_stderr(stderr):
             code = icons.main(
                 [
-                    "--source=svg",
                     f"--icons={self.icons}",
                     f"--out={self.out}",
                     f"--drivers={self.drivers}",

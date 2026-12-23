@@ -66,6 +66,7 @@ _exclude:
   - "{% if icon_source == 'svg' %}resources/Driver Icons.sketch{% endif %}"
   - "{% if icon_source != 'svg' %}resources/icons{% endif %}"
   - "{% if icon_source != 'svg' %}resources/drivercentral/product-card.svg{% endif %}"
+  - "{% if icon_source != 'svg' %}tools/test_icons.py{% endif %}"
   - "{% if not drivercentral %}resources/documentation/images{% endif %}"
   - "{% if not drivercentral %}vendor/cloud-client-byte.lua{% endif %}"
   - "{% if not drivercentral %}test/test_drivercentral.lua{% endif %}"

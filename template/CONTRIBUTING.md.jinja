@@ -199,16 +199,24 @@ with `copier update`.
 - `github-markdown.css`: vendored stylesheet for the rendered docs
 - `github-setup`: checks the GitHub repo against the standard settings and
   prints the drift; `--apply` fixes it
-- `icons.py`: `make icons`, which exports the icons and header from the repo's
-  Sketch file, or renders them from its SVGs in `resources/icons/` with
-  `icon_source` `svg`
+{%- if icon_source == 'sketch' %}
+- `icons.py`: `make icons`, which exports the icons from the repo's Sketch file
+{%- else %}
+- `icons.py`: `make icons`, which renders the icons and doc images from the
+  repo's SVGs
+{%- endif %}
 {%- if drivercentral %}
 - `support_code.py`: `make support-code`, which prints the day's Support Code
 {%- else %}
 - `support_code.py`: the DriverCentral edition's, which this repo doesn't use
 {%- endif %}
+{%- if icon_source == 'sketch' %}
+- `test_globals.py`, `test_package.py`, `test_preprocess.py` and
+  `test_support_code.py`: these tools' tests, which `make test` runs
+{%- else %}
 - `test_globals.py`, `test_icons.py`, `test_package.py`, `test_preprocess.py`
   and `test_support_code.py`: these tools' tests, which `make test` runs
+{%- endif %}
 
 **Other:**
 

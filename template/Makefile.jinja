@@ -113,7 +113,7 @@ fmt-md: $(VENV_STAMP)
 {%- if drivercentral %}
 # template's images and the DriverCentral listing art, which ships in no .c4z.
 {%- else %}
-# icon template and its art, which ships in no .c4z.
+# icon {% if icon_source == 'sketch' %}template and its art, which ships{% else %}SVGs, which ship{% endif %} in no .c4z.
 {%- endif %}
 # A second run changes nothing: pngquant skips a palette PNG (IHDR color type 3),
 # which is what it writes, oxipng keeps the color type (--nc), and oxipng runs
@@ -511,14 +511,20 @@ dc-release: ## Download a release's DriverCentral upload into dist/release/<tag>
 
 # ─── Icons ────────────────────────────────────────────────────────────────────
 
+{%- if icon_source == 'sketch' %}
+
 # Control4's icon artboard to export, from the icon_style answer: shaped or square.
 ICON_STYLE ?= {{ icon_style }}
-# Where the icons come from, from the icon_source answer: sketch, or svg for resources/icons/.
-ICON_SOURCE ?= {{ icon_source }}
 
 .PHONY: icons
-icons: ## Export the icons and doc images from resources/Driver Icons.sketch, or render them from resources/icons/, then compress them
-	python3 tools/icons.py --source $(ICON_SOURCE) --style $(ICON_STYLE)
+icons: ## Export the icons and doc images from resources/Driver Icons.sketch, then compress them (needs Sketch)
+	python3 tools/icons.py --style $(ICON_STYLE)
+{%- else %}
+
+.PHONY: icons
+icons: ## Render the icons and doc images from the SVGs in resources/, then compress them (needs resvg)
+	python3 tools/icons.py
+{%- endif %}
 	@$(MAKE) --no-print-directory images
 
 # ─── Build ────────────────────────────────────────────────────────────────────
