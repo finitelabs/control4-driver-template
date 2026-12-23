@@ -141,7 +141,7 @@ hold. `dc_pid` names the DriverCentral product and renders into
 `src/lib/drivercentral.lua`.
 
 `_skip_if_exists` holds `CHANGELOG.md`, `src/constants.lua`, `.env.default`,
-`resources/Driver Icons.sketch` and `resources/drivercentral/**` except
+`resources/Driver Icons.sketch`, `resources/icons/**` and `resources/drivercentral/**` except
 `resources/drivercentral/render.sh`, so existing repos never receive changes to them;
 only newly created ones do, and a repo gets any of them it lacks. `render.sh` is the
 template's tool, not driver content, so `copier update` keeps it current.
@@ -150,6 +150,15 @@ This is why the template can seed `src/constants.lua`
 build secrets it passes) without clobbering what a driver has since added. A repo
 without `resources/Driver Icons.sketch` gets the template's on its next `copier
 update`, even when it keeps its own icons under another name.
+
+`icon_source` gates the icon sources the same way: `sketch` renders the Sketch file and
+`svg` renders `resources/icons/` (its placeholder SVGs, and `product-card.svg` in the
+DriverCentral listing) in its place. An `_exclude` entry removes the file at
+`copier update` even when `_skip_if_exists` holds it, so a repo that switches loses the
+template's files of the other source, but not its own `state_<id>.svg` or `<driver>/`
+folders; the README says so. A render carries one source's code and docs only:
+`tools/icons.py` exports from Sketch and `tools/svg_icons.py` renders the SVGs, so a change to
+what one refreshes goes in both, and `check_icon_source` fails a render that names the other.
 
 ## Jinja
 

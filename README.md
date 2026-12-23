@@ -27,6 +27,8 @@ packager's crypto/XML libs), and re-installs whenever that list changes.
   drift; with `--apply` it creates the repository if needed and fixes the drift.
 - **icons.py**: `make icons`, which exports the icons and doc images from
   `resources/Driver Icons.sketch` with Sketch's `sketchtool`. Needs Sketch; no build runs it.
+- **svg_icons.py**: takes its place with `icon_source` `svg`, and renders them from the SVGs in
+  `resources/icons/` with `resvg`.
 - **test_preprocess.py**: tests for preprocess.py's directives, shared doc images, build encryption and
   secrets check, run by `make test`.
 
@@ -175,6 +177,33 @@ file, so `make icons` leaves a clean tree. For a new driver, copy the ones it us
 the brand ships all 18 sizes, a companion included; a companion for a generic class of device ships
 none and takes the proxy's icons.
 
+#### Icons from SVGs
+
+With `icon_source` `svg`, a repo has no Sketch file, and `make icons` renders the SVGs in
+`resources/icons/` with [resvg](https://github.com/linebender/resvg) (`brew install resvg`, or set
+`RESVG`) into the same `dist/icons/` files. A new repo starts with a placeholder of each, and
+`make icons` copies them over every existing PNG that has no render of its own, so replace each
+with the driver's art first. A deleted placeholder comes back at the next `copier update`.
+
+- `icon.svg`: the icon, square, as `experience_70.png` and so on at the 18 sizes
+- `state_<id>.svg`: a state's icon, square, as `<id>_experience_70.png` and so on
+- `header.svg`: the documentation header, 3358x649, as `www/documentation/images/header.png`
+- `<driver>/`: a folder named after a folder in `drivers/`, holding that driver's own `icon.svg`,
+  `state_<id>.svg` or `header.svg`, rendered to `dist/icons/drivers/<driver>/`
+
+With the `drivercentral` distribution, `resources/drivercentral/product-card.svg` is the
+DriverCentral card, 300x300, rendered to `product-card-300x300.png` beside it. It belongs to the
+listing, not to a driver, so it isn't in `resources/icons/`.
+
+Each SVG is scaled to its file's size, and one of another shape fails, since resvg keeps its aspect
+ratio. The refresh is the same, except that a driver's own render wins over the repo's, so a repo
+whose drivers share an icon or header keeps one SVG and a driver that looks different adds its own.
+The light and dark website cards come only from the Sketch file, so an `svg` repo has none.
+Switching `icon_source` with `copier update` removes the other source's files that the template
+renders, even with your own art in them: the Sketch file, or `icon.svg`, `header.svg` and
+`product-card.svg`. The repo's own `state_<id>.svg` and `<driver>/` folders stay for you to delete.
+Commit them first if you may switch back.
+
 ### Update an Existing Driver with Latest Template
 
 Copier is only needed for this occasional sync. It is not a build dependency.
@@ -200,7 +229,8 @@ Copier will show diffs for any files that changed in the template and let you re
 | `dc_pid` | DriverCentral product id; 0 until the product exists (asked with the `drivercentral` distribution) | `0` |
 | `readme_driver_slug` | Driver slug for README generation (`root` for a suite README) | (required) |
 | `primary_color` | Accent color for generated docs | `#17BCF2` |
-| `icon_style` | Control4 icon artboard `make icons` exports: `shaped` (Shadow Shaped) or `square` (Shadow Square) | `shaped` |
+| `icon_source` | Where `make icons` takes the icons, documentation header and DriverCentral card from: `sketch` (`resources/Driver Icons.sketch`) or `svg` (SVGs rendered with resvg: the icons and header in `resources/icons/`, the card at `resources/drivercentral/product-card.svg`) | `sketch` |
+| `icon_style` | Control4 icon artboard `make icons` exports: `shaped` (Shadow Shaped) or `square` (Shadow Square) (asked with `icon_source` `sketch`) | `shaped` |
 | `vendor_modules` | Space-separated *optional* `vendor` modules (bitn crypto bthome noiseprotocol protobuf oauth), `expressions` for the `src/lib` expression engine, `ui` for the custom Composer tab kit, `light` for the Light V2 library, and `blind` for the blind proxy library | (empty) |
 | `cloud_diagnostics` | Ship `lib.diagnostics` (Cloud Monitoring), which reports a DriverCentral build's memory use and errors to InfluxDB; needs four build secrets (asked with the `drivercentral` distribution) | `false` |
 | `extra_build_secrets` | Space-separated build secrets `.env.default` declares besides the template's own (with the `drivercentral` distribution, `SUPPORT_CODE_SECRET`, `SUPPORT_PHONE` and `SUPPORT_EMAIL`, and the four `INFLUXDB_*` with `cloud_diagnostics`); the Build workflow passes each by name | (empty) |

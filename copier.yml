@@ -13,6 +13,8 @@ _skip_if_exists:
   - ".env.default"
   # The icon template, copied once; each driver makes it its own.
   - "resources/Driver Icons.sketch"
+  # The SVG placeholders icon_source svg starts with, copied once; each driver draws its own.
+  - "resources/icons/**"
   # The DriverCentral marketing set, seeded once; each driver fills in its own. render.sh is the
   # template's, so copier update keeps it current.
   - "resources/drivercentral/**"
@@ -60,6 +62,12 @@ _exclude:
   - "{% if 'thermostat' not in vendor_modules.split() %}test/thermostat_conformance.lua{% endif %}"
   - "{% if 'thermostat' not in vendor_modules.split() %}test/test_thermostat_conformance.lua{% endif %}"
   - "{% if not drivercentral %}resources/drivercentral{% endif %}"
+  # A repo has one icon source; switching icon_source with copier update removes the other's.
+  - "{% if icon_source == 'svg' %}resources/Driver Icons.sketch{% endif %}"
+  - "{% if icon_source != 'svg' %}resources/icons{% endif %}"
+  - "{% if icon_source != 'svg' %}resources/drivercentral/product-card.svg{% endif %}"
+  - "{% if icon_source == 'svg' %}tools/icons.py{% endif %}"
+  - "{% if icon_source != 'svg' %}tools/svg_icons.py{% endif %}"
   - "{% if not drivercentral %}resources/documentation/images{% endif %}"
   - "{% if not drivercentral %}vendor/cloud-client-byte.lua{% endif %}"
   - "{% if not drivercentral %}test/test_drivercentral.lua{% endif %}"
@@ -131,6 +139,14 @@ primary_color:
   help: "Primary hex color for documentation headings (e.g., '#17BCF2')"
   default: "#17BCF2"
 
+icon_source:
+  type: str
+  help: "Where `make icons` takes the driver icons, documentation header and DriverCentral card from: resources/Driver Icons.sketch, or SVGs rendered with resvg (the icons and header in resources/icons/, the card at resources/drivercentral/product-card.svg)"
+  choices:
+    Sketch: sketch
+    SVG: svg
+  default: sketch
+
 icon_style:
   type: str
   help: "Control4 icon artboard `make icons` exports from resources/Driver Icons.sketch"
@@ -138,6 +154,7 @@ icon_style:
     Shadow Shaped: shaped
     Shadow Square: square
   default: shaped
+  when: "{{ icon_source == 'sketch' }}"
 
 vendor_modules:
   type: str
