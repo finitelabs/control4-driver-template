@@ -163,6 +163,7 @@ template's files of the other source, but not its own `state_<id>.svg` or `<driv
 folders; the README says so. A render carries one source's code and docs only:
 `tools/icons.py` exports from Sketch and `tools/svg_icons.py` renders the SVGs, so a change to
 what one refreshes goes in both, and `check_icon_source` fails a render that names the other.
+Only the SVGs draw a listing's own product card: the Sketch file has one card.
 
 ## Jinja
 

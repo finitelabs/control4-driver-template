@@ -193,7 +193,8 @@ with the driver's art first. A deleted placeholder comes back at the next `copie
 
 With the `drivercentral` distribution, `resources/drivercentral/product-card.svg` is the
 DriverCentral card, 300x300, rendered to `product-card-300x300.png` beside it. It belongs to the
-listing, not to a driver, so it isn't in `resources/icons/`.
+listing, not to a driver, so it isn't in `resources/icons/`. In a repo with several listings it is
+the card of each listing without its own `resources/drivercentral/<listing>/product-card.svg`.
 
 Each SVG is scaled to its file's size, and one of another shape fails, since resvg keeps its aspect
 ratio. The refresh is the same, except that a driver's own render wins over the repo's, so a repo
@@ -201,8 +202,8 @@ whose drivers share an icon or header keeps one SVG and a driver that looks diff
 The light and dark website cards come only from the Sketch file, so an `svg` repo has none.
 Switching `icon_source` with `copier update` removes the other source's files that the template
 renders, even with your own art in them: the Sketch file, or `icon.svg`, `header.svg` and
-`product-card.svg`. The repo's own `state_<id>.svg` and `<driver>/` folders stay for you to delete.
-Commit them first if you may switch back.
+`product-card.svg`. The repo's own `state_<id>.svg`, `<driver>/` folders and listings'
+`product-card.svg` stay for you to delete. Commit them first if you may switch back.
 
 ### Update an Existing Driver with Latest Template
 

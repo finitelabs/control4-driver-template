@@ -778,6 +778,35 @@ def load_check(render):
 LISTING_RELEASE = "## v20260101 - 2026-01-01\n\n### Added\n\n- Added the {listing} listing's first release.\n"
 
 
+# Stands in for resvg, which CI doesn't have: a PNG header of the asked size, then the SVG it was given.
+FAKE_RESVG = """#!/usr/bin/env python3
+import pathlib, sys
+_, _, width, _, height, svg, png = sys.argv
+size = int(width).to_bytes(4, "big") + int(height).to_bytes(4, "big")
+pathlib.Path(png).write_bytes(bytes(16) + size + pathlib.Path(svg).read_bytes())
+"""
+
+
+def listing_cards(render):
+    """make icons renders the shared product card and a listing's own, each beside its SVG, and no other listing's."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        art = root / "resources" / "drivercentral"
+        for folder in (root / "resources" / "icons", art / "own", art / "plain"):
+            folder.mkdir(parents=True)
+        (art / "product-card.svg").write_text("shared", encoding="utf-8")
+        (art / "own" / "product-card.svg").write_text("own", encoding="utf-8")
+        resvg = root / "resvg"
+        resvg.write_text(FAKE_RESVG, encoding="utf-8")
+        resvg.chmod(0o755)
+        script = [sys.executable, str(render / "tools" / "svg_icons.py")]
+        subprocess.run(script, cwd=root, env={**os.environ, "RESVG": str(resvg)}, check=True)
+        got = {str(card.parent.relative_to(art)): card.read_bytes()[24:] for card in art.rglob("product-card-*.png")}
+    if got != {".": b"shared", "own": b"own"}:
+        return [f"make icons rendered the product cards {got}"]
+    return []
+
+
 def listings(render):
     """With several DriverCentral listings, each driver's DriverCentral build bundles its listing's product id, each
     listing's Revisions tab comes from its own CHANGELOG.md, its upload gets its own product card or else the shared one,
@@ -795,7 +824,7 @@ def listings(render):
     own = art / last / "CHANGELOG.md"
     card, own_card = art / "product-card-300x300.png", art / last / "product-card-300x300.png"
     cards = [art / name / card.name for name in answer]
-    problems = []
+    problems = listing_cards(render) if (render / "tools" / "svg_icons.py").exists() else []
     with restored(render, own, card, *cards):
         for path in cards:
             (render / path).unlink(missing_ok=True)
