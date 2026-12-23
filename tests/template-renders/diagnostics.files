@@ -10,7 +10,6 @@ CONTRIBUTING.md
 LICENSE
 Makefile
 requirements.txt
-resources/Driver Icons.sketch
 resources/documentation/images/check-drivers.png
 resources/documentation/images/finite-labs-logo.png
 resources/drivercentral/README.md
@@ -22,7 +21,10 @@ resources/drivercentral/banners/spotlight-4096x848.html
 resources/drivercentral/description.md
 resources/drivercentral/photos/frame.html
 resources/drivercentral/photos/photos.txt
+resources/drivercentral/product-card.svg
 resources/drivercentral/render.sh
+resources/icons/header.svg
+resources/icons/icon.svg
 src/constants.lua
 src/lib/bindings.lua
 src/lib/companions.lua
@@ -91,10 +93,10 @@ tools/github-markdown.css
 tools/github-setup
 tools/globals.lua
 tools/globals.py
-tools/icons.py
 tools/package.py
 tools/preprocess.py
 tools/support_code.py
+tools/svg_icons.py
 tools/test_globals.py
 tools/test_package.py
 tools/test_preprocess.py

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
+  <!-- Placeholder: replace with the DriverCentral card, its tile centered at 264 px. -->
+  <rect x="18" y="18" width="264" height="264" rx="58" fill="#8A9099"/>
+  <circle cx="150" cy="150" r="66" fill="#FFFFFF"/>
+</svg>

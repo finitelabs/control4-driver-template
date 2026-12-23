@@ -365,11 +365,24 @@ def check_named_secrets(data, directory):
 
 
 def check_icon_style(data, directory):
+    if data.get("icon_source", "sketch") != "sketch":
+        return []
     want = data.get("icon_style", "shaped")
     lines = (Path(directory) / "Makefile").read_text(encoding="utf-8").splitlines()
     if f"ICON_STYLE ?= {want}" not in lines:
         return [f"the Makefile does not set ICON_STYLE ?= {want}"]
     return []
+
+
+def check_icon_source(data, directory):
+    """A render names nothing of the icon source it did not pick."""
+    others = {"sketch": "resvg|resources/icons|product-card\\.svg", "svg": "sketch|icon_style"}
+    other = re.compile(others[data.get("icon_source", "sketch")], re.I)
+    return [
+        f"{rel} names the other icon source"
+        for rel, text in render_texts(Path(directory))
+        if rel != ".copier-answers.yml" and other.search(text)
+    ]
 
 
 def check_product_id(data, directory):
@@ -446,6 +459,7 @@ CHECKS = [
     check_build_secrets,
     check_named_secrets,
     check_icon_style,
+    check_icon_source,
     check_product_id,
     check_distributions,
     check_branding,
