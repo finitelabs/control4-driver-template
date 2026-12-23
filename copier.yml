@@ -1,4 +1,4 @@
-_min_copier_version: "9.0.0"
+_min_copier_version: "9.5.0"
 _subdirectory: template
 
 _jinja_extensions:
@@ -62,6 +62,13 @@ _exclude:
   - "{% if 'thermostat' not in vendor_modules.split() %}test/thermostat_conformance.lua{% endif %}"
   - "{% if 'thermostat' not in vendor_modules.split() %}test/test_thermostat_conformance.lua{% endif %}"
   - "{% if not drivercentral %}resources/drivercentral{% endif %}"
+  # A repo with several listings keeps each listing's set in its own resources/drivercentral/<listing>/, so none is
+  # seeded flat: copier update would bring a moved file back. The product card stays flat, shared by every listing.
+  - "{% if dc_pid is mapping %}/CHANGELOG.md{% endif %}"
+  - "{% if dc_pid is mapping %}resources/drivercentral/description.md{% endif %}"
+  - "{% if dc_pid is mapping %}resources/drivercentral/banners{% endif %}"
+  - "{% if dc_pid is mapping %}resources/drivercentral/photos{% endif %}"
+  - "{% if dc_pid is mapping %}resources/drivercentral/assets{% endif %}"
   # A repo has one icon source; switching icon_source with copier update removes the other's.
   - "{% if icon_source == 'svg' %}resources/Driver Icons.sketch{% endif %}"
   - "{% if icon_source != 'svg' %}resources/icons{% endif %}"
@@ -124,11 +131,12 @@ drivercentral:
   default: "{{ 'drivercentral' in distributions }}"
 
 dc_pid:
-  type: int
-  help: "DriverCentral product id, from the product's page in the vendor panel. 0 until the product exists, and a DriverCentral build stops itself until then."
+  type: yaml
+  help: "DriverCentral product id, from the product's page in the vendor panel. 0 until the product exists, and a DriverCentral build stops itself until then. A repo sold as several products gives a map of listings instead, each a resources/drivercentral/ folder with its product id and the drivers/ folders it sells: {<listing>: {pid: <id>, drivers: [<driver>, ...]}, ...}"
   default: 0
   when: "{{ drivercentral }}"
-  validator: "{% if dc_pid < 0 %}Must be 0 or a DriverCentral product id{% endif %}"
+  validator: >-
+    {% if dc_pid is mapping %}{% set seen = [] %}{% for name, listing in dc_pid.items() %}{% if name is not string or not name | regex_search('^[a-z0-9][a-z0-9_-]*$') %}{{ name }} is not a listing name: use lowercase letters, digits, '_' and '-'. {% elif name in ['c4z', 'docs', 'source', 'banners', 'photos', 'assets', project_name] %}{{ name }} is a folder or zip the build already makes: name the listing something else. {% elif listing is not mapping or listing.keys() | sort | list != ['drivers', 'pid'] %}{{ name }} must be {pid: <id>, drivers: [<driver>, ...]}. {% else %}{% if listing.pid is not integer or listing.pid < 0 %}{{ name }}'s pid must be 0 or a DriverCentral product id. {% endif %}{% if listing.drivers is string or listing.drivers is mapping or listing.drivers is not iterable or listing.drivers | length == 0 %}{{ name }} must list its drivers/ folders. {% else %}{% for driver in listing.drivers %}{% if driver is not string or not driver | regex_search('^[A-Za-z0-9_-]+$') %}{{ driver }} is not a drivers/ folder name. {% elif driver in seen %}{{ driver }} is in more than one listing: each .c4z sells as one product. {% endif %}{% do seen.append(driver) %}{% endfor %}{% endif %}{% endif %}{% else %}A map of listings names at least one. {% endfor %}{% elif dc_pid is not integer or dc_pid < 0 %}Must be 0 or a DriverCentral product id, or a map of listings{% endif %}
 
 readme_driver_slug:
   type: str

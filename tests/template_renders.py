@@ -89,6 +89,24 @@ def render_into(name, directory):
     print(f"rendered {name} in {directory}")
 
 
+def copy_example(drivers, name):
+    """A copy of the example driver under its own folder, package and driver name."""
+    shutil.copytree(drivers / "example", drivers / name)
+    title = name.replace("_", " ").title()
+    archive = name.replace("_", ".")
+    for file, old, new in (
+        ("driver.c4zproj", 'name="example"', f'name="{archive}"'),
+        ("driver.xml", "<name>Example Driver</name>", f"<name>{title}</name>"),
+        ("driver.xml", "<model>Example Driver</model>", f"<model>{title}</model>"),
+    ):
+        path = drivers / name / file
+        text = path.read_text(encoding="utf-8")
+        if old not in text:
+            sys.exit(f"{path} has no {old} to rename")
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    print(f"added {name}, a copy of the example driver")
+
+
 def add_example(name, directory):
     """A render has no driver to build; example-driver/, outside template/ so never rendered, is one."""
     drivers = Path(directory) / "drivers"
@@ -112,22 +130,15 @@ def add_example(name, directory):
         if host not in hosts:
             hosts.append(host)
         for embedded in [host] + names.split(","):
-            if (drivers / embedded).exists():
-                continue
-            shutil.copytree(drivers / "example", drivers / embedded)
-            title = embedded.replace("_", " ").title()
-            archive = embedded.replace("_", ".")
-            for file, old, new in (
-                ("driver.c4zproj", 'name="example"', f'name="{archive}"'),
-                ("driver.xml", "<name>Example Driver</name>", f"<name>{title}</name>"),
-                ("driver.xml", "<model>Example Driver</model>", f"<model>{title}</model>"),
-            ):
-                path = drivers / embedded / file
-                text = path.read_text(encoding="utf-8")
-                if old not in text:
-                    sys.exit(f"{path} has no {old} to rename")
-                path.write_text(text.replace(old, new, 1), encoding="utf-8")
-            print(f"added {embedded}, a copy of the example driver")
+            if not (drivers / embedded).exists():
+                copy_example(drivers, embedded)
+    # So is a driver a dc_pid listing sells that isn't an example driver.
+    listings = answers(RENDERS / f"{name}.yml").get("dc_pid")
+    if isinstance(listings, dict):
+        for listing in listings.values():
+            for driver in listing["drivers"]:
+                if not (drivers / driver).exists():
+                    copy_example(drivers, driver)
     # The first host loads lib.embedded itself, any other through a module of its own, as a driver may.
     for i, host in enumerate(hosts):
         lua = HOST_LUA
@@ -375,11 +386,23 @@ def check_icon_source(data, directory):
 
 
 def check_product_id(data, directory):
-    want = int(data.get("dc_pid", 0))
+    """One product's id renders into lib.drivercentral. Several listings' reach the Makefile's DC_LISTINGS, which
+    preprocess.py turns into each built driver's dc-product, and lib.drivercentral reads that."""
     lines = (Path(directory) / "src" / "lib" / "drivercentral.lua").read_text(encoding="utf-8").splitlines()
-    if f"DriverCentral.PRODUCT_ID = {want}" not in lines:
-        return [f"src/lib/drivercentral.lua does not set DriverCentral.PRODUCT_ID = {want}"]
-    return []
+    listings = data.get("dc_pid", 0)
+    if not isinstance(listings, dict):
+        want = int(listings)
+        if f"DriverCentral.PRODUCT_ID = {want}" not in lines:
+            return [f"src/lib/drivercentral.lua does not set DriverCentral.PRODUCT_ID = {want}"]
+        return []
+    problems = []
+    if 'local hasProduct, productId = pcall(require, "dc-product")' not in lines:
+        problems.append("src/lib/drivercentral.lua does not read its product id from dc-product")
+    want = " ".join(f"{name}={listing['pid']}:{','.join(listing['drivers'])}" for name, listing in listings.items())
+    makefile = (Path(directory) / "Makefile").read_text(encoding="utf-8").splitlines()
+    if f"DC_LISTINGS   := {want}" not in makefile:
+        problems.append(f"the Makefile does not set DC_LISTINGS := {want}")
+    return problems
 
 
 def render_texts(root):

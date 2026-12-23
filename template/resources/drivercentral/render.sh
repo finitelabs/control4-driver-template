@@ -2,6 +2,7 @@
 # Renders the DriverCentral banners and listing photos at 2x, and the facts strip at 1x, the size
 # DriverCentral shows it, with headless Chrome.
 # Usage: render.sh [out-dir]   (default: next to each source)
+# A repo with several DriverCentral listings renders each resources/drivercentral/<listing>/ set.
 # RENDER_TIMEOUT: the seconds one page may take before Chrome is stopped (default 60).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -110,10 +111,22 @@ shot() {
 	echo "$2"
 }
 
-shot 2048,424 banners/spotlight-4096x848.png banners/spotlight-4096x848.html
-shot 1200,600 banners/launch-post-2400x1200.png banners/launch-post-2400x1200.html
-shot 1200,68 banners/facts-strip-1200x68.png banners/facts-strip-1200x68.html 1
-while IFS='|' read -r name query || [ -n "$name" ]; do
-	case "$name" in '' | '#'*) continue ;; esac
-	shot 1000,1000 "photos/$name.png" "photos/frame.html?$query"
-done <"$here/photos/photos.txt"
+# listing <dir>: renders one listing's set, whose pages sit under <dir> ("" for the folder itself).
+listing() {
+	shot 2048,424 "$1banners/spotlight-4096x848.png" "$1banners/spotlight-4096x848.html"
+	shot 1200,600 "$1banners/launch-post-2400x1200.png" "$1banners/launch-post-2400x1200.html"
+	shot 1200,68 "$1banners/facts-strip-1200x68.png" "$1banners/facts-strip-1200x68.html" 1
+	while IFS='|' read -r name query || [ -n "$name" ]; do
+		case "$name" in '' | '#'*) continue ;; esac
+		shot 1000,1000 "$1photos/$name.png" "$1photos/frame.html?$query"
+	done <"$here/$1photos/photos.txt"
+}
+
+# One listing keeps its set here; a repo with several keeps each in its own <listing>/ folder.
+if [ -d "$here/banners" ]; then
+	listing ""
+else
+	for dir in "$here"/*/; do
+		if [ -d "$dir/banners" ]; then listing "$(basename "$dir")/"; fi
+	done
+fi

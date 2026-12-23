@@ -119,6 +119,7 @@ def process_file(
     passthrough_unknown: bool = False,
     driver_names: list[str] | None = None,
     embedded: dict[str, list[str]] | None = None,
+    changelog: Path | None = None,
 ) -> None:
     """
     Process a file for conditional directives.
@@ -135,6 +136,8 @@ def process_file(
         embedded: Each host's package name and the package names of the drivers
             it embeds, which `#embedded-drivers` expands to; None leaves the
             directive in place.
+        changelog: The changelog `#embed-changelog` splices in; None is the
+            repo's CHANGELOG.md.
     """
     # Stack to track nested conditions: (condition, parent_including, transparent)
     # transparent=True means this condition is unknown and should be passed through
@@ -221,7 +224,9 @@ def process_file(
         embed_match = embed_pattern.match(line)
         if changelog_pattern.match(line):
             try:
-                changelog_path = Path(__file__).parent.parent / "CHANGELOG.md"
+                changelog_path = changelog or (
+                    Path(__file__).parent.parent / "CHANGELOG.md"
+                )
                 with open(changelog_path, "r", encoding="utf-8") as cf:
                     expanded_lines.extend(cf.readlines())
             except Exception as e:
@@ -409,7 +414,7 @@ def compute_cross_product(dimensions: list[list[dict]]) -> list[dict]:
     return variants
 
 
-def expand_variants(drivers_dir: Path) -> None:
+def expand_variants(drivers_dir: Path) -> dict[str, str]:
     """
     Expand driver template directories that contain a variants.json file.
 
@@ -424,11 +429,17 @@ def expand_variants(drivers_dir: Path) -> None:
 
     Args:
         drivers_dir: Path to the drivers directory in the build output
+
+    Returns:
+        Each driver folder the expansion leaves, by the source folder it came
+        from: a variant's is the folder that holds its variants.json.
     """
 
+    sources = {}
     for driver_dir in sorted(drivers_dir.iterdir()):
         if not driver_dir.is_dir():
             continue
+        sources[driver_dir.name] = driver_dir.name
         variants_file = driver_dir / "variants.json"
         if not variants_file.exists():
             continue
@@ -470,6 +481,7 @@ def expand_variants(drivers_dir: Path) -> None:
 
             # Copy the template directory to the variant directory
             shutil.copytree(driver_dir, variant_dir)
+            sources[variant_name] = driver_name
 
             # Remove the variants.json from the copy
             (variant_dir / "variants.json").unlink()
@@ -507,6 +519,8 @@ def expand_variants(drivers_dir: Path) -> None:
             print(f"  Generated {driver_dir.name}")
         else:
             shutil.rmtree(driver_dir)
+            del sources[driver_name]
+    return sources
 
 
 def embedded_pairs(answers: Path) -> list[tuple[str, list[str]]]:
@@ -591,6 +605,8 @@ def process_directory(
     conditions: set[str],
     driver_names: list[str] | None = None,
     embedded: dict[str, list[str]] | None = None,
+    changelogs: dict[Path, Path] | None = None,
+    changelog: Path | None = None,
 ):
     """
     Copy a directory and process all files for conditional directives.
@@ -600,14 +616,25 @@ def process_directory(
         conditions: Set of enabled conditions
         driver_names: Every driver the build packages, for `#driver-filenames`
         embedded: Each host and the drivers it embeds, for `#embedded-drivers`
+        changelogs: The changelog each directory's `#embed-changelog` splices
+            in, by directory: a driver's listing's, when it has its own
+        changelog: The changelog for this directory; None is the repo's
     """
+    changelog = (changelogs or {}).get(build_dir, changelog)
     # Copy and process all files and subdirectories
     for item in os.listdir(build_dir):
         build_item_path = build_dir / item
 
         if build_item_path.is_dir():
             # Recursively copy and process subdirectories
-            process_directory(build_item_path, conditions, driver_names, embedded)
+            process_directory(
+                build_item_path,
+                conditions,
+                driver_names,
+                embedded,
+                changelogs,
+                changelog,
+            )
         else:
             # Process the file for conditional directives
             process_file(
@@ -615,7 +642,132 @@ def process_directory(
                 conditions,
                 driver_names=driver_names,
                 embedded=embedded,
+                changelog=changelog,
             )
+
+
+LISTING = re.compile(
+    r"([a-z0-9][a-z0-9_-]*)=(\d+):([A-Za-z0-9_-]+(?:,[A-Za-z0-9_-]+)*)"
+)
+
+
+def parse_listings(value: str) -> dict[str, tuple[int, list[str]]]:
+    """
+    The Makefile's DC_LISTINGS, from the dc_pid answer: each listing's product
+    id and the drivers/ folders it sells, as space-separated
+    `<listing>=<product id>:<driver>[,<driver>...]` entries.
+    """
+    listings: dict[str, tuple[int, list[str]]] = {}
+    for entry in value.split():
+        match = LISTING.fullmatch(entry)
+        if not match:
+            raise ValueError(
+                f"DC_LISTINGS entry {entry!r} is not"
+                " <listing>=<product id>:<driver>[,<driver>...]"
+            )
+        name, pid, drivers = match.groups()
+        listings[name] = (int(pid), drivers.split(","))
+    return listings
+
+
+def driver_listings(
+    listings: dict[str, tuple[int, list[str]]],
+    sources: dict[str, str],
+    repo_drivers: Path,
+    pairs: list[tuple[str, list[str]]] = (),
+) -> dict[str, str]:
+    """
+    Each built driver's listing, by its folder. A listing names source folders
+    in drivers/, so every variant of a folder sells in its listing.
+
+    Args:
+        listings: Each listing's product id and drivers, from `parse_listings`
+        sources: Each built driver's source folder, from `expand_variants`
+        repo_drivers: The repo's drivers/ folder, which every named folder must be in
+        pairs: Each host folder and the folders it embeds, as `embedded_pairs`
+            reads them
+
+    Raises:
+        ValueError: a listing names a folder drivers/ doesn't have, a driver is
+            in none, since a DriverCentral build sells every driver it packages
+            as one product, or a host embeds a driver from another listing,
+            whose license its buyers don't have
+    """
+    listing_of: dict[str, str] = {}
+    for name, (_, drivers) in listings.items():
+        for driver in drivers:
+            if not (repo_drivers / driver).is_dir():
+                raise ValueError(
+                    f"the {name} listing names {driver}, which drivers/ has no folder for"
+                )
+            listing_of[driver] = name
+    built = {}
+    for folder, source in sorted(sources.items()):
+        if source not in listing_of:
+            raise ValueError(
+                f"{folder} is in no DriverCentral listing: add {source} to one in"
+                " the dc_pid answer"
+            )
+        built[folder] = listing_of[source]
+    for host, names in pairs:
+        for name in names:
+            if host in built and name in built and built[host] != built[name]:
+                raise ValueError(
+                    f"{host} embeds {name}, which sells in the {built[name]}"
+                    f" listing, not {built[host]}: a host and the drivers it"
+                    " embeds share one"
+                )
+    return built
+
+
+def listing_changelog(repo_root: Path, listing: str) -> Path:
+    """
+    A listing's changelog, resources/drivercentral/<listing>/CHANGELOG.md.
+
+    Raises:
+        ValueError: the listing has none
+    """
+    changelog = Path("resources") / "drivercentral" / listing / "CHANGELOG.md"
+    if not (repo_root / changelog).is_file():
+        raise ValueError(f"the {listing} listing has no changelog: add {changelog}")
+    return repo_root / changelog
+
+
+def write_listings(
+    build_dir: Path,
+    repo_root: Path,
+    listings: dict[str, tuple[int, list[str]]],
+    built: dict[str, str],
+    conditions: set[str],
+) -> None:
+    """
+    What the DriverCentral build makes for each listing:
+    build/<build>/listings/<listing>.md, the listing's changelog as the build
+    shows it, for its Revisions tab; build/<build>/listings.json, the built
+    driver folders each listing sells; and dc-product.lua in each driver's
+    folder, returning its listing's product id, which lib.drivercentral bundles.
+    """
+    listing_dir = build_dir / "listings"
+    listing_dir.mkdir(parents=True)
+    for name in listings:
+        out = listing_dir / f"{name}.md"
+        shutil.copyfile(listing_changelog(repo_root, name), out)
+        process_file(out, conditions)
+    (build_dir / "listings.json").write_text(
+        json.dumps(
+            {
+                name: sorted(folder for folder, of in built.items() if of == name)
+                for name in listings
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    for folder, name in built.items():
+        (build_dir / "drivers" / folder / "dc-product.lua").write_text(
+            f"return {listings[name][0]}\n", encoding="utf-8"
+        )
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -920,6 +1072,11 @@ def main():
         action="store_true",
         help="Check build.yml passes the build secrets .env.default declares, then exit",
     )
+    parser.add_argument(
+        "--listings",
+        default="",
+        help="The DriverCentral listings, as the Makefile's DC_LISTINGS holds them",
+    )
     args = parser.parse_args()
 
     if args.check_secrets:
@@ -952,6 +1109,8 @@ def main():
     shutil.rmtree(build_dir / "drivers", ignore_errors=True)
     shutil.rmtree(build_dir / "vendor", ignore_errors=True)
     shutil.rmtree(build_dir / "documentation", ignore_errors=True)
+    shutil.rmtree(build_dir / "listings", ignore_errors=True)
+    (build_dir / "listings.json").unlink(missing_ok=True)
     (build_dir / ENCRYPTED_MARKER).unlink(missing_ok=True)
 
     shutil.copytree(src_dir, build_dir / "src")
@@ -963,16 +1122,23 @@ def main():
         shutil.copytree(documentation_dir, build_dir / "documentation")
 
     # Expand template variants before processing conditionals
-    expand_variants(build_dir / "drivers")
+    sources = expand_variants(build_dir / "drivers")
+    pairs = embedded_pairs(repo_root / ".copier-answers.yml")
+    listings = parse_listings(args.listings)
+    built = driver_listings(listings, sources, drivers_dir, pairs) if listings else {}
+    changelogs = {
+        build_dir / "drivers" / folder: listing_changelog(repo_root, name)
+        for folder, name in built.items()
+    }
 
     packages = package_names(build_dir / "drivers", conditions)
     driver_names = sorted(packages.values())
-    embedded = embedded_drivers(
-        packages, embedded_pairs(repo_root / ".copier-answers.yml")
-    )
+    embedded = embedded_drivers(packages, pairs)
 
     # Copy and process src directory
-    process_directory(build_dir, conditions, driver_names, embedded)
+    process_directory(build_dir, conditions, driver_names, embedded, changelogs)
+    if listings and "DRIVERCENTRAL" in conditions:
+        write_listings(build_dir, repo_root, listings, built, conditions)
 
     add_shared_doc_images(
         build_dir, repo_root / "resources" / "documentation" / "images"
