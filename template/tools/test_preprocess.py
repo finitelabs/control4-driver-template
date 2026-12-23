@@ -509,8 +509,13 @@ class ListingsTest(unittest.TestCase):
         root = Path(tmp.name)
         for name in drivers:
             (root / "drivers" / name).mkdir(parents=True)
-        (root / "CHANGELOG.md").write_text("# Changelog\n\nrepo\n", encoding="utf-8")
         return root
+
+    def _changelog(self, root, listing):
+        path = root / "resources" / "drivercentral" / listing / "CHANGELOG.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(f"# Changelog\n\n{listing} changes\n", encoding="utf-8")
+        return path
 
     def test_parses_each_listing(self):
         self.assertEqual(
@@ -579,29 +584,24 @@ class ListingsTest(unittest.TestCase):
                 [("hub", ["solo_v2"])],
             )
 
-    def test_a_listing_with_its_own_changelog_uses_it(self):
+    def test_a_listing_without_a_changelog_is_a_hard_error(self):
         root = self._repo()
-        own = root / "resources" / "drivercentral" / "hub" / "CHANGELOG.md"
-        own.parent.mkdir(parents=True)
-        own.write_text("# Changelog\n\nhub\n", encoding="utf-8")
+        (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+        own = self._changelog(root, "hub")
         self.assertEqual(preprocess.listing_changelog(root, "hub"), own)
-        self.assertEqual(
-            preprocess.listing_changelog(root, "solo"), root / "CHANGELOG.md"
-        )
+        with self.assertRaisesRegex(ValueError, "the solo listing has no changelog"):
+            preprocess.listing_changelog(root, "solo")
 
     def test_each_driver_embeds_its_listings_changelog(self):
         root = self._repo()
-        own = root / "resources" / "drivercentral" / "hub" / "CHANGELOG.md"
-        own.parent.mkdir(parents=True)
-        own.write_text("hub changes\n", encoding="utf-8")
         build = root / "build"
         for name in ("hub", "solo"):
             doc = build / "drivers" / name / "www" / "documentation" / "index.md"
             doc.parent.mkdir(parents=True)
             doc.write_text("<!-- #embed-changelog -->\n", encoding="utf-8")
         changelogs = {
-            build / "drivers" / "hub": own,
-            build / "drivers" / "solo": root / "CHANGELOG.md",
+            build / "drivers" / name: self._changelog(root, name)
+            for name in ("hub", "solo")
         }
         preprocess.process_directory(build, {"OSS"}, changelogs=changelogs)
 
@@ -609,8 +609,8 @@ class ListingsTest(unittest.TestCase):
             doc = build / "drivers" / name / "www" / "documentation" / "index.md"
             return doc.read_text(encoding="utf-8")
 
-        self.assertEqual(read("hub"), "hub changes\n")
-        self.assertIn("repo", read("solo"))
+        self.assertEqual(read("hub"), "# Changelog\n\nhub changes\n")
+        self.assertEqual(read("solo"), "# Changelog\n\nsolo changes\n")
 
     def test_each_driver_gets_its_listings_product_id(self):
         root = self._repo()
@@ -619,13 +619,15 @@ class ListingsTest(unittest.TestCase):
         out = root / "build" / "drivercentral"
         for name in built:
             (out / "drivers" / name).mkdir(parents=True)
+        for name in listings:
+            self._changelog(root, name)
         preprocess.write_listings(out, root, listings, built, {"DRIVERCENTRAL"})
         self.assertEqual(
             json.loads((out / "listings.json").read_text(encoding="utf-8")),
             {"hub": ["hub", "hub_light"], "solo": ["solo"]},
         )
         self.assertIn(
-            "repo", (out / "listings" / "solo.md").read_text(encoding="utf-8")
+            "solo changes", (out / "listings" / "solo.md").read_text(encoding="utf-8")
         )
 
         def product(name):

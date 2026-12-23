@@ -721,9 +721,16 @@ def driver_listings(
 
 
 def listing_changelog(repo_root: Path, listing: str) -> Path:
-    """A listing's own resources/drivercentral/<listing>/CHANGELOG.md, or else the repo's."""
-    own = repo_root / "resources" / "drivercentral" / listing / "CHANGELOG.md"
-    return own if own.is_file() else repo_root / "CHANGELOG.md"
+    """
+    A listing's changelog, resources/drivercentral/<listing>/CHANGELOG.md.
+
+    Raises:
+        ValueError: the listing has none
+    """
+    changelog = Path("resources") / "drivercentral" / listing / "CHANGELOG.md"
+    if not (repo_root / changelog).is_file():
+        raise ValueError(f"the {listing} listing has no changelog: add {changelog}")
+    return repo_root / changelog
 
 
 def write_listings(

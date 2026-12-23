@@ -483,10 +483,9 @@ holds `<listing>.zip`, the `c4z/` and `docs/` of the drivers that listing sells
 with the `EXTRA_DOCS` PDFs, and `<listing>/`, what its upload needs beyond the
 zip and the PDFs. `description.html` is made from
 `resources/drivercentral/<listing>/description.md`. `revisions.html` is the
-Revisions tab, every released section of the listing's own
-`resources/drivercentral/<listing>/CHANGELOG.md`, or of the repo's
-`CHANGELOG.md` for a listing without one, as the DriverCentral build shows it.
-The product card, the banners and the listing photos are copied from
+Revisions tab, every released section of the listing's
+`resources/drivercentral/<listing>/CHANGELOG.md`, as the DriverCentral build
+shows it. The product card, the banners and the listing photos are copied from
 `resources/drivercentral/<listing>/`; a listing without a card of its own gets
 `resources/drivercentral/product-card-300x300.png`, where `make icons` writes
 it. A tag build's drivercentral CI artifact holds every listing's upload.
@@ -1107,13 +1106,12 @@ DRIVER_GITHUB_REPO = "{{ github_org }}/{{ project_name }}"
 {%- endif %}
 
 {% if dc_pid is mapping -%}
-It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
-the generated documentation (a driver's listing's own
-`resources/drivercentral/<listing>/CHANGELOG.md` when it has one), and
-`<!-- #embed <path> -->`, which splices the file at `<path>`, relative to the
-file holding the directive. Both run as a pre-pass, so directives inside the
-spliced text are still honored. A missing `<path>`, or an `#embed` inside an
-embedded file, fails the build.
+It also resolves `<!-- #embed-changelog -->`, which splices the
+`resources/drivercentral/<listing>/CHANGELOG.md` of the driver's listing into
+the generated documentation, and `<!-- #embed <path> -->`, which splices the
+file at `<path>`, relative to the file holding the directive. Both run as a
+pre-pass, so directives inside the spliced text are still honored. A missing
+`<path>`, or an `#embed` inside an embedded file, fails the build.
 {%- else -%}
 It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
 the generated documentation, and `<!-- #embed <path> -->`, which splices the
