@@ -1343,15 +1343,17 @@ the log at every level.
 {%- if finitelabs %}
 
 `lib/diagnostics.lua` sends Finite Labs an hourly report of each driver
-instance's memory use and largest tables, and a report of each error it hits, to
+instance's memory use and largest tables, whether it updates itself and when the
+project last looked for updates, and a report of each error it hits, to
 InfluxDB. Its header and LuaDoc say what a report holds and what is scrubbed
 from an error before it is sent.
 {%- else %}
 
 `lib/diagnostics.lua` sends an hourly report of each driver instance's memory
-use and largest tables, and a report of each error it hits, to InfluxDB. Its
-header and LuaDoc say what a report holds and what is scrubbed from an error
-before it is sent.
+use and largest tables, whether it updates itself and when the project last
+looked for updates, and a report of each error it hits, to InfluxDB. Its header
+and LuaDoc say what a report holds and what is scrubbed from an error before it
+is sent.
 {%- endif %}
 
 A driver's action can send a report a person asks for with `sendReport`, as a
@@ -1456,6 +1458,17 @@ diagnostics:onReport(function()
   return {
     { measurement = "example_device", tags = { model = model }, fields = { online = online } },
   }
+end)
+```
+
+The driver that holds the connections to its devices, such as a gateway or
+account driver or one installed per device, also returns how many of them are
+connected and working, of how many it knows about. A companion driver doesn't,
+or its device is counted twice:
+
+```lua
+diagnostics:onReport(function()
+  return { diagnostics:deviceCounts(working, known) }
 end)
 ```
 
