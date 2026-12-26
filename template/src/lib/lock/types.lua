@@ -74,8 +74,8 @@ Types.API = 1
 --- @class LockUser
 --- @field key string|integer The backend's own id for the user. An integer key is the user's ID in Control4.
 --- @field revision any|nil Changes when the backend's record changes. A user listed with one revision and changed
----   under another is refused as stale. nil: one whose name or active state changed since it was listed is, but a
----   PIN changed elsewhere goes unnoticed, and an edit puts back the one Users showed.
+---   under another is refused as stale. nil: one whose name or active state changed since it was listed is, and
+---   a PIN changed elsewhere stays unless the edit sets another.
 --- @field name string
 --- @field pin string|nil Digits. Given only to a read asked withPins.
 --- @field active boolean
@@ -88,7 +88,8 @@ Types.API = 1
 --- @field note string|nil What else User Codes should say, as who manages the users. Shown after the count.
 
 --- A user change. `desired` is the whole user the app asked for; `diff` only what differs from the user as just
---- read: a PIN equal to the one the user has is not in it. An add has no key; a delete has neither desired nor diff.
+--- read: a PIN equal to the one the user has, or to the one Users showed, is not in it. An add has no key; a delete
+--- has neither desired nor diff.
 --- @class LockUserChange
 --- @field action "add"|"edit"|"delete"
 --- @field key string|integer|nil

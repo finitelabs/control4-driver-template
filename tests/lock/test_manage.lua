@@ -693,6 +693,33 @@ for _, backend in ipairs({ slots, records }) do
   end
 end
 
+T.section("a PIN changed elsewhere since Users was opened stays, unless the edit sets another")
+local OLD, NEW, TYPED = "7351948260", "6048291537", "9162837405"
+local pb = slots({ users = { { key = 3, name = "Frank", pin = OLD, active = true } } })
+lock = lockWith(pb, { users = { pin = { min = 4, max = 10 }, nameMax = 32 } })
+T.eq("Users shows the PIN", openUsers()[3].pin, OLD)
+T.eq("and keeps no copy of it", dump(lock.manager.listed):find(OLD, 1, true), nil)
+pb.users[1].pin = NEW
+R.proxy("EDIT_USER", { USER_ID = "3", USER_NAME = "Francis", PASSCODE = OLD, IS_ACTIVE = "true" })
+T.eq("a rename is only a rename", pb.changes[1].diff, { name = "Francis" })
+T.eq("the new PIN stays", pb.users[1].pin, NEW)
+T.eq("and the app is told it", listed(R.last("USERS"))[3].pin, NEW)
+pb.users[1].pin = OLD
+R.proxy("EDIT_USER", { USER_ID = "3", USER_NAME = "Francis", PASSCODE = NEW, IS_ACTIVE = "true" })
+T.eq("saving it as shown changes nothing", { #pb.changes, pb.users[1].pin }, { 1, OLD })
+R.proxy("EDIT_USER", { USER_ID = "3", USER_NAME = "Francis", PASSCODE = TYPED, IS_ACTIVE = "true" })
+T.eq("another PIN is set", { pb.changes[2].diff.pin, pb.users[1].pin }, { TYPED, TYPED })
+pb.users[1].pin = "123"
+openUsers()
+R.proxy("EDIT_USER", { USER_ID = "3", USER_NAME = "Francis", PASSCODE = "123", IS_ACTIVE = "false" })
+T.eq("one the PIN rule would refuse can stay", pb.changes[3].diff, { active = false })
+local hash = C4.Hash
+C4.Hash = function() end
+openUsers()
+R.proxy("EDIT_USER", { USER_ID = "3", USER_NAME = "Francis", PASSCODE = TYPED, IS_ACTIVE = "false" })
+C4.Hash = hash
+T.eq("without a hash, a typed PIN is still set", pb.users[1].pin, TYPED)
+
 T.section("rebound before the new lock reports: Users open on the last lock reaches nothing")
 for _, command in ipairs({ "ADD_USER", "EDIT_USER", "DELETE_USER" }) do
   local moved = slots()

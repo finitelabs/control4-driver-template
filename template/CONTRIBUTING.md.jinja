@@ -1035,12 +1035,12 @@ Navigator, holds names and PINs to `profile.users`, sends the backend `desired`
 and `diff` for each change, and tells Navigator a change was made only once the
 backend returns the record or a fresh read shows it. An edit or delete of a user
 who changed since Users was opened is refused: by the user's `revision` when the
-backend gives one, else by their name and active state, which miss a PIN changed
-elsewhere. A refused change says why in Last Command Result and in History for a
-day. With the `history` hook it reads the last week for History, naming each
-change by the code used for it. PINs reach only Users and the change they belong
-to: never a log line, a property or a saved value. Settings answer at once,
-empty.
+backend gives one, else by their name and active state. An edit that sends the
+PIN Users last showed asks for no PIN change, so a PIN changed elsewhere stays.
+A refused change says why in Last Command Result and in History for a day. With
+the `history` hook it reads the last week for History, naming each change by the
+code used for it. PINs reach only Users and the change they belong to: never a
+log line, a property or a saved value. Settings answer at once, empty.
 
 `driver.xml` embeds the library's fragments rather than copying them, so a
 change to one reaches every lock at its next `copier update`:
