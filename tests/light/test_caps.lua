@@ -55,6 +55,7 @@ do
     flash = false,
     extras = false,
     loadGroups = false,
+    multiClick = false,
     maxMs = 65535,
   })
 end
@@ -413,6 +414,7 @@ do
     "flash",
     "extras",
     "loadGroups",
+    "multiClick",
     "links",
   }
   local ok = true
@@ -451,11 +453,12 @@ do
     is("has_extras", p.extras)
     is("disable_flash", not p.flash)
     is("load_group_support", p.loadGroups)
+    is("multi_click", p.multiClick)
     ok = ok and r.color_rate_behavior == (p.fades and "1" or "0")
     ok = ok and r.color_correlated_temperature_min == (p.known and cct and "2700" or "2000")
     ok = ok and r.color_correlated_temperature_max == (p.known and cct and "6000" or "6500")
   end
-  T.check("every flag over all 4096 profiles", ok)
+  T.check("every flag over all 8192 profiles", ok)
 end
 
 T.section("dynamic: by the device's fade kind")
@@ -606,6 +609,7 @@ do
       onModes = true,
       flash = true,
       loadGroups = true,
+      multiClick = true,
     },
     { api = 2, dims = true, color = true, cct = true, fades = true, extras = true, maxMs = 999999 },
     { api = 2, known = true, color = true, onModes = true },
@@ -658,6 +662,10 @@ do
   T.check("a rate behavior that is neither", hasError(errors, 'color_rate_behavior is "2": it must be 1 or 0'), errors)
   _, errors = load({ dimmer = "true", has_extras = "FALSE" })
   T.eq("a flag's case is the same", errors, {})
+  _, errors = load({ multi_click = "True" })
+  T.eq("multi_click is the driver's choice", errors, {})
+  _, errors = load({ multi_click = false })
+  T.check("but it has to make it", hasError(errors, "driver.xml has no multi_click: it must be True or False"), errors)
   _, errors = load({ brightness_rate_max = "1000000" })
   T.check(
     "a check the surface fails names driver.xml's capability",

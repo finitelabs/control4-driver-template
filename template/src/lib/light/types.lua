@@ -267,7 +267,7 @@ Types.API = 2
 --
 -- Notifies. Every notify to the proxy and the links: LIGHT_*, DYNAMIC_CAPABILITIES_CHANGED, ONLINE_CHANGED,
 -- the link LEDs and button colors, and the answers to GET_CONNECTED_STATE and GET_LIGHT_LEVEL. EXTRAS_*
--- stay the driver's.
+-- and CLICK_COUNT stay the driver's.
 --
 -- State. The light's level, color, on, ramps and what the proxy was told, and its Connected variable. No
 -- driver or adapter keeps a copy of any of them.
@@ -301,6 +301,8 @@ Types.API = 2
 --- @field loadGroups boolean load_group_support: the light joins Control4 load groups, takes their commands, and
 ---   hands its own on, off, level and button commands to a group that keeps it in sync. It is also a member of
 ---   group drivers built on lib.light.group: it takes their decided commands and tells them what it shows.
+--- @field multiClick boolean multi_click: Composer offers the single, double and triple tap events of the buttons.
+---   The driver reports its device's taps itself, as the proxy's CLICK_COUNT { BUTTON_ID, COUNT }.
 
 --- @alias LightIntentKind "on"|"off"|"toggle"|"level"|"color"|"stopLevel"|"stopColor"|"stop"
 --- @alias LightSource "proxy"|"button"|"scene"
