@@ -791,7 +791,6 @@ function Caps.expected(profile)
     row("cold_start", "False"),
     row("hide_proxy_properties", "False"),
     row("hide_proxy_events", "False"),
-    -- Composer offers the buttons' single, double and triple taps unless this is False.
     row("multi_click", bool(profile.multiClick)),
     row("supports_broadcast_scenes", "False"),
     row("supports_multichannel_scenes", "False"),

@@ -267,7 +267,7 @@ Types.API = 2
 --
 -- Notifies. Every notify to the proxy and the links: LIGHT_*, DYNAMIC_CAPABILITIES_CHANGED, ONLINE_CHANGED,
 -- the link LEDs and button colors, and the answers to GET_CONNECTED_STATE and GET_LIGHT_LEVEL. EXTRAS_*
--- stay the driver's.
+-- and CLICK_COUNT stay the driver's.
 --
 -- State. The light's level, color, on, ramps and what the proxy was told, and its Connected variable. No
 -- driver or adapter keeps a copy of any of them.
