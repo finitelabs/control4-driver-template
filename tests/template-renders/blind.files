@@ -36,6 +36,7 @@ src/lib/github-updater.lua
 src/lib/http.lua
 src/lib/logging.lua
 src/lib/lru.lua
+src/lib/own-package.lua
 src/lib/persist.lua
 src/lib/proxy-capabilities.lua
 src/lib/redact.lua
@@ -70,6 +71,7 @@ test/test_jit_off.lua
 test/test_lib_dependencies.lua
 test/test_logging_levels.lua
 test/test_nonfinite_numbers.lua
+test/test_own_package.lua
 test/test_persist.lua
 test/test_saved_entries_without_ids.lua
 test/test_secret_sends_trace.lua

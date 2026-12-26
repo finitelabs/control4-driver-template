@@ -98,6 +98,10 @@ with `copier update`.
   property's list and the drivers-common-public dumps (see
   [Log Level](#log-level))
 - `lru.lua`: LRU cache utility
+- `own-package.lua`: installs the driver again with one file of its package
+  changed, such as a `driver.xml` whose capabilities the installer sets in
+  Properties; every item of the driver shares that package, and a driver update
+  puts the built file back
 - `persist.lua`: persistent storage abstraction
 - `proxy-capabilities.lua`: reads what `driver.xml` declares for the driver's
   proxy
