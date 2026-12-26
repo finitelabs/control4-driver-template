@@ -631,6 +631,78 @@ h = history(R.last("HISTORY"))
 T.eq("one entry", #h, 1)
 T.eq("saying why", h[1].message, "Could not read this lock's history: timed out")
 
+T.section("without revisions, a user is checked against what Users showed")
+for _, case in ipairs({
+  { "a slot given to someone else", { name = "Dana" } },
+  { "a user turned off", { active = false } },
+}) do
+  for _, change in ipairs({
+    { "DELETE_USER", "Deleting" },
+    { "EDIT_USER", "Saving" },
+  }) do
+    local sb = slots()
+    lockWith(sb)
+    openUsers()
+    for field, value in pairs(case[2]) do
+      sb.users[1][field] = value
+    end
+    R.proxy(change[1], { USER_ID = "3", USER_NAME = "Frank", PASSCODE = "2468", IS_ACTIVE = "true" })
+    T.eq(case[1] .. ", " .. change[1] .. ": nothing sent", #sb.changes, 0)
+    T.eq(
+      "and the result says why",
+      Properties["Last Command Result"],
+      change[2] .. " Frank failed: that user changed elsewhere since Users was opened. Open Users again"
+    )
+  end
+end
+
+T.section("a change sent before Users is read again after another is checked against what the app shows")
+for _, backend in ipairs({ slots, records }) do
+  for _, change in ipairs({
+    { "EDIT_USER", "Saved" },
+    { "DELETE_USER", "Deleted" },
+  }) do
+    local fb = backend()
+    lockWith(fb)
+    local id
+    for listedId, user in pairs(openUsers()) do
+      id = user.name == "Frank" and listedId or id
+    end
+    -- The read that sends Users again after a change, held so that the next change comes first.
+    local read, late = fb.hooks.read, nil
+    local told = #R.told("USER_CHANGED")
+    fb.hooks.read = function(withPins, done)
+      if not late and #R.told("USER_CHANGED") > told then
+        late = function()
+          read(withPins, done)
+        end
+        return
+      end
+      read(withPins, done)
+    end
+    local edit = { USER_ID = tostring(id), USER_NAME = "Francis", PASSCODE = "2468", IS_ACTIVE = "true" }
+    R.proxy("EDIT_USER", edit)
+    T.eq("Users is not read again yet", type(late), "function")
+    edit.PASSCODE = "9753"
+    R.proxy(change[1], edit)
+    T.eq(
+      change[1] .. " is made",
+      Properties["Last Command Result"],
+      string.format("%s user %d (%s)", change[2], id, "Francis")
+    )
+  end
+end
+
+T.section("rebound before the new lock reports: Users open on the last lock reaches nothing")
+for _, command in ipairs({ "ADD_USER", "EDIT_USER", "DELETE_USER" }) do
+  local moved = slots()
+  lock = lockWith(moved)
+  openUsers()
+  lock:rebound()
+  R.proxy(command, { USER_ID = "3", USER_NAME = "Leo", PASSCODE = "1357", IS_ACTIVE = "true" })
+  T.eq(command .. ": nothing sent", #moved.changes, 0)
+end
+
 T.section("rebound: another lock shows nothing of the last one")
 local entries = {}
 local rebound = slots()

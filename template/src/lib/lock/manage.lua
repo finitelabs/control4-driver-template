@@ -690,16 +690,17 @@ end
 --- @private
 --- @param action "add"|"edit"|"delete"
 --- @param id integer The user's ID as Navigator knows it.
---- @param user table|nil
+--- @param user table The user as they are now, or were before a delete.
 --- @param pin string|nil
 function Manage:_made(action, id, user, pin)
-  local name = user and user.name or (self.listed[id] and self.listed[id].name) or ""
-  self:_result(string.format("%s user %d (%s)", DONE[action], id, name))
-  log:info("Lock: %s user %d (%s)", DONE[action]:lower(), id, name)
+  self:_result(string.format("%s user %d (%s)", DONE[action], id, user.name))
+  log:info("Lock: %s user %d (%s)", DONE[action]:lower(), id, user.name)
   if action == "delete" then
     self.listed[id] = nil
     self:_secret(REPLY[action], { USER_ID = tostring(id) })
   else
+    -- What the app shows now: its next change may come before the read below answers.
+    self.listed[id] = { id = id, key = user.key, revision = user.revision, name = user.name, active = user.active }
     self:_secret(REPLY[action], fields(id, user, pin))
   end
   self:_sendUsers({ pin })
@@ -751,6 +752,18 @@ function Manage:_add(params)
   )
 end
 
+--- Whether the backend's user is no longer the one Users listed: by its revision or, from a backend that gives
+--- none, by the name and active state Users showed.
+--- @param current table
+--- @param listed table
+--- @return boolean
+local function changedElsewhere(current, listed)
+  if current.revision == nil and listed.revision == nil then
+    return current.name ~= listed.name or current.active ~= listed.active
+  end
+  return current.revision ~= listed.revision
+end
+
 --- @private
 --- @param params table
 function Manage:_edit(params)
@@ -784,7 +797,7 @@ function Manage:_edit(params)
     if not current then
       return self:_refuse(GONE, what, false, { pin })
     end
-    if current.revision ~= listed.revision then
+    if changedElsewhere(current, listed) then
       return self:_refuse(STALE, what, false, { pin })
     end
     local held = pins[current.id]
@@ -840,11 +853,11 @@ function Manage:_delete(params)
     if not current then
       return self:_refuse(GONE, what)
     end
-    if current.revision ~= listed.revision then
+    if changedElsewhere(current, listed) then
       return self:_refuse(STALE, what)
     end
     self:_change({ action = "delete", key = current.key, revision = current.revision }, what, function()
-      self:_made("delete", id, nil, nil)
+      self:_made("delete", id, listed, nil)
     end)
   end)
 end

@@ -74,7 +74,8 @@ Types.API = 1
 --- @class LockUser
 --- @field key string|integer The backend's own id for the user. An integer key is the user's ID in Control4.
 --- @field revision any|nil Changes when the backend's record changes. A user listed with one revision and changed
----   under another is refused as stale.
+---   under another is refused as stale. nil: one whose name or active state changed since it was listed is, but a
+---   PIN changed elsewhere goes unnoticed, and an edit puts back the one Users showed.
 --- @field name string
 --- @field pin string|nil Digits. Given only to a read asked withPins.
 --- @field active boolean
@@ -86,8 +87,8 @@ Types.API = 1
 --- @field users LockUser[]
 --- @field note string|nil What else User Codes should say, as who manages the users. Shown after the count.
 
---- A user change. `desired` is the whole user the app asked for; `diff` only what differs from the user as last
---- listed: a PIN equal to the one listed is not in it. An add has no key; a delete has neither desired nor diff.
+--- A user change. `desired` is the whole user the app asked for; `diff` only what differs from the user as just
+--- read: a PIN equal to the one the user has is not in it. An add has no key; a delete has neither desired nor diff.
 --- @class LockUserChange
 --- @field action "add"|"edit"|"delete"
 --- @field key string|integer|nil
@@ -174,7 +175,8 @@ Types.API = 1
 -- lock:rebound()
 --   The adapter now speaks for another lock, as when the installer chooses a different one. Nothing kept of the
 --   last lock stays: its status, battery reading, code uses, users and History. The proxy keeps showing the last
---   battery band until the new lock reports a battery. Call it before the new lock's first report.
+--   battery band until the new lock reports a battery. Call it as soon as the adapter's hooks reach the new lock,
+--   before its first report: until then, Users open on the last lock's users can change the new lock's.
 --
 -- lock:usersChanged()
 --   The backend's users changed outside Control4. Users is read again.

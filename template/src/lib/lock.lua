@@ -322,7 +322,8 @@ end
 
 --- The adapter now speaks for another lock. Nothing kept of the last one stays: its status, battery reading and
 --- low-battery alert of the day, code uses, users and History. The proxy keeps showing the last battery band until
---- the new lock reports a battery, as it has no band for none. Call it before the new lock's first report.
+--- the new lock reports a battery, as it has no band for none. Call it as soon as the adapter's hooks reach the new
+--- lock, before its first report.
 function Lock:rebound()
   if self.stopped then
     return
