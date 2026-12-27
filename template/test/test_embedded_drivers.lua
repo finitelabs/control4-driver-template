@@ -187,6 +187,22 @@ do
   T.eq("they are later", #tcp.writes, 1)
   tcp.restore()
 
+  -- Adding a device unpacks the new file, while the device already there still runs the old one.
+  ShimFiles("C4Z_ROOT/example.light")["driver.xml"] = "<devicedata><version>2</version></devicedata>"
+  local deviceData, versions = C4.GetDeviceData, { [9001] = "1", [9003] = "2" }
+  C4.GetDeviceData = function(self, id, key)
+    return key == "version" and versions[id] or deviceData(self, id, key)
+  end
+  ShimSetDevices({
+    ["9001"] = { deviceName = "Old", driverFileName = light },
+    ["9003"] = { deviceName = "Added", driverFileName = light },
+  })
+  T.eq("a file one device still runs an older version of is asked about again", prepare({ light }), { light })
+  versions[9001] = "2"
+  T.eq("and not once every device runs the new one", prepare({ light }), {})
+  C4.GetDeviceData = deviceData
+  ShimFiles("C4Z_ROOT/example.light")["driver.xml"] = "<devicedata><version>1</version></devicedata>"
+
   store[light] = "old light"
   local write = C4.FileWrite
   C4.FileWrite = function(self, fh, count, data)

@@ -111,7 +111,15 @@ function UnlockC4ZRoot()
   end)
 end
 
---- Gets the version of a driver from its driver.xml file.
+--- Returns a driver version as a number. Versions are build dates, such as 20261125.
+--- @param version string|nil
+--- @return number|nil
+local function versionNumber(version)
+  return tonumber(string.match(tostring(version or ""), "^%d+$") or "")
+end
+
+--- Gets the version of a driver from its driver.xml file, or the oldest version a device of it runs, if that is older:
+--- adding a device unpacks a newer file from the driver store while the others still run the old one.
 --- @param filename string The filename of the driver.
 --- @return string|nil version The version of the driver, or nil if not found.
 function GetDriverVersion(filename)
@@ -127,7 +135,14 @@ function GetDriverVersion(filename)
     UnlockC4ZRoot()
     C4:FileSetDir("C4Z_ROOT", basename)
   end
-  return Select(ParseXml(FileRead("driver.xml")) or {}, "devicedata", "version") or nil
+  local oldest = Select(ParseXml(FileRead("driver.xml")) or {}, "devicedata", "version") or nil
+  for id in pairs(C4:GetDevicesByC4iName(filename) or {}) do
+    local running = C4:GetDeviceData(tointeger(id), "version")
+    if (versionNumber(running) or math.huge) < (versionNumber(oldest) or 0) then
+      oldest = running
+    end
+  end
+  return oldest
 end
 
 --- Writes a file in the current FileSetDir folder and reports whether it reads back. The vendored FileWrite returns
@@ -215,13 +230,6 @@ end
 
 -- The folder in a host's package where `make package` puts the drivers it embeds.
 local EMBEDDED_DIR = "c4z"
-
---- Returns a driver version as a number. Versions are build dates, such as 20261125.
---- @param version string|nil
---- @return number|nil
-local function versionNumber(version)
-  return tonumber(string.match(tostring(version or ""), "^%d+$") or "")
-end
 
 --- Returns the contents to install for a package, or nil when there is nothing to install. A store copy with no readable
 --- version is left alone unless preparing for first use.
@@ -337,9 +345,9 @@ end
 --- Director updates the project. This driver's own file goes last, because updating it reloads this driver. Leaves the
 --- current folder set to the driver store, as GetDriverVersion does.
 ---
---- Director is asked SAVE_WAIT_MS after the files are written, so that a property changed just before the install is
---- saved and not put back to its older value. One changed late in the wait, or saved slowly, still can be. A call during
---- the wait joins the update already waiting. With no device to update there is no wait.
+--- Director is asked SAVE_WAIT_MS after the files are written. A property changed late in the wait, or saved slowly, can
+--- still go back to its older value. A call during the wait joins the update already waiting. With no device to update
+--- there is no wait.
 --- @param packages DriverPackage[]
 --- @return Deferred<string[], string> installed Resolves with the files written, after Director answers each update or
 --- after this driver's own update is sent.
@@ -362,18 +370,14 @@ function InstallDrivers(packages)
     return resolve(written), written
   end
   if pendingUpdate == nil then
-    local update = { files = {}, done = deferred.new() }
-    pendingUpdate = update
-    delay(SAVE_WAIT_MS)
-      :next(function()
+    local queued = {}
+    pendingUpdate = {
+      files = queued,
+      done = delay(SAVE_WAIT_MS):next(function()
         pendingUpdate = nil
-        return updateProject(update.files)
-      end)
-      :next(function()
-        update.done:resolve(nil)
-      end, function(err)
-        update.done:reject(err)
-      end)
+        return updateProject(queued)
+      end),
+    }
   end
   local waiting = TableReverse(pendingUpdate.files)
   for _, filename in ipairs(files) do
