@@ -618,6 +618,32 @@ class ListingsTest(unittest.TestCase):
         self.assertEqual(read("hub"), "# Changelog\n\nhub changes\n")
         self.assertEqual(read("solo"), "# Changelog\n\nsolo changes\n")
 
+    def test_a_variant_with_conditions_embeds_its_listings_changelog(self):
+        root = self._repo(("solo",))
+        solo = root / "drivers" / "solo"
+        doc = Path("www") / "documentation" / "index.md"
+        (solo / doc).parent.mkdir(parents=True)
+        (solo / doc).write_text("<!-- #embed-changelog -->\n", encoding="utf-8")
+        (solo / "variants.json").write_text(
+            json.dumps(
+                {
+                    "variants": [
+                        {"suffix": "", "conditions": ["PLAIN"]},
+                        {"suffix": "pro", "conditions": ["PRO"]},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        changelog = self._changelog(root, "solo")
+        with changelog.open("a", encoding="utf-8") as f:
+            f.write("<!-- #ifdef PRO -->\npro changes\n<!-- #endif -->\n")
+        preprocess.expand_variants(root / "drivers", {"solo": changelog})
+        plain = (solo / doc).read_text(encoding="utf-8")
+        pro = (root / "drivers" / "solo_pro" / doc).read_text(encoding="utf-8")
+        self.assertIn("solo changes", plain)
+        self.assertEqual(pro, "# Changelog\n\nsolo changes\npro changes\n")
+
     def test_each_driver_gets_its_listings_product_id(self):
         root = self._repo()
         listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")

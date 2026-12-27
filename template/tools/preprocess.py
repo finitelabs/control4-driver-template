@@ -414,7 +414,9 @@ def compute_cross_product(dimensions: list[list[dict]]) -> list[dict]:
     return variants
 
 
-def expand_variants(drivers_dir: Path) -> dict[str, str]:
+def expand_variants(
+    drivers_dir: Path, changelogs: dict[str, Path] | None = None
+) -> dict[str, str]:
     """
     Expand driver template directories that contain a variants.json file.
 
@@ -429,6 +431,8 @@ def expand_variants(drivers_dir: Path) -> dict[str, str]:
 
     Args:
         drivers_dir: Path to the drivers directory in the build output
+        changelogs: The changelog `#embed-changelog` splices in, by source
+            folder; None is the repo's
 
     Returns:
         Each driver folder the expansion leaves, by the source folder it came
@@ -459,6 +463,7 @@ def expand_variants(drivers_dir: Path) -> dict[str, str]:
 
         pdf_name = variants_config.get("pdf")
         driver_name = driver_dir.name
+        changelog = (changelogs or {}).get(driver_name)
         print(f"Expanding {len(variants)} variants for {driver_name}")
 
         # Separate empty-suffix variant from the rest. Non-empty suffixes must
@@ -492,7 +497,12 @@ def expand_variants(drivers_dir: Path) -> dict[str, str]:
                     file_path = Path(root) / filename
                     replace_template_variables(file_path, variant)
                     if conditions:
-                        process_file(file_path, conditions, passthrough_unknown=True)
+                        process_file(
+                            file_path,
+                            conditions,
+                            passthrough_unknown=True,
+                            changelog=changelog,
+                        )
 
             # Write PDF marker if configured
             if pdf_name:
@@ -511,7 +521,12 @@ def expand_variants(drivers_dir: Path) -> dict[str, str]:
                     file_path = Path(root) / filename
                     replace_template_variables(file_path, empty_suffix_variant)
                     if conditions:
-                        process_file(file_path, conditions, passthrough_unknown=True)
+                        process_file(
+                            file_path,
+                            conditions,
+                            passthrough_unknown=True,
+                            changelog=changelog,
+                        )
 
             if pdf_name:
                 (driver_dir / ".variant_pdf").write_text(pdf_name, encoding="utf-8")
@@ -1122,21 +1137,31 @@ def main():
         shutil.copytree(documentation_dir, build_dir / "documentation")
 
     # Expand template variants before processing conditionals
-    sources = expand_variants(build_dir / "drivers")
-    pairs = embedded_pairs(repo_root / ".copier-answers.yml")
     listings = parse_listings(args.listings)
-    built = driver_listings(listings, sources, drivers_dir, pairs) if listings else {}
     changelogs = {
-        build_dir / "drivers" / folder: listing_changelog(repo_root, name)
-        for folder, name in built.items()
+        driver: listing_changelog(repo_root, name)
+        for name, (_, drivers) in listings.items()
+        for driver in drivers
     }
+    sources = expand_variants(build_dir / "drivers", changelogs)
+    pairs = embedded_pairs(repo_root / ".copier-answers.yml")
+    built = driver_listings(listings, sources, drivers_dir, pairs) if listings else {}
 
     packages = package_names(build_dir / "drivers", conditions)
     driver_names = sorted(packages.values())
     embedded = embedded_drivers(packages, pairs)
 
     # Copy and process src directory
-    process_directory(build_dir, conditions, driver_names, embedded, changelogs)
+    process_directory(
+        build_dir,
+        conditions,
+        driver_names,
+        embedded,
+        {
+            build_dir / "drivers" / folder: changelogs[sources[folder]]
+            for folder in built
+        },
+    )
     if listings and "DRIVERCENTRAL" in conditions:
         write_listings(build_dir, repo_root, listings, built, conditions)
 
