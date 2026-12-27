@@ -546,6 +546,13 @@ To add a DriverCentral edition beside it, an encrypted, licensed build sold on
 DriverCentral, add `drivercentral` to the copier answer `distributions`
 (`uvx copier update --trust --data 'distributions=[drivercentral, oss]'`).
 {%- endif %}
+
+### Installing Updates
+
+`InstallDrivers`, which the GitHub updater and `lib.embedded` use, writes the
+new files at once and asks Director to update the devices up to five minutes
+later. An update puts back the properties Director last saved, so the wait gives
+a recent change time to be saved. An install during the wait joins it.
 {%- if embedded_drivers.split() %}
 
 ### Embedded Drivers

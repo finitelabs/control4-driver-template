@@ -87,7 +87,8 @@ function Embedded:install()
   return installed or resolve({})
 end
 
---- Prepare selected packages before an explicit add outside lib.companions. No devices are added or bound.
+--- Prepare selected packages before an explicit add outside lib.companions. No devices are added or bound. It doesn't
+--- wait for the update of devices the project already has: a new one only needs the file.
 --- @param files string[]
 --- @return Deferred<string[], string> Files written. Rejects if a requested package is unavailable.
 function Embedded:prepare(files)
@@ -102,16 +103,21 @@ function Embedded:prepare(files)
       log:warn("Embedded: skipping %s because this driver does not embed it", tostring(file))
     end
   end
-  return InstallDrivers(packages):next(function(written)
-    UnlockC4ZRoot()
-    local store = C4:FileSetDir("C4Z_ROOT") ~= false
-    for _, file in ipairs(files) do
-      if not allowed[file] or not store or not C4:FileExists(file) then
-        return reject("Embedded: unavailable package " .. tostring(file))
-      end
-    end
-    return written
+  local installed, written = InstallDrivers(packages)
+  if written == nil then
+    return installed
+  end
+  installed:next(nil, function(reason)
+    log:warn("Embedded: could not update the drivers this driver embeds: %s", tostring(reason))
   end)
+  UnlockC4ZRoot()
+  local store = C4:FileSetDir("C4Z_ROOT") ~= false
+  for _, file in ipairs(files) do
+    if not allowed[file] or not store or not C4:FileExists(file) then
+      return reject("Embedded: unavailable package " .. tostring(file))
+    end
+  end
+  return resolve(written)
 end
 
 return Embedded:new()

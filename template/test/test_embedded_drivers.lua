@@ -170,6 +170,31 @@ do
   store[lock], bundled[lock] = nil, nil
   T.contains("a missing package rejects by name", prepare({ lock }), lock)
   C4.GetDriverFileName = getName
+
+  bundled[light], store[light] = "new light", "old light"
+  ShimFiles("C4Z_ROOT/example.light")["driver.xml"] = "<devicedata><version>1</version></devicedata>"
+  local config, tcp = C4.GetDriverConfigInfo, F.captureTcpClient()
+  -- The installs above end their wait here.
+  ShimFireTimers()
+  tcp.writes = {}
+  C4.GetDriverConfigInfo = function(self, section)
+    return section == "version" and "2" or config(self, section)
+  end
+  T.eq("a file whose devices are to be updated is ready at once", prepare({ light }), { light })
+  T.eq("with the new file in the store", store[light], "new light")
+  T.eq("and those devices not updated yet", #tcp.writes, 0)
+  ShimFireTimers()
+  T.eq("they are later", #tcp.writes, 1)
+  tcp.restore()
+
+  store[light] = "old light"
+  local write = C4.FileWrite
+  C4.FileWrite = function(self, fh, count, data)
+    return data == "new light" and -1 or write(self, fh, count, data)
+  end
+  T.contains("a file that can't be written is refused", prepare({ light }), "failed to write " .. light)
+  C4.FileWrite = write
+  C4.GetDriverConfigInfo = config
 end
 
 T.section("The hosts are read from an answer the answers file folded")
