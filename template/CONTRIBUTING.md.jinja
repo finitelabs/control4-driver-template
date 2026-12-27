@@ -248,10 +248,7 @@ with `copier update`.
 - `drivers/*/driver.xml`: driver XML configuration
 - `drivers/*/driver.c4zproj`: driver packaging manifest
 - `drivers/*/www/`: documentation and icons
-{%- if dc_pid is mapping %}
-- `resources/drivercentral/<listing>/CHANGELOG.md`, seeded by the template on
-  first render and left alone after that
-{%- else %}
+{%- if dc_pid is not mapping %}
 - `CHANGELOG.md`, seeded by the template on first render and left alone after
   that
 {%- endif %}
@@ -567,10 +564,11 @@ folder with `variants.json` sells every variant in its listing. The Makefile
 holds the map as `DC_LISTINGS`, and the DriverCentral build writes
 `dc-product.lua` into each driver's build folder, returning its listing's
 product id, which `lib.drivercentral` bundles. A build stops when a driver is in
-no listing, a listing names a folder `drivers/` doesn't have, or a host in
-`embedded_drivers` embeds a driver from another listing, whose license its
-buyers don't have. A listing can't take a name the build already uses: the
-project name, `c4z`, `docs`, `source`, `banners`, `photos` or `assets`.
+no listing, a listing has no `CHANGELOG.md` or names a folder `drivers/` doesn't
+have, or a host in `embedded_drivers` embeds a driver from another listing,
+whose license its buyers don't have. A listing can't take a name the build
+already uses: the project name, `c4z`, `docs`, `source`, `banners`, `photos` or
+`assets`.
 {%- endif %}
 
 Every DriverCentral build is packaged encrypted, `encryption="2"` on each
@@ -1111,13 +1109,15 @@ It also resolves `<!-- #embed-changelog -->`, which splices the
 the generated documentation, and `<!-- #embed <path> -->`, which splices the
 file at `<path>`, relative to the file holding the directive. Both run as a
 pre-pass, so directives inside the spliced text are still honored. A missing
-`<path>`, or an `#embed` inside an embedded file, fails the build.
+`<path>`, an `#embed` inside an embedded file, or an `#embed-changelog` outside
+`drivers/`, where a page has no listing, fails the build.
 {%- else -%}
 It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
 the generated documentation, and `<!-- #embed <path> -->`, which splices the
 file at `<path>`, relative to the file holding the directive. Both run as a
 pre-pass, so directives inside the spliced text are still honored. A missing
-`<path>`, or an `#embed` inside an embedded file, fails the build.
+`CHANGELOG.md` or `<path>`, or an `#embed` inside an embedded file, fails the
+build.
 {%- endif %}
 
 ### Variant Expansion

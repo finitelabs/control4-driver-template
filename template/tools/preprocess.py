@@ -230,7 +230,7 @@ def process_file(
                 with open(changelog_path, "r", encoding="utf-8") as cf:
                     expanded_lines.extend(cf.readlines())
             except Exception as e:
-                print(f"Error embedding changelog in {file_path}: {e}")
+                raise ValueError(f"Error embedding changelog in {file_path}: {e}")
         elif embed_match:
             rel_path = embed_match.group(1)
             embed_path = file_path.parent / rel_path

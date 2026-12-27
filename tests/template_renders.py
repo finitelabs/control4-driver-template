@@ -132,13 +132,16 @@ def add_example(name, directory):
         for embedded in [host] + names.split(","):
             if not (drivers / embedded).exists():
                 copy_example(drivers, embedded)
-    # So is a driver a dc_pid listing sells that isn't an example driver.
+    # So is a driver a dc_pid listing sells that isn't an example driver. Each listing has its own changelog.
     listings = answers(RENDERS / f"{name}.yml").get("dc_pid")
     if isinstance(listings, dict):
-        for listing in listings.values():
-            for driver in listing["drivers"]:
+        for listing, sold in listings.items():
+            for driver in sold["drivers"]:
                 if not (drivers / driver).exists():
                     copy_example(drivers, driver)
+            changelog = Path(directory) / "resources" / "drivercentral" / listing / "CHANGELOG.md"
+            changelog.parent.mkdir(parents=True, exist_ok=True)
+            changelog.write_text("# Changelog\n\n## Unreleased\n", encoding="utf-8")
     # The first host loads lib.embedded itself, any other through a module of its own, as a driver may.
     for i, host in enumerate(hosts):
         lua = HOST_LUA

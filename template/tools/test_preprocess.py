@@ -62,6 +62,12 @@ class EmbedDirectiveTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._process("<r>\n  <!-- #embed does-not-exist.xml -->\n</r>\n")
 
+    def test_missing_changelog_is_a_hard_error(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+            preprocess, "__file__", str(Path(tmp) / "tools" / "preprocess.py")
+        ), self.assertRaisesRegex(ValueError, "Error embedding changelog"):
+            self._process("<r>\n<!-- #embed-changelog -->\n</r>\n")
+
     def test_embed_changelog_is_not_swallowed_by_the_generic_handler(self):
         # #embed-changelog is a distinct directive (no space after #embed); it must
         # still resolve against the repo CHANGELOG rather than error as a missing path.
