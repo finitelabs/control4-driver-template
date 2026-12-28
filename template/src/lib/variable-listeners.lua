@@ -75,7 +75,7 @@ local started = false
 function VariableListeners.register(deviceId, variableId, callback)
   if not started then
     started = true
-    -- One arrives for every variable in the project as a controller starts.
+    -- One arrives for every variable any device adds.
     OSE.suppressDebug.OnVariableAdded = true
     OSE.OnVariableAdded = function(event)
       local device = tointeger(string.match(event, '<param name="iddevice" type="ulong">(%d+)</param>'))

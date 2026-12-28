@@ -435,6 +435,27 @@ do
   T.eq("persisted", persist:get("thermostat_scale"), { letter = "F", chosen = true })
 end
 
+T.section("SCALE added back is listened to again, and the F it starts with is no choice")
+do
+  online("C")
+  local listen, again = C4.RegisterVariableListener, 0
+  function C4:RegisterVariableListener(deviceId, variableId)
+    again = again + 1
+    OnWatchedVariableChanged(deviceId, variableId, "F")
+    return true
+  end
+  OnSystemEvent(
+    string.format(
+      '<c4soap async="1" name="OnVariableAdded" result="0"><param name="iddevice" type="ulong">%d</param>'
+        .. '<param name="idvariable" type="ulong">1100</param></c4soap>',
+      PROXY_DEVICE
+    )
+  )
+  C4.RegisterVariableListener = listen
+  T.eq("listened to again", again, 1)
+  T.eq("the scale stays", { #told("SCALE_CHANGED"), persist:get("thermostat_scale").letter }, { 0, "C" })
+end
+
 --- A device whose own unit is Fahrenheit: whole-degree setpoints, handed to the library in Celsius.
 --- @param reportScale "C"|"F"|nil
 local function fahrenheitDevice(reportScale)
