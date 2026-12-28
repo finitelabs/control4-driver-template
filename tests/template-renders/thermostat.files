@@ -56,6 +56,7 @@ src/lib/thermostat/types.lua
 src/lib/update-settings.lua
 src/lib/utils.lua
 src/lib/values.lua
+src/lib/variable-listeners.lua
 test/c4_fixtures.lua
 test/c4_shim.lua
 test/dc_cloud.lua
@@ -92,6 +93,7 @@ test/test_thermostat_conformance.lua
 test/test_update_settings.lua
 test/test_url_json.lua
 test/test_values.lua
+test/test_variable_listeners.lua
 test/test_websocket.lua
 test/testlib.lua
 test/thermostat_conformance.lua
@@ -99,6 +101,7 @@ test/thermostat_drivers.lua
 test/thermostat_proxy_fake.lua
 test/thermostat_rig.lua
 test/values_harness.lua
+test/variable_fake.lua
 tools/check-loads.lua
 tools/deps.py
 tools/docs.py
