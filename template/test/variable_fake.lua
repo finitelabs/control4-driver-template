@@ -1,7 +1,8 @@
 -- Other devices' variables as Director treats them, as measured on a controller (OS 4.3.0), for the tests of what a
 -- driver hears. A listener hears the value as it registers, then each change. A variable taken away and added back
--- fires OnVariableAdded while it is still empty, then holds its value. Its old listener hears nothing more, and a new
--- one is refused until the old one is let go. A listener for a variable that isn't there is refused.
+-- fires OnVariableAdded while it is still empty, then holds its value; one of a rebuilt proxy already holds its value.
+-- Its old listener hears nothing more, and a new one is refused until the old one is let go. A listener for a variable
+-- that isn't there is refused.
 
 local Fake = {}
 
@@ -58,12 +59,12 @@ function Fake.install(devices)
     end
   end
 
-  --- A device adds a variable, or takes it away and adds it back.
-  --- @param value string What it holds once added.
-  function director.add(deviceId, variableId, value)
+  --- A variable is added, or taken away and added back.
+  --- @param value string What it holds as OnVariableAdded fires.
+  local function added(deviceId, variableId, value)
     local variables = devices[deviceId].variables
     local old = variables[tostring(variableId)]
-    variables[tostring(variableId)] = { name = old and old.name or ("VAR" .. variableId), value = "" }
+    variables[tostring(variableId)] = { name = old and old.name or ("VAR" .. variableId), value = value }
     hears[key(deviceId, variableId)] = nil
     if events[C4SystemEvents.OnVariableAdded] then
       OnSystemEvent(
@@ -75,7 +76,19 @@ function Fake.install(devices)
         )
       )
     end
+  end
+
+  --- A driver adds its own variable, or deletes it and adds it back.
+  --- @param value string What it holds once added.
+  function director.add(deviceId, variableId, value)
+    added(deviceId, variableId, "")
     director.set(deviceId, variableId, value)
+  end
+
+  --- Director rebuilds a proxy, and with it the variable.
+  --- @param value string What it holds until its driver reports.
+  function director.rebuild(deviceId, variableId, value)
+    added(deviceId, variableId, value)
   end
 
   return director

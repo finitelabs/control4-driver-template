@@ -20,16 +20,16 @@ VariableListeners.HOLD_MS = 60 * 1000
 --- @type table<function, function>
 local standsFor = setmetatable({}, { __mode = "k" })
 
---- Whether a value may only be a placeholder: a variable is empty as it is added, and a thermostat's proxy reads 0
---- until its driver reports.
+--- Whether the value a variable holds as it is added may only be a placeholder: a driver's own is empty until its
+--- value follows, and a thermostat's proxy reads 0 until its driver reports.
 --- @param value string|nil
 --- @return boolean
 local function isPlaceholder(value)
   return IsEmpty(value) or tonumber(value) == 0
 end
 
---- Listen again to a variable that was added back. Its callback hears the first real value, or whatever the variable
---- holds after `HOLD_MS`.
+--- Listen again to a variable that was added back. Its callback hears the value it comes back with, unless that may be
+--- a placeholder: then the next change, or whatever the variable holds after `HOLD_MS`.
 --- @param deviceId integer
 --- @param variableId integer
 local function renew(deviceId, variableId)
@@ -41,6 +41,7 @@ local function renew(deviceId, variableId)
   local timerName = string.format("VariableListener::%d:%d", deviceId, variableId)
 
   local waiting, held
+  local registered = false
   --- @param value string|nil
   local function deliver(value)
     CancelTimer(timerName)
@@ -49,7 +50,7 @@ local function renew(deviceId, variableId)
   end
   waiting = function(_, _, value)
     held = value
-    if not isPlaceholder(value) then
+    if registered or not isPlaceholder(value) then
       deliver(value)
     end
   end
@@ -63,6 +64,7 @@ local function renew(deviceId, variableId)
     end
   end)
   RegisterVariableListener(deviceId, variableId, waiting)
+  registered = true
 end
 
 local started = false
@@ -75,7 +77,7 @@ local started = false
 function VariableListeners.register(deviceId, variableId, callback)
   if not started then
     started = true
-    -- One arrives for every variable in the project as a controller starts.
+    -- One arrives for every variable any device adds.
     OSE.suppressDebug.OnVariableAdded = true
     OSE.OnVariableAdded = function(event)
       local device = tointeger(string.match(event, '<param name="iddevice" type="ulong">(%d+)</param>'))
