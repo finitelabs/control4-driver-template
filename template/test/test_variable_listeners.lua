@@ -68,6 +68,15 @@ do
   T.eq("and changes are heard after it", heard[4], "23")
 end
 
+T.section("A variable that is blank once it is back")
+do
+  local heard = hear(DOOR, STATE)
+  director.add(DOOR, STATE, "")
+  T.eq("the blank isn't heard at first", #heard, 0)
+  ShimFireTimers(string.format("VariableListener::%d:%d", DOOR, STATE))
+  T.eq("but is once the wait is over", { #heard, heard[1] }, { 1, "" })
+end
+
 T.section("A variable that isn't there yet")
 do
   local heard = hear(DOOR, 1002)
