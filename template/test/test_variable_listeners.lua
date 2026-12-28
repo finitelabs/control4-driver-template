@@ -48,10 +48,17 @@ do
   T.eq("after a second update too, an emptied variable included", { heard[4], heard[5] }, { "Partial", "" })
 end
 
+T.section("A driver's own variable comes back as 0")
+do
+  local heard = hear(DOOR, STATE)
+  director.add(DOOR, STATE, "0")
+  T.eq("the 0 is heard at once, and not the empty value before it", { #heard, heard[1] }, { 1, "0" })
+end
+
 T.section("A thermostat's proxy reads 0 until its driver reports")
 do
   local heard = hear(THERMOSTAT, TEMPERATURE)
-  director.add(THERMOSTAT, TEMPERATURE, "0")
+  director.rebuild(THERMOSTAT, TEMPERATURE, "0")
   T.eq("the 0 isn't heard", #heard, 0)
   director.set(THERMOSTAT, TEMPERATURE, "22")
   T.eq("the temperature is", heard[1], "22")
@@ -60,8 +67,8 @@ do
   ShimFireTimers(HOLD)
   T.eq("nothing waits any longer", #heard, 2)
 
-  director.add(THERMOSTAT, TEMPERATURE, "0")
-  director.add(THERMOSTAT, TEMPERATURE, "0")
+  director.rebuild(THERMOSTAT, TEMPERATURE, "0")
+  director.rebuild(THERMOSTAT, TEMPERATURE, "0")
   ShimFireTimers(HOLD)
   T.eq("a 0 that stays is taken in the end, once", { #heard, heard[3] }, { 3, "0" })
   director.set(THERMOSTAT, TEMPERATURE, "23")
@@ -95,7 +102,7 @@ do
   T.falsy("and so is one nothing listens to any more", director.listening(DOOR, STATE))
 
   local heard = hear(THERMOSTAT, TEMPERATURE)
-  director.add(THERMOSTAT, TEMPERATURE, "0")
+  director.rebuild(THERMOSTAT, TEMPERATURE, "0")
   UnregisterVariableListener(THERMOSTAT, TEMPERATURE)
   ShimFireTimers(HOLD)
   T.eq("one let go while it waits hears nothing", #heard, 0)

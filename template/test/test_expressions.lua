@@ -689,7 +689,7 @@ do
     engine:subscribeExpression("warm")
     ShimFireTimers("ExprDebounce::warm")
     recomputed.warm = 0
-    director.add(600, 1131, "0")
+    director.rebuild(600, 1131, "0")
     ShimFireTimers("ExprDebounce::warm")
     T.eq("the placeholder it comes back with recomputes nothing", recomputed.warm, 0)
     director.set(600, 1131, "22")
