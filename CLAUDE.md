@@ -170,7 +170,7 @@ Only the SVGs draw a listing's own product card: the Sketch file has one card.
 
 **Only `.jinja` files have their contents rendered**, with the suffix stripped on
 the way out — currently `Makefile`, `CONTRIBUTING.md`, `CHANGELOG.md`,
-`.env.default`, `src/lib/drivercentral.lua`, the build, stale and
+`.env.default`, the build, stale and
 release-PR label workflows, `tools/github-setup`, `tools/package.py` and
 `tools/test_package.py`, the
 DriverCentral marketing pages under `resources/drivercentral/`, and the
