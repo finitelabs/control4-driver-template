@@ -758,9 +758,8 @@ def write_listings(
     """
     What the DriverCentral build makes for each listing:
     build/<build>/listings/<listing>.md, the listing's changelog as the build
-    shows it, for its Revisions tab; build/<build>/listings.json, the built
-    driver folders each listing sells; and dc-product.lua in each driver's
-    folder, returning its listing's product id, which lib.drivercentral bundles.
+    shows it, for its Revisions tab; and build/<build>/listings.json, the built
+    driver folders each listing sells.
     """
     listing_dir = build_dir / "listings"
     listing_dir.mkdir(parents=True)
@@ -779,10 +778,36 @@ def write_listings(
         + "\n",
         encoding="utf-8",
     )
-    for folder, name in built.items():
-        (build_dir / "drivers" / folder / "dc-product.lua").write_text(
-            f"return {listings[name][0]}\n", encoding="utf-8"
+
+
+PRODUCT_ID = "__DC_PRODUCT_ID__"
+
+
+def write_product_ids(build_dir: Path, product_ids: dict[str, int]) -> None:
+    """
+    Move the build's src/lib/drivercentral.lua into each driver's folder, with
+    the driver's DriverCentral product id in place of PRODUCT_ID. No shared copy
+    is left, so a driver can only bundle its own.
+
+    Args:
+        build_dir: Build directory
+        product_ids: Each built driver folder's product id
+
+    Raises:
+        ValueError: the file doesn't hold PRODUCT_ID exactly once
+    """
+    shared = build_dir / "src" / "lib" / "drivercentral.lua"
+    source = shared.read_text(encoding="utf-8")
+    if source.count(PRODUCT_ID) != 1:
+        raise ValueError(
+            f"src/lib/drivercentral.lua must hold {PRODUCT_ID} once, for the"
+            " build to write the product id in"
         )
+    for folder, product_id in product_ids.items():
+        own = build_dir / "drivers" / folder / "lib" / "drivercentral.lua"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text(source.replace(PRODUCT_ID, str(product_id)), encoding="utf-8")
+    shared.unlink()
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -1092,7 +1117,14 @@ def main():
         default="",
         help="The DriverCentral listings, as the Makefile's DC_LISTINGS holds them",
     )
+    parser.add_argument(
+        "--product-id",
+        type=int,
+        help="The DriverCentral product id of a repo without listings",
+    )
     args = parser.parse_args()
+    if args.drivercentral and not args.listings and args.product_id is None:
+        parser.error("--drivercentral needs --product-id or --listings")
 
     if args.check_secrets:
         sys.exit(check_build_secrets(Path(__file__).parent.parent))
@@ -1162,8 +1194,16 @@ def main():
             for folder in built
         },
     )
-    if listings and "DRIVERCENTRAL" in conditions:
-        write_listings(build_dir, repo_root, listings, built, conditions)
+    if "DRIVERCENTRAL" in conditions:
+        if listings:
+            write_listings(build_dir, repo_root, listings, built, conditions)
+        write_product_ids(
+            build_dir,
+            {
+                folder: listings[built[folder]][0] if listings else args.product_id
+                for folder in sources
+            },
+        )
 
     add_shared_doc_images(
         build_dir, repo_root / "resources" / "documentation" / "images"

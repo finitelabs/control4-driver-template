@@ -137,10 +137,11 @@ with `DISTRIBUTIONS := oss` in `Makefile.local`.
 `check-distributions` stops any build that leaves out `oss`, since releases are
 built from it, and the `narrowed` build check covers both cases. A tag build
 (`REQUIRE_SECRETS`) needs only the secrets whose placeholder its own built files
-hold. `dc_pid` names the DriverCentral product and renders into
-`src/lib/drivercentral.lua`. As a map of listings it is a repo sold as several
-products: the Makefile holds it as `DC_LISTINGS`, `preprocess.py` writes each
-DriverCentral driver's `dc-product.lua`, and `_exclude` drops the flat
+hold. `dc_pid` names the DriverCentral product: the Makefile holds it as
+`DC_PRODUCT_ID`, and `preprocess.py` writes it over `__DC_PRODUCT_ID__` in each
+DriverCentral driver's own copy of `lib/drivercentral.lua`. As a map of listings
+it is a repo sold as several products: the Makefile holds it as `DC_LISTINGS`,
+each driver gets its listing's id, and `_exclude` drops the flat
 `resources/drivercentral/` set, since each listing keeps its own in
 `resources/drivercentral/<listing>/`; the `dc-listings` render covers it.
 

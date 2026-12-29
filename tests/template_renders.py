@@ -328,7 +328,7 @@ def check_build_secrets(data, directory):
         oss_only = run(["--oss"], REQUIRE_SECRETS="1", CI_SECRET_D="set")
         if oss_only.returncode != 0:
             problems.append(f"REQUIRE_SECRETS failed an OSS build on a DriverCentral-only secret: {oss_only.stderr.strip()}")
-        dc = run(["--drivercentral"], REQUIRE_SECRETS="1", CI_SECRET_D="set")
+        dc = run(["--drivercentral", "--product-id", "1"], REQUIRE_SECRETS="1", CI_SECRET_D="set")
         if dc.returncode == 0 or "CI_SECRET_E" not in dc.stderr + dc.stdout:
             problems.append("REQUIRE_SECRETS passed a DriverCentral build with CI_SECRET_E missing")
         if "/.env" not in (render_copy / ".gitignore").read_text().splitlines():
@@ -389,23 +389,33 @@ def check_icon_source(data, directory):
 
 
 def check_product_id(data, directory):
-    """One product's id renders into lib.drivercentral. Several listings' reach the Makefile's DC_LISTINGS, which
-    preprocess.py turns into each built driver's dc-product, and lib.drivercentral reads that."""
-    lines = (Path(directory) / "src" / "lib" / "drivercentral.lua").read_text(encoding="utf-8").splitlines()
-    listings = data.get("dc_pid", 0)
-    if not isinstance(listings, dict):
-        want = int(listings)
-        if f"DriverCentral.PRODUCT_ID = {want}" not in lines:
-            return [f"src/lib/drivercentral.lua does not set DriverCentral.PRODUCT_ID = {want}"]
+    """The dc_pid answer reaches the Makefile, as one product's DC_PRODUCT_ID or several listings' DC_LISTINGS, and a
+    DriverCentral build writes one product's id into each driver's lib.drivercentral. build_checks.py's listings check
+    covers several's."""
+    if not data["drivercentral"]:
         return []
-    problems = []
-    if 'local hasProduct, productId = pcall(require, "dc-product")' not in lines:
-        problems.append("src/lib/drivercentral.lua does not read its product id from dc-product")
-    want = " ".join(f"{name}={listing['pid']}:{','.join(listing['drivers'])}" for name, listing in listings.items())
     makefile = (Path(directory) / "Makefile").read_text(encoding="utf-8").splitlines()
-    if f"DC_LISTINGS   := {want}" not in makefile:
-        problems.append(f"the Makefile does not set DC_LISTINGS := {want}")
-    return problems
+    answer = data.get("dc_pid", 0)
+    if isinstance(answer, dict):
+        want = " ".join(f"{name}={listing['pid']}:{','.join(listing['drivers'])}" for name, listing in answer.items())
+        want = f"DC_LISTINGS   := {want}"
+        return [] if want in makefile else [f"the Makefile does not set {want}"]
+    if f"DC_PRODUCT_ID := {answer}" not in makefile:
+        return [f"the Makefile does not set DC_PRODUCT_ID := {answer}"]
+    with tempfile.TemporaryDirectory() as tmp:
+        render_copy = Path(tmp) / "render"
+        shutil.copytree(directory, render_copy, symlinks=True)
+        probe = render_copy / "drivers" / "probe"
+        probe.mkdir(parents=True, exist_ok=True)
+        (probe / "driver.lua").write_text("", encoding="utf-8")
+        built = subprocess.run(["make", "preprocess"], cwd=render_copy, capture_output=True, text=True)
+        if built.returncode != 0:
+            return [f"make preprocess fails on the render: {built.stderr.strip()}"]
+        own = render_copy / "build" / "drivercentral" / "drivers" / "probe" / "lib" / "drivercentral.lua"
+        line = f'DriverCentral.PRODUCT_ID = tonumber("{answer}") or 0'
+        if not own.exists() or line not in own.read_text(encoding="utf-8").splitlines():
+            return [f"the DriverCentral build's lib.drivercentral does not set {line}"]
+    return []
 
 
 def render_texts(root):

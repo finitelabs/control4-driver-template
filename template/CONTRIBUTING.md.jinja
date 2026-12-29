@@ -542,7 +542,9 @@ leaves it out stops with an error.
 The DriverCentral build reports to DriverCentral as the product named by the
 `dc_pid` answer in `.copier-answers.yml`. It is 0 until the product exists in
 DriverCentral's vendor panel. Setting it and running `copier update` is all a
-repo needs before its first DriverCentral upload.
+repo needs before its first DriverCentral upload. The Makefile holds it, and the
+DriverCentral build gives each driver its own copy of `lib/drivercentral.lua`
+with the id in place of `__DC_PRODUCT_ID__`. The source and the tests have 0.
 {%- if dc_pid is mapping %}
 
 This repo sells its drivers as several products, so `dc_pid` is a map of
@@ -561,14 +563,12 @@ dc_pid:
 
 Every driver sells in exactly one listing, since a `.c4z` is one product, and a
 folder with `variants.json` sells every variant in its listing. The Makefile
-holds the map as `DC_LISTINGS`, and the DriverCentral build writes
-`dc-product.lua` into each driver's build folder, returning its listing's
-product id, which `lib.drivercentral` bundles. A build stops when a driver is in
-no listing, a listing has no `CHANGELOG.md` or names a folder `drivers/` doesn't
-have, or a host in `embedded_drivers` embeds a driver from another listing,
-whose license its buyers don't have. A listing can't take a name the build
-already uses: the project name, `c4z`, `docs`, `source`, `banners`, `photos` or
-`assets`.
+holds the map as `DC_LISTINGS`, and each driver's `lib/drivercentral.lua` gets
+its listing's product id. A build stops when a driver is in no listing, a
+listing has no `CHANGELOG.md` or names a folder `drivers/` doesn't have, or a
+host in `embedded_drivers` embeds a driver from another listing, whose license
+its buyers don't have. A listing can't take a name the build already uses: the
+project name, `c4z`, `docs`, `source`, `banners`, `photos` or `assets`.
 {%- endif %}
 
 Every DriverCentral build is packaged encrypted, `encryption="2"` on each

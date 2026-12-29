@@ -10,16 +10,10 @@ require("drivers-common-public.global.timer")
 --- @field _timer? userdata
 local DriverCentral = { _licensed = true, _zeros = 0 }
 
-{% if dc_pid is mapping -%}
---- The product's id in DriverCentral's vendor panel; 0 until the product exists. The repo sells several products, one
---- per listing in its `dc_pid` answer, so the DriverCentral build writes each driver's own into the module `dc-product`
---- in that driver's build folder, which bundles it. Only a built driver has one: elsewhere, as in the tests, it is 0.
-local hasProduct, productId = pcall(require, "dc-product")
-DriverCentral.PRODUCT_ID = hasProduct and productId or 0
-{% else -%}
---- The product's id in DriverCentral's vendor panel, from the repo's `dc_pid` answer; 0 until the product exists.
-DriverCentral.PRODUCT_ID = {{ dc_pid }}
-{% endif %}
+--- The product's id in DriverCentral's vendor panel; 0 until the product exists. The DriverCentral build gives each
+--- driver a copy of this file with its id from the repo's `dc_pid` answer; it is 0 in the source, as in the tests.
+DriverCentral.PRODUCT_ID = tonumber("__DC_PRODUCT_ID__") or 0
+
 --- The Driver Status a driver shows while the gate holds it stopped.
 DriverCentral.UNLICENSED_STATUS = "No active license"
 

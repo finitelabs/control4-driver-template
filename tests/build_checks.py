@@ -853,13 +853,12 @@ def listings(render):
                 problems.append(f"the build lists no driver for the {name} listing")
             want = set()
             for driver in built:
-                product = driver / "dc-product.lua"
-                if not product.exists() or product.read_text(encoding="utf-8") != f"return {listing['pid']}\n":
-                    problems.append(f"the DriverCentral build of {driver.name} has no dc-product returning {listing['pid']}")
-                if 'Module "dc-product"' not in (driver / "squishy").read_text(encoding="utf-8"):
-                    problems.append(f"the DriverCentral build of {driver.name} doesn't bundle dc-product")
-                if (render / "build" / "oss" / "drivers" / driver.name / "dc-product.lua").exists():
-                    problems.append(f"the oss build of {driver.name} has a dc-product")
+                own = driver / "lib" / "drivercentral.lua"
+                line = f'DriverCentral.PRODUCT_ID = tonumber("{listing["pid"]}") or 0'
+                if not own.exists() or line not in own.read_text(encoding="utf-8").splitlines():
+                    problems.append(f"the DriverCentral build of {driver.name} does not set {line}")
+                if 'Module "lib.drivercentral" "./lib/drivercentral.lua"' not in (driver / "squishy").read_text(encoding="utf-8"):
+                    problems.append(f"the DriverCentral build of {driver.name} doesn't bundle its own lib.drivercentral")
                 archive = ElementTree.parse(driver / "driver.c4zproj").getroot().get("name") + ".c4z"
                 want.add(f"c4z/{archive}")
             upload = dist / f"{name}.zip"

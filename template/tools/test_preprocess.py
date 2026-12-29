@@ -644,7 +644,7 @@ class ListingsTest(unittest.TestCase):
         self.assertIn("solo changes", plain)
         self.assertEqual(pro, "# Changelog\n\nsolo changes\npro changes\n")
 
-    def test_each_driver_gets_its_listings_product_id(self):
+    def test_each_listing_gets_its_changelog_and_drivers(self):
         root = self._repo()
         listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
         built = {"hub": "hub", "hub_light": "hub", "solo": "solo"}
@@ -662,13 +662,29 @@ class ListingsTest(unittest.TestCase):
             "solo changes", (out / "listings" / "solo.md").read_text(encoding="utf-8")
         )
 
-        def product(name):
-            return (out / "drivers" / name / "dc-product.lua").read_text(
-                encoding="utf-8"
+    def test_each_driver_gets_its_product_id(self):
+        out = self._repo() / "build" / "drivercentral"
+        ids = {"hub": 12, "solo": 34}
+        for name in ids:
+            (out / "drivers" / name).mkdir(parents=True)
+        shared = out / "src" / "lib" / "drivercentral.lua"
+        shared.parent.mkdir(parents=True)
+        shared.write_text('ID = tonumber("__DC_PRODUCT_ID__") or 0\n', encoding="utf-8")
+        preprocess.write_product_ids(out, ids)
+        for name, product_id in ids.items():
+            own = out / "drivers" / name / "lib" / "drivercentral.lua"
+            self.assertEqual(
+                own.read_text(encoding="utf-8"), f'ID = tonumber("{product_id}") or 0\n'
             )
+        self.assertFalse(shared.exists())
 
-        self.assertEqual(product("hub_light"), "return 12\n")
-        self.assertEqual(product("solo"), "return 34\n")
+    def test_a_lost_product_id_placeholder_stops_the_build(self):
+        out = self._repo() / "build" / "drivercentral"
+        shared = out / "src" / "lib" / "drivercentral.lua"
+        shared.parent.mkdir(parents=True)
+        shared.write_text("ID = 0\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "must hold __DC_PRODUCT_ID__ once"):
+            preprocess.write_product_ids(out, {"hub": 12})
 
 
 if __name__ == "__main__":

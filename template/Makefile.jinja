@@ -8,6 +8,9 @@ README_DRIVER := {{ readme_driver_slug }}
 # The DriverCentral listings, from the dc_pid answer: each <listing>=<product id>:<driver>[,<driver>...], the drivers/
 # folders it sells. preprocess.py gives each driver its listing's product id and changelog.
 DC_LISTINGS   := {% for name, listing in dc_pid.items() %}{{ name }}={{ listing.pid }}:{{ listing.drivers | join(',') }}{% if not loop.last %} {% endif %}{% endfor %}
+{%- elif drivercentral %}
+# The DriverCentral product id, from the dc_pid answer. preprocess.py writes it into each driver's lib.drivercentral.
+DC_PRODUCT_ID := {{ dc_pid }}
 {%- endif %}
 # A new repo has no driver until its first lands, and builds and verifies nothing.
 DRIVERS       := $(wildcard drivers/*/driver.xml)
@@ -200,7 +203,7 @@ check-distributions:
 .PHONY: preprocess
 preprocess: check-distributions ## Run preprocessor for all distributions
 	@for build in $(DISTRIBUTIONS); do \
-		./tools/preprocess.py --$$build{% if dc_pid is mapping %} --listings "$(DC_LISTINGS)"{% endif %} || exit 1; \
+		./tools/preprocess.py --$$build{% if dc_pid is mapping %} --listings "$(DC_LISTINGS)"{% elif drivercentral %} --product-id "$(DC_PRODUCT_ID)"{% endif %} || exit 1; \
 	done
 
 # ─── Squishy ──────────────────────────────────────────────────────────────────
