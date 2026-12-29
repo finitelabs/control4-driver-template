@@ -42,6 +42,7 @@ src/lib/support-code.lua
 src/lib/update-settings.lua
 src/lib/utils.lua
 src/lib/values.lua
+src/lib/variable-listeners.lua
 test/c4_fixtures.lua
 test/c4_shim.lua
 test/dc_cloud.lua
@@ -77,9 +78,11 @@ test/test_table_merge.lua
 test/test_update_settings.lua
 test/test_url_json.lua
 test/test_values.lua
+test/test_variable_listeners.lua
 test/test_websocket.lua
 test/testlib.lua
 test/values_harness.lua
+test/variable_fake.lua
 tools/check-loads.lua
 tools/deps.py
 tools/docs.py
