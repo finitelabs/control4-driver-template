@@ -151,10 +151,11 @@ def process_file(
         return
 
     # Regular expressions for different file types
-    xml_ifdef_pattern = re.compile(r"^\s*<!--\s*#ifdef\s+(\w+)\s*-->\s*$")
-    xml_ifndef_pattern = re.compile(r"^\s*<!--\s*#ifndef\s+(\w+)\s*-->\s*$")
-    xml_else_pattern = re.compile(r"^\s*<!--\s*#else\s*-->\s*$")
-    xml_endif_pattern = re.compile(r"^\s*<!--\s*#endif\s*-->\s*$")
+    # The pipes let a directive be a Markdown table row, as any other line would end the table.
+    xml_ifdef_pattern = re.compile(r"^[\s|]*<!--\s*#ifdef\s+(\w+)\s*-->[\s|]*$")
+    xml_ifndef_pattern = re.compile(r"^[\s|]*<!--\s*#ifndef\s+(\w+)\s*-->[\s|]*$")
+    xml_else_pattern = re.compile(r"^[\s|]*<!--\s*#else\s*-->[\s|]*$")
+    xml_endif_pattern = re.compile(r"^[\s|]*<!--\s*#endif\s*-->[\s|]*$")
 
     lua_ifdef_pattern = re.compile(r"^\s*--\s*#ifdef\s+(\w+)\s*$")
     lua_ifndef_pattern = re.compile(r"^\s*--\s*#ifndef\s+(\w+)\s*$")

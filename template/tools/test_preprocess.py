@@ -242,6 +242,31 @@ class DirectiveGapsTest(unittest.TestCase):
             self._process(doc, {"OSS"}, name="driver.xml"), "<a/>\n\n\n<c/>\n"
         )
 
+    def test_a_directive_in_a_table_row_leaves_the_table_whole(self):
+        doc = (
+            "| Property | Use |\n"
+            "| -------- | --- |\n"
+            "| <!-- #ifdef DRIVERCENTRAL --> | |\n"
+            "| License | a |\n"
+            "| <!-- #else --> | |\n"
+            "| Channel | b |\n"
+            "| <!-- #endif --> | |\n"
+            "| Version | c |\n"
+            "| <!-- #ifndef OSS --> | |\n"
+            "| Code | d |\n"
+            "| <!-- #endif --> | |\n"
+            "\nAfter.\n"
+        )
+        head = "| Property | Use |\n| -------- | --- |\n"
+        self.assertEqual(
+            self._process(doc, {"OSS"}),
+            head + "| Channel | b |\n| Version | c |\n\nAfter.\n",
+        )
+        self.assertEqual(
+            self._process(doc, {"DRIVERCENTRAL"}),
+            head + "| License | a |\n| Version | c |\n| Code | d |\n\nAfter.\n",
+        )
+
 
 class PackagedDriverNamesTest(unittest.TestCase):
     def _drivers(self, projects):

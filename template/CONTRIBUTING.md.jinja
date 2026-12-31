@@ -1048,6 +1048,17 @@ DRIVER_GITHUB_REPO = "{{ github_org }}/{{ project_name }}"
 ```
 {%- endif %}
 
+In a Markdown table, a directive takes a row of its own, with the other cells
+empty, since any other line ends the table:
+
+```markdown
+| Property            | Description                    |
+| ------------------- | ------------------------------ |
+| <!-- #ifdef OSS --> |                                |
+| Update Channel      | Which releases an update takes |
+| <!-- #endif -->     |                                |
+```
+
 It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
 the generated documentation, and `<!-- #embed <path> -->`, which splices the
 file at `<path>`, relative to the file holding the directive. Both run as a
