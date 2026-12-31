@@ -156,6 +156,14 @@ def process_file(
     xml_else_pattern = re.compile(r"^\s*<!--\s*#else\s*-->\s*$")
     xml_endif_pattern = re.compile(r"^\s*<!--\s*#endif\s*-->\s*$")
 
+    # A Markdown table row that holds only a directive, as any other line would end the table
+    row_ifdef_pattern = re.compile(r"^\s*\|\s*<!--\s*#ifdef\s+(\w+)\s*-->[\s|]*\|\s*$")
+    row_ifndef_pattern = re.compile(
+        r"^\s*\|\s*<!--\s*#ifndef\s+(\w+)\s*-->[\s|]*\|\s*$"
+    )
+    row_else_pattern = re.compile(r"^\s*\|\s*<!--\s*#else\s*-->[\s|]*\|\s*$")
+    row_endif_pattern = re.compile(r"^\s*\|\s*<!--\s*#endif\s*-->[\s|]*\|\s*$")
+
     lua_ifdef_pattern = re.compile(r"^\s*--\s*#ifdef\s+(\w+)\s*$")
     lua_ifndef_pattern = re.compile(r"^\s*--\s*#ifndef\s+(\w+)\s*$")
     lua_else_pattern = re.compile(r"^\s*--\s*#else\s*$")
@@ -190,24 +198,28 @@ def process_file(
 
     ifdef_patterns = [
         xml_ifdef_pattern,
+        row_ifdef_pattern,
         lua_ifdef_pattern,
         slash_ifdef_pattern,
         generic_ifdef_pattern,
     ]
     ifndef_patterns = [
         xml_ifndef_pattern,
+        row_ifndef_pattern,
         lua_ifndef_pattern,
         slash_ifndef_pattern,
         generic_ifndef_pattern,
     ]
     else_patterns = [
         xml_else_pattern,
+        row_else_pattern,
         lua_else_pattern,
         slash_else_pattern,
         generic_else_pattern,
     ]
     endif_patterns = [
         xml_endif_pattern,
+        row_endif_pattern,
         lua_endif_pattern,
         slash_endif_pattern,
         generic_endif_pattern,

@@ -1048,11 +1048,22 @@ DRIVER_GITHUB_REPO = "{{ github_org }}/{{ project_name }}"
 ```
 {%- endif %}
 
-It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
-the generated documentation, and `<!-- #embed <path> -->`, which splices the
-file at `<path>`, relative to the file holding the directive. Both run as a
-pre-pass, so directives inside the spliced text are still honored. A missing
-`<path>`, or an `#embed` inside an embedded file, fails the build.
+In a Markdown table, a directive takes a row of its own, with the other cells
+empty, since any other line ends the table:
+
+```markdown
+| Property            | Description                    |
+| ------------------- | ------------------------------ |
+| <!-- #ifdef OSS --> |                                |
+| Update Channel      | Which releases an update takes |
+| <!-- #endif -->     |                                |
+```
+
+The script also resolves `<!-- #embed-changelog -->`, which splices
+`CHANGELOG.md` into the generated documentation, and `<!-- #embed <path> -->`,
+which splices the file at `<path>`, relative to the file holding the directive.
+Both run as a pre-pass, so directives inside the spliced text are still honored.
+A missing `<path>`, or an `#embed` inside an embedded file, fails the build.
 
 ### Variant Expansion
 
