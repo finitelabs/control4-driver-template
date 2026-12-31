@@ -1059,11 +1059,11 @@ empty, since any other line ends the table:
 | <!-- #endif -->     |                                |
 ```
 
-It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
-the generated documentation, and `<!-- #embed <path> -->`, which splices the
-file at `<path>`, relative to the file holding the directive. Both run as a
-pre-pass, so directives inside the spliced text are still honored. A missing
-`<path>`, or an `#embed` inside an embedded file, fails the build.
+The script also resolves `<!-- #embed-changelog -->`, which splices
+`CHANGELOG.md` into the generated documentation, and `<!-- #embed <path> -->`,
+which splices the file at `<path>`, relative to the file holding the directive.
+Both run as a pre-pass, so directives inside the spliced text are still honored.
+A missing `<path>`, or an `#embed` inside an embedded file, fails the build.
 
 ### Variant Expansion
 
