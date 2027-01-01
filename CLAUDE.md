@@ -137,8 +137,13 @@ with `DISTRIBUTIONS := oss` in `Makefile.local`.
 `check-distributions` stops any build that leaves out `oss`, since releases are
 built from it, and the `narrowed` build check covers both cases. A tag build
 (`REQUIRE_SECRETS`) needs only the secrets whose placeholder its own built files
-hold. `dc_pid` names the DriverCentral product and renders into
-`src/lib/drivercentral.lua`.
+hold. `dc_pid` names the DriverCentral product: the Makefile holds it as
+`DC_PRODUCT_ID`, and `preprocess.py` writes it over `__DC_PRODUCT_ID__` in each
+DriverCentral driver's own copy of `lib/drivercentral.lua`. As a map of listings
+it is a repo sold as several products: the Makefile holds it as `DC_LISTINGS`,
+each driver gets its listing's id, and `_exclude` drops the flat
+`resources/drivercentral/` set, since each listing keeps its own in
+`resources/drivercentral/<listing>/`; the `dc-listings` render covers it.
 
 `_skip_if_exists` holds `CHANGELOG.md`, `src/constants.lua`, `.env.default`,
 `resources/Driver Icons.sketch`, `resources/icons/**` and `resources/drivercentral/**` except
@@ -159,12 +164,13 @@ template's files of the other source, but not its own `state_<id>.svg` or `<driv
 folders; the README says so. A render carries one source's code and docs only:
 `tools/icons.py` exports from Sketch and `tools/svg_icons.py` renders the SVGs, so a change to
 what one refreshes goes in both, and `check_icon_source` fails a render that names the other.
+Only the SVGs draw a listing's own product card: the Sketch file has one card.
 
 ## Jinja
 
 **Only `.jinja` files have their contents rendered**, with the suffix stripped on
 the way out — currently `Makefile`, `CONTRIBUTING.md`, `CHANGELOG.md`,
-`.env.default`, `src/lib/drivercentral.lua`, the build, stale and
+`.env.default`, the build, stale and
 release-PR label workflows, `tools/github-setup`, `tools/package.py` and
 `tools/test_package.py`, the
 DriverCentral marketing pages under `resources/drivercentral/`, and the

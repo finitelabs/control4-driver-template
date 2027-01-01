@@ -8,8 +8,8 @@ state_<id>.svg a state's, and header.svg the documentation header. A folder name
 a driver holds that driver's own. Then each file a driver already has under
 drivers/*/www/ is refreshed, from its own render where it has one, and so is the
 repo-root documentation/ a root-docs README is built from. The DriverCentral card is
-rendered from resources/drivercentral/product-card.svg and copied beside it.
-Needs resvg.
+rendered from resources/drivercentral/product-card.svg and copied beside it, and so is
+the card of a listing whose resources/drivercentral/<listing>/ has its own. Needs resvg.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ HEADER_PNG = "www/documentation/images/header.png"
 CARD_PNG = "cards/Driver Central Driver Card.png"
 HEADER_SIZE = (3358, 649)
 CARD_SIZE = (300, 300)
-CARD_SVG = "resources/drivercentral/product-card.svg"
+CARD_SVG = "product-card.svg"
 
 
 def svg_targets(svg: Path, dest: Path) -> list[tuple[Path, int, int]]:
@@ -51,6 +51,17 @@ def svg_targets(svg: Path, dest: Path) -> list[tuple[Path, int, int]]:
     if svg.stem == "header":
         return [(dest / HEADER_PNG, *HEADER_SIZE)]
     return []
+
+
+def card_folders(root: Path, out: Path) -> list[tuple[Path, Path]]:
+    """Each folder a DriverCentral card can be in, the repo's and then each listing's,
+    and where under out its card renders."""
+    art = root / "resources/drivercentral"
+    return [(art, out)] + [
+        (folder, out / "listings" / folder.name)
+        for folder in sorted(art.glob("*"))
+        if folder.is_dir()
+    ]
 
 
 def png_size(png: Path) -> tuple[int, int]:
@@ -72,9 +83,10 @@ def render_svg(resvg: str, svg: Path, png: Path, width: int, height: int) -> boo
     return True
 
 
-def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path, card: Path) -> int:
-    """Render the repo's SVGs to out/, a driver's own to out/drivers/<driver>/, and the
-    DriverCentral card to out/ if the repo has one."""
+def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path, root: Path) -> int:
+    """Render the repo's SVGs to out/, a driver's own to out/drivers/<driver>/, the
+    DriverCentral card to out/ if the repo has one, and a listing's own to
+    out/listings/<listing>/."""
     folders = [(icons, out)]
     for folder in sorted(p for p in icons.iterdir() if p.is_dir()):
         if (drivers / folder.name).is_dir():
@@ -91,11 +103,12 @@ def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path, card: Path) -
                 if not render_svg(resvg, svg, png, width, height):
                     return 1
             rendered += bool(targets)
-    if card.is_file():
-        png = out / CARD_PNG
-        if not render_svg(resvg, card, png, *CARD_SIZE):
-            return 1
-        rendered += 1
+    for folder, dest in card_folders(root, out):
+        card = folder / CARD_SVG
+        if card.is_file():
+            if not render_svg(resvg, card, dest / CARD_PNG, *CARD_SIZE):
+                return 1
+            rendered += 1
     if not rendered:
         print(f"no SVG to render in {icons}", file=sys.stderr)
         return 1
@@ -122,9 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     shutil.rmtree(args.out, ignore_errors=True)
-    failed = render_svgs(
-        resvg, args.icons, args.out, args.drivers, args.root / CARD_SVG
-    )
+    failed = render_svgs(resvg, args.icons, args.out, args.drivers, args.root)
     return failed or refresh(args)
 
 
@@ -144,11 +155,12 @@ def refresh(args: argparse.Namespace) -> int:
         if root.is_file():
             shutil.copyfile(src, root)
             refreshed.append(root)
-    card = args.out / CARD_PNG
-    committed = args.root / "resources/drivercentral/product-card-300x300.png"
-    if card.is_file() and committed.parent.is_dir():
-        shutil.copyfile(card, committed)
-        refreshed.append(committed)
+    for folder, rendered in card_folders(args.root, args.out):
+        card = rendered / CARD_PNG
+        if card.is_file():
+            committed = folder / "product-card-300x300.png"
+            shutil.copyfile(card, committed)
+            refreshed.append(committed)
     print(f"exported to {args.out}/, refreshed {len(refreshed)} files")
     return 0
 

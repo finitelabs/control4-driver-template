@@ -1,0 +1,4 @@
+# expect: second's pid is another listing's
+dc_pid:
+  first: {pid: 1, drivers: [example]}
+  second: {pid: 1, drivers: [example_second]}

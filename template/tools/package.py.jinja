@@ -17,6 +17,13 @@ Subcommands:
       directories are added recursively, preserving their relative paths.
       (replaces: the `zip` CLI)
 
+  package.py listing-zips <build> [<extra doc>...]
+      Zip each listing in build/<build>/listings.json, which preprocess.py
+      writes for a repo with several DriverCentral listings, into
+      dist/<build>/<listing>.zip: the c4z/ and docs/ of the drivers it sells,
+      as the build's own zip holds them, and each extra doc, a PDF in docs/
+      that every listing carries. Exit 1 if one is missing.
+
   package.py check-encrypted <build> [<c4z folder>]
       Exit 1 unless every .c4z in dist/<build>/c4z, or the folder given, holds
       its Lua encrypted: driver.lua.encrypted and no driver.lua, with a
@@ -69,6 +76,7 @@ Subcommands:
       up is lib.conditionals', for the ones GetConditionals adds.
 """
 
+import json
 import re
 import sys
 import zipfile
@@ -123,6 +131,45 @@ def make_zip(output_path: Path, inputs: list[str]) -> None:
                 zf.write(p, arcname=p.name)
             else:
                 raise FileNotFoundError(f"zip: no such file or directory: {item}")
+
+
+def doc_pdf(driver: Path) -> str:
+    """A built driver's PDF, as the Makefile's SET_DOC_NAME names it: its variants' shared name, or its own."""
+    marker = driver / ".variant_pdf"
+    if marker.is_file():
+        name = marker.read_text(encoding="utf-8").strip()
+    else:
+        name = ElementTree.parse(driver / "driver.xml").getroot().findtext("name") or ""
+    return f"{name} Documentation.pdf"
+
+
+def listing_zips(build: str, *extra_docs: str) -> int:
+    dist = Path("dist") / build
+    listings = json.loads(
+        (Path("build") / build / "listings.json").read_text(encoding="utf-8")
+    )
+    problems = []
+    for name, folders in listings.items():
+        members = {}
+        for folder in folders:
+            driver = Path("build") / build / "drivers" / folder
+            c4z = c4z_filename(driver / "driver.c4zproj")
+            members[f"c4z/{c4z}"] = dist / "c4z" / c4z
+            pdf = doc_pdf(driver)
+            members[f"docs/{pdf}"] = dist / "docs" / pdf
+        for pdf in extra_docs:
+            members[f"docs/{pdf}"] = dist / "docs" / pdf
+        missing = [str(path) for path in members.values() if not path.is_file()]
+        if missing:
+            problems.append(f"{name}: no {', '.join(missing)}")
+            continue
+        with zipfile.ZipFile(dist / f"{name}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+            for arcname, path in sorted(members.items()):
+                zf.write(path, arcname=arcname)
+        print(f"{build}: {name}.zip, {len(folders)} drivers")
+    for problem in problems:
+        print(f"Error: {problem}", file=sys.stderr)
+    return 1 if problems else 0
 
 
 def asks_for_encryption(xml: bytes) -> bool:
@@ -394,6 +441,8 @@ def main() -> int:
         xml_set(Path(rest[0]).resolve(), rest[1], rest[2])
     elif cmd == "zip" and len(rest) >= 2:
         make_zip(Path(rest[0]).resolve(), rest[1:])
+    elif cmd == "listing-zips" and len(rest) >= 1:
+        return listing_zips(*rest)
     elif cmd == "check-encrypted" and len(rest) in (1, 2):
         return check_encrypted(*rest)
     elif cmd == "check-license" and len(rest) == 1:
