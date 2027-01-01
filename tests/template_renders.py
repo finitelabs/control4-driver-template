@@ -89,6 +89,24 @@ def render_into(name, directory):
     print(f"rendered {name} in {directory}")
 
 
+def copy_example(drivers, name):
+    """A copy of the example driver under its own folder, package and driver name."""
+    shutil.copytree(drivers / "example", drivers / name)
+    title = name.replace("_", " ").title()
+    archive = name.replace("_", ".")
+    for file, old, new in (
+        ("driver.c4zproj", 'name="example"', f'name="{archive}"'),
+        ("driver.xml", "<name>Example Driver</name>", f"<name>{title}</name>"),
+        ("driver.xml", "<model>Example Driver</model>", f"<model>{title}</model>"),
+    ):
+        path = drivers / name / file
+        text = path.read_text(encoding="utf-8")
+        if old not in text:
+            sys.exit(f"{path} has no {old} to rename")
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    print(f"added {name}, a copy of the example driver")
+
+
 def add_example(name, directory):
     """A render has no driver to build; example-driver/, outside template/ so never rendered, is one."""
     drivers = Path(directory) / "drivers"
@@ -112,22 +130,18 @@ def add_example(name, directory):
         if host not in hosts:
             hosts.append(host)
         for embedded in [host] + names.split(","):
-            if (drivers / embedded).exists():
-                continue
-            shutil.copytree(drivers / "example", drivers / embedded)
-            title = embedded.replace("_", " ").title()
-            archive = embedded.replace("_", ".")
-            for file, old, new in (
-                ("driver.c4zproj", 'name="example"', f'name="{archive}"'),
-                ("driver.xml", "<name>Example Driver</name>", f"<name>{title}</name>"),
-                ("driver.xml", "<model>Example Driver</model>", f"<model>{title}</model>"),
-            ):
-                path = drivers / embedded / file
-                text = path.read_text(encoding="utf-8")
-                if old not in text:
-                    sys.exit(f"{path} has no {old} to rename")
-                path.write_text(text.replace(old, new, 1), encoding="utf-8")
-            print(f"added {embedded}, a copy of the example driver")
+            if not (drivers / embedded).exists():
+                copy_example(drivers, embedded)
+    # So is a driver a dc_pid listing sells that isn't an example driver. Each listing has its own changelog.
+    listings = answers(RENDERS / f"{name}.yml").get("dc_pid")
+    if isinstance(listings, dict):
+        for listing, sold in listings.items():
+            for driver in sold["drivers"]:
+                if not (drivers / driver).exists():
+                    copy_example(drivers, driver)
+            changelog = Path(directory) / "resources" / "drivercentral" / listing / "CHANGELOG.md"
+            changelog.parent.mkdir(parents=True, exist_ok=True)
+            changelog.write_text("# Changelog\n\n## Unreleased\n", encoding="utf-8")
     # The first host loads lib.embedded itself, any other through a module of its own, as a driver may.
     for i, host in enumerate(hosts):
         lua = HOST_LUA
@@ -375,10 +389,15 @@ def check_icon_source(data, directory):
 
 
 def check_product_id(data, directory):
-    want = int(data.get("dc_pid", 0))
-    lines = (Path(directory) / "src" / "lib" / "drivercentral.lua").read_text(encoding="utf-8").splitlines()
-    if f"DriverCentral.PRODUCT_ID = {want}" not in lines:
-        return [f"src/lib/drivercentral.lua does not set DriverCentral.PRODUCT_ID = {want}"]
+    """One product's dc_pid answer is in lib/drivercentral.lua, and several listings' is the Makefile's DC_LISTINGS,
+    which build_checks.py's listings check follows into each driver."""
+    answer = data.get("dc_pid", 0)
+    file, want = "src/lib/drivercentral.lua", f"DriverCentral.PRODUCT_ID = {answer}"
+    if isinstance(answer, dict):
+        listings = " ".join(f"{name}={listing['pid']}:{','.join(listing['drivers'])}" for name, listing in answer.items())
+        file, want = "Makefile", f"DC_LISTINGS   := {listings}"
+    if want not in (Path(directory) / file).read_text(encoding="utf-8").splitlines():
+        return [f"{file} does not set {want}"]
     return []
 
 

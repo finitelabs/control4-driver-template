@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,12 +62,24 @@ class EmbedDirectiveTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._process("<r>\n  <!-- #embed does-not-exist.xml -->\n</r>\n")
 
+    def test_missing_changelog_is_a_hard_error(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+            preprocess, "__file__", str(Path(tmp) / "tools" / "preprocess.py")
+        ), self.assertRaisesRegex(ValueError, "Error embedding changelog"):
+            self._process("<r>\n<!-- #embed-changelog -->\n</r>\n")
+
     def test_embed_changelog_is_not_swallowed_by_the_generic_handler(self):
         # #embed-changelog is a distinct directive (no space after #embed); it must
         # still resolve against the repo CHANGELOG rather than error as a missing path.
-        out = self._process("<r>\n<!-- #embed-changelog -->\n</r>\n")
-        self.assertNotIn("#embed-changelog", out)
-        self.assertIn("Changelog", out)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
+        with mock.patch.object(
+            preprocess, "__file__", str(root / "tools" / "preprocess.py")
+        ):
+            out = self._process("<r>\n<!-- #embed-changelog -->\n</r>\n")
+        self.assertEqual(out, "<r>\n# Changelog\n</r>\n")
 
 
 class DriverFilenamesDirectiveTest(unittest.TestCase):
@@ -516,6 +529,78 @@ class CheckBuildSecretsTest(unittest.TestCase):
             "        env:\n          API_KEY: ${{secrets.API_KEY}}\n", encoding="utf-8"
         )
         self.assertEqual(self._check(d)[0], 0)
+
+
+class ListingsTest(unittest.TestCase):
+    """A repo sold as several DriverCentral products: each driver gets its listing's product id and changelog."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.build = Path(tmp.name) / "build"
+        self.art = Path(tmp.name) / "art"
+        lib = self.build / "src" / "lib" / "drivercentral.lua"
+        lib.parent.mkdir(parents=True)
+        lib.write_text('ID = tonumber("__DC_PRODUCT_ID__") or 0\n', encoding="utf-8")
+        for name in ("hub", "hub_light", "solo"):
+            docs = self.build / "drivers" / name / "www"
+            docs.mkdir(parents=True)
+            (docs / "index.md").write_text("<!-- #embed-changelog -->\n")
+        for listing in ("hub", "solo"):
+            (self.art / listing).mkdir(parents=True)
+            (self.art / listing / "CHANGELOG.md").write_text(
+                f"{listing} changes\n<!-- #ifdef PRO -->\npro changes\n<!-- #endif -->\n"
+            )
+
+    def _apply(self, listings):
+        preprocess.apply_listings(self.build, self.art, listings)
+
+    def _read(self, path):
+        return (self.build / path).read_text(encoding="utf-8")
+
+    def test_each_driver_and_variant_gets_its_listings_id_and_changelog(self):
+        (self.build / "drivers" / "solo" / "variants.json").write_text(
+            '{"variants": [{"suffix": "", "conditions": ["PLAIN"]},'
+            ' {"suffix": "pro", "conditions": ["PRO"]}]}'
+        )
+        self._apply("hub=12:hub,hub_light solo=34:solo")
+        preprocess.expand_variants(self.build / "drivers")
+        preprocess.process_directory(self.build, {"OSS"})
+        for driver, listing, product_id, changes in (
+            ("hub", "hub", 12, "hub changes\n"),
+            ("hub_light", "hub", 12, "hub changes\n"),
+            ("solo", "solo", 34, "solo changes\n"),
+            ("solo_pro", "solo", 34, "solo changes\npro changes\n"),
+        ):
+            with self.subTest(driver=driver):
+                folder = f"drivers/{driver}"
+                self.assertEqual(self._read(f"{folder}/.listing"), listing)
+                self.assertEqual(
+                    self._read(f"{folder}/lib/drivercentral.lua"),
+                    f'ID = tonumber("{product_id}") or 0\n',
+                )
+                self.assertEqual(self._read(f"{folder}/www/index.md"), changes)
+        self.assertEqual(self._read("listings/solo.md"), "solo changes\n")
+        self.assertFalse((self.build / "src" / "lib" / "drivercentral.lua").exists())
+
+    def test_a_host_and_the_drivers_it_embeds_share_a_listing(self):
+        self._apply("hub=12:hub,hub_light solo=34:solo")
+        drivers = self.build / "drivers"
+        preprocess.check_embedded_listings(drivers, [("hub", ["hub_light"])])
+        with self.assertRaisesRegex(ValueError, "hub embeds solo, which sells in"):
+            preprocess.check_embedded_listings(
+                drivers, [("hub", ["hub_light", "solo"])]
+            )
+
+    def test_a_listing_that_cant_be_built_is_a_hard_error(self):
+        for listings, error in (
+            ("hub=12:hub,gone", "names gone, which drivers/ has no"),
+            ("other=12:hub", "the other listing has no changelog"),
+            ("hub=12:hub,hub_light", "solo is in no DriverCentral listing"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self._apply(listings)
+            shutil.rmtree(self.build / "listings")
 
 
 if __name__ == "__main__":

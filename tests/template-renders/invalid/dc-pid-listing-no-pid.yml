@@ -1,0 +1,3 @@
+# expect: first must be {pid: <id>, drivers: [<driver>, ...]}
+dc_pid:
+  first: {drivers: [example]}

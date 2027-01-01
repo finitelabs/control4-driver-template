@@ -84,7 +84,7 @@ render-checks: $(RENDER_LEG) ## Run CI's render leg for NAME
 # ─── Build leg ────────────────────────────────────────────────────────────────
 # CI's build leg is `make build-checks`: the example driver, built in the render.
 
-.PHONY: build-driverless render-example build-doc-alerts build-release-versions build-idempotent build-doc-titles build-extra-docs build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-load-check build-narrowed build-checks
+.PHONY: build-driverless render-example build-doc-alerts build-release-versions build-idempotent build-doc-titles build-extra-docs build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-load-check build-narrowed build-listings build-checks
 build-driverless: ## Check the render, before it has a driver, builds and verifies nothing
 	$(PYTHON) tests/build_checks.py driverless "$(RENDER)"
 
@@ -127,6 +127,10 @@ build-load-check: ## Check a module first required during start-up is bundled, a
 build-narrowed: ## Check make build passes with DISTRIBUTIONS := oss and stops when oss is left out
 	$(PYTHON) tests/build_checks.py narrowed "$(RENDER)"
 
+build-listings: ## Check each DriverCentral listing's drivers carry its product id, and it has its own changelog and upload
+	$(PYTHON) tests/build_checks.py listings "$(RENDER)"
+
 BUILD_LEG := render build-driverless render-example in-render-init build-doc-alerts build-release-versions in-render-check in-render-test \
-  build-idempotent build-doc-titles build-extra-docs build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-load-check build-narrowed
+  build-idempotent build-doc-titles build-extra-docs build-readme-images build-encrypted build-cloud-monitoring build-ui-page build-embedded build-load-check build-narrowed \
+  build-listings
 build-checks: $(BUILD_LEG) ## Run CI's build leg for NAME

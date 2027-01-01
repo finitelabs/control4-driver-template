@@ -233,11 +233,19 @@ def process_file(
         embed_match = embed_pattern.match(line)
         if changelog_pattern.match(line):
             try:
-                changelog_path = Path(__file__).parent.parent / "CHANGELOG.md"
+                # The nearest one: a driver's own, from its DriverCentral listing, or the repo's.
+                changelog_path = next(
+                    (
+                        folder / "CHANGELOG.md"
+                        for folder in file_path.parents
+                        if (folder / "CHANGELOG.md").is_file()
+                    ),
+                    Path(__file__).parent.parent / "CHANGELOG.md",
+                )
                 with open(changelog_path, "r", encoding="utf-8") as cf:
                     expanded_lines.extend(cf.readlines())
             except Exception as e:
-                print(f"Error embedding changelog in {file_path}: {e}")
+                raise ValueError(f"Error embedding changelog in {file_path}: {e}")
         elif embed_match:
             rel_path = embed_match.group(1)
             embed_path = file_path.parent / rel_path
@@ -630,6 +638,70 @@ def process_directory(
             )
 
 
+def apply_listings(build_dir: Path, art: Path, listings: str) -> None:
+    """
+    Give each driver its DriverCentral listing's changelog and product id, and a
+    `.listing` file naming it. Runs before variants expand, so each variant's
+    copy of the folder has them too. Each listing's changelog is also built as
+    listings/<listing>.md, for its Revisions tab.
+
+    Args:
+        build_dir: Build directory
+        art: resources/drivercentral, with a folder per listing
+        listings: The Makefile's DC_LISTINGS
+    """
+    drivers_dir = build_dir / "drivers"
+    shared = build_dir / "src" / "lib" / "drivercentral.lua"
+    (build_dir / "listings").mkdir()
+    for entry in listings.split():
+        name, product_id, drivers = re.split("[=:]", entry)
+        changelog = art / name / "CHANGELOG.md"
+        if not changelog.is_file():
+            raise ValueError(f"the {name} listing has no changelog: add {changelog}")
+        shutil.copyfile(changelog, build_dir / "listings" / f"{name}.md")
+        for driver in drivers.split(","):
+            driver_dir = drivers_dir / driver
+            if not driver_dir.is_dir():
+                raise ValueError(
+                    f"the {name} listing names {driver}, which drivers/ has no folder for"
+                )
+            shutil.copyfile(changelog, driver_dir / "CHANGELOG.md")
+            (driver_dir / ".listing").write_text(name, encoding="utf-8")
+            (driver_dir / "lib").mkdir(exist_ok=True)
+            own = shutil.copyfile(shared, driver_dir / "lib" / "drivercentral.lua")
+            replace_template_variables(own, {"DC_PRODUCT_ID": product_id})
+    # A driver can only bundle its own copy.
+    shared.unlink()
+    for driver_dir in sorted(drivers_dir.iterdir()):
+        if driver_dir.is_dir() and not (driver_dir / ".listing").exists():
+            raise ValueError(
+                f"{driver_dir.name} is in no DriverCentral listing: add it to one in"
+                " the dc_pid answer"
+            )
+
+
+def check_embedded_listings(
+    drivers_dir: Path, pairs: list[tuple[str, list[str]]]
+) -> None:
+    """
+    Stop when a host embeds a driver from another DriverCentral listing, whose
+    license the host's buyers don't have. Runs after variants expand, since
+    `embedded_drivers` can name one.
+    """
+    listing = {
+        marker.parent.name: marker.read_text(encoding="utf-8")
+        for marker in drivers_dir.glob("*/.listing")
+    }
+    for host, names in pairs:
+        for name in names:
+            if host in listing and name in listing and listing[host] != listing[name]:
+                raise ValueError(
+                    f"{host} embeds {name}, which sells in the {listing[name]}"
+                    f" listing, not {listing[host]}: a host and the drivers it"
+                    " embeds share one"
+                )
+
+
 def parse_env_file(path: Path) -> dict[str, str]:
     """
     Read KEY=VALUE lines from a dotenv-style file. Blank lines and # comments are
@@ -932,6 +1004,10 @@ def main():
         action="store_true",
         help="Check build.yml passes the build secrets .env.default declares, then exit",
     )
+    parser.add_argument(
+        "--listings",
+        help="The DriverCentral listings, as the Makefile's DC_LISTINGS holds them",
+    )
     args = parser.parse_args()
 
     if args.check_secrets:
@@ -964,6 +1040,7 @@ def main():
     shutil.rmtree(build_dir / "drivers", ignore_errors=True)
     shutil.rmtree(build_dir / "vendor", ignore_errors=True)
     shutil.rmtree(build_dir / "documentation", ignore_errors=True)
+    shutil.rmtree(build_dir / "listings", ignore_errors=True)
     (build_dir / ENCRYPTED_MARKER).unlink(missing_ok=True)
 
     shutil.copytree(src_dir, build_dir / "src")
@@ -974,14 +1051,20 @@ def main():
     if documentation_dir.is_dir():
         shutil.copytree(documentation_dir, build_dir / "documentation")
 
+    if args.listings:
+        apply_listings(
+            build_dir, repo_root / "resources" / "drivercentral", args.listings
+        )
+
     # Expand template variants before processing conditionals
     expand_variants(build_dir / "drivers")
 
+    pairs = embedded_pairs(repo_root / ".copier-answers.yml")
+    check_embedded_listings(build_dir / "drivers", pairs)
+
     packages = package_names(build_dir / "drivers", conditions)
     driver_names = sorted(packages.values())
-    embedded = embedded_drivers(
-        packages, embedded_pairs(repo_root / ".copier-answers.yml")
-    )
+    embedded = embedded_drivers(packages, pairs)
 
     # Copy and process src directory
     process_directory(build_dir, conditions, driver_names, embedded)

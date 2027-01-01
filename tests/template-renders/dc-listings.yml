@@ -1,0 +1,11 @@
+# A repo sold as two DriverCentral products: each driver's build gets its listing's product id, and each listing its
+# own upload. The build job adds drivers/example_second, a copy of the example, for the second listing. Its icons are
+# SVGs, so a listing can draw its own product card.
+icon_source: svg
+dc_pid:
+  example:
+    pid: 999
+    drivers: [example]
+  second:
+    pid: 1000
+    drivers: [example_second]

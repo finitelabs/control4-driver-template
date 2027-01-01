@@ -4,6 +4,11 @@
 PROJECT_NAME  := {{ project_name }}
 DISTRIBUTIONS := {{ distributions | sort | join(' ') }}
 README_DRIVER := {{ readme_driver_slug }}
+{%- if dc_pid is mapping %}
+# The DriverCentral listings, from the dc_pid answer: each <listing>=<product id>:<driver>[,<driver>...], the drivers/
+# folders it sells. preprocess.py gives each driver its listing's product id and changelog.
+DC_LISTINGS   := {% for name, listing in dc_pid.items() %}{{ name }}={{ listing.pid }}:{{ listing.drivers | join(',') }}{% if not loop.last %} {% endif %}{% endfor %}
+{%- endif %}
 # A new repo has no driver until its first lands, and builds and verifies nothing.
 DRIVERS       := $(wildcard drivers/*/driver.xml)
 
@@ -104,7 +109,7 @@ fmt-py: $(VENV_STAMP)
 
 # docs.py fmt is mdformat, keeping a GitHub alert's marker on its own line.
 fmt-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if drivercentral %} resources/drivercentral/description.md{% endif %}; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md resources/drivercentral/*/CHANGELOG.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --wrap 80 $$files
@@ -148,7 +153,7 @@ check-py: $(VENV_STAMP)
 	$(VENV_BLACK) --check tools/*.py
 
 check-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if drivercentral %} resources/drivercentral/description.md{% endif %}; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md resources/drivercentral/*/CHANGELOG.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --check --wrap 80 $$files
@@ -195,7 +200,7 @@ check-distributions:
 .PHONY: preprocess
 preprocess: check-distributions ## Run preprocessor for all distributions
 	@for build in $(DISTRIBUTIONS); do \
-		./tools/preprocess.py --$$build || exit 1; \
+		./tools/preprocess.py --$$build{% if dc_pid is mapping %} --listings "$(DC_LISTINGS)"{% endif %} || exit 1; \
 	done
 
 # ─── Squishy ──────────────────────────────────────────────────────────────────
@@ -265,7 +270,8 @@ docs-readme: preprocess $(VENV_STAMP)
 {%- if drivercentral %}
 
 # What a DriverCentral upload needs beyond the zip and the PDFs: the listing's
-# description, Revisions tab and images. It sits beside the zip integrators
+# description, Revisions tab and images{% if dc_pid is mapping %}, in dist/drivercentral/<listing>/ for each listing
+# in DC_LISTINGS{% endif %}. It sits beside the zip integrators
 # download, not in it. An oss-only repo has no listing and writes nothing under
 # dist/drivercentral, so CI uploads no drivercentral artifact. Makefile.local is
 # included last, so the check is made in the recipe, which expands once every
@@ -273,42 +279,44 @@ docs-readme: preprocess $(VENV_STAMP)
 docs-drivercentral: preprocess $(VENV_STAMP)
 	$(if $(filter drivercentral,$(DISTRIBUTIONS)),$(DOCS_DRIVERCENTRAL),@echo "No drivercentral in DISTRIBUTIONS: no DriverCentral listing")
 
+# releases is the built page whose changelog fills the Revisions tab.
+{%- if dc_pid is mapping %} A listing without its own product card takes the repo's.{% endif %}
 define DOCS_DRIVERCENTRAL
-	@rm -rf dist/drivercentral/listing && mkdir -p dist/drivercentral/listing
-	$(VENV_PY) tools/docs.py revisions \
-		build/drivercentral/{% if readme_driver_slug == "root" %}documentation{% else %}drivers/$(README_DRIVER)/www/documentation{% endif %}/index.md \
-		dist/drivercentral/listing/revisions.html
-	@if [ -f resources/drivercentral/description.md ]; then \
-		$(VENV_PY) tools/docs.py description \
-			resources/drivercentral/description.md dist/drivercentral/listing/description.html; \
-	fi
-	@if grep -q FACTS-STRIP-URL resources/drivercentral/description.md 2>/dev/null; then \
-		echo "::warning file=resources/drivercentral/description.md::The facts strip isn't uploaded to DriverCentral yet, so description.html has no facts strip. Upload banners/facts-strip-1200x68.png through the description editor and put its URL in place of FACTS-STRIP-URL."; \
-	fi
-	@cd resources/drivercentral 2>/dev/null || exit 0; \
-	for f in product-card-300x300.png banners/*.png photos/*.png; do \
-		[ -f "$$f" ] || continue; \
-		mkdir -p "$(CURDIR)/dist/drivercentral/listing/$$(dirname "$$f")"; \
-		cp "$$f" "$(CURDIR)/dist/drivercentral/listing/$$f"; \
+	@set -e; for name in {% if dc_pid is mapping %}{{ dc_pid | join(' ') }}{% else %}listing{% endif %}; do \
+		out="dist/drivercentral/$$name"; \
+{%- if dc_pid is mapping %}
+		src="resources/drivercentral/$$name"; \
+		releases="build/drivercentral/listings/$$name.md"; \
+{%- else %}
+		src="resources/drivercentral"; \
+		releases="build/drivercentral/{% if readme_driver_slug == "root" %}documentation{% else %}drivers/$(README_DRIVER)/www/documentation{% endif %}/index.md"; \
+{%- endif %}
+		rm -rf "dist/drivercentral/$$name"; mkdir -p "$$out"; \
+		$(VENV_PY) tools/docs.py revisions "$$releases" "$$out/revisions.html"; \
+		if [ -f "$$src/description.md" ]; then \
+			$(VENV_PY) tools/docs.py description "$$src/description.md" "$$out/description.html"; \
+		fi; \
+		if grep -q FACTS-STRIP-URL "$$src/description.md" 2>/dev/null; then \
+			echo "::warning file=$$src/description.md::The facts strip isn't uploaded to DriverCentral yet, so description.html has no facts strip. Upload banners/facts-strip-1200x68.png through the description editor and put its URL in place of FACTS-STRIP-URL."; \
+		fi; \
+{%- if dc_pid is mapping %}
+		card="resources/drivercentral/product-card-300x300.png"; \
+		if [ -f "$$card" ]; then cp "$$card" "$$out/"; fi; \
+{%- endif %}
+		for image in "$$src"/product-card-300x300.png "$$src"/banners/*.png "$$src"/photos/*.png; do \
+			[ -f "$$image" ] || continue; \
+			dest="$$out/$${image#$$src/}"; \
+			mkdir -p "$$(dirname "$$dest")"; \
+			cp "$$image" "$$dest"; \
+		done; \
 	done
 endef
 {%- endif %}
 
-# Sets doc_name to "<name> Documentation", the title of driver_dir's document and its PDF's file name. The name is the
-# "pdf" one in variants.json, which its variants share, or else the driver's own.
-define SET_DOC_NAME
-if [ -f "$${driver_dir}.variant_pdf" ]; then \
-	doc_name=$$(cat "$${driver_dir}.variant_pdf"); \
-else \
-	doc_name=$$($(VENV_PY) tools/package.py xml-get-name "$${driver_dir}driver.xml"); \
-fi; \
-doc_name="$$doc_name Documentation"
-endef
-
 docs-html: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \
 		for driver_dir in build/$$build/drivers/*/; do \
-			$(SET_DOC_NAME); \
+			doc_name=$$($(VENV_PY) tools/package.py doc-name "$$driver_dir") || exit 1; \
 			$(VENV_PY) tools/docs.py md2html \
 				"$${driver_dir}www/documentation/index.md" \
 				"$${driver_dir}www/documentation" "$$doc_name"; \
@@ -319,7 +327,7 @@ docs-pdf: $(VENV_STAMP)
 	@for build in $(DISTRIBUTIONS); do \
 		mkdir -p "dist/$$build/docs"; \
 		for driver_dir in build/$$build/drivers/*/; do \
-			$(SET_DOC_NAME); \
+			doc_name=$$($(VENV_PY) tools/package.py doc-name "$$driver_dir") || exit 1; \
 			pdf_output="dist/$$build/docs/$$doc_name.pdf"; \
 			if [ -f "$$pdf_output" ]; then continue; fi; \
 			$(WEASYPRINT_ENV) $(VENV_PY) tools/docs.py html2pdf \
@@ -405,12 +413,18 @@ package: $(VENV_STAMP) $(PACKAGER) ## Create .c4z driver packages
 	done
 
 .PHONY: zip
-zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution
+zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution{% if dc_pid is mapping %}, and each DriverCentral listing's own{% endif %}
 	@for build in $(DISTRIBUTIONS); do \
 		(cd "dist/$$build" && \
 			"$(CURDIR)/$(VENV_PY)" "$(CURDIR)/tools/package.py" zip \
 				"$(PROJECT_NAME).zip" c4z docs); \
 	done
+{%- if dc_pid is mapping %}
+	@case " $(DISTRIBUTIONS) " in *" drivercentral "*) \
+		$(VENV_PY) tools/package.py listing-zips drivercentral \
+			$(foreach name,$(EXTRA_DOCS),"$(EXTRA_DOC_TITLE_$(name)).pdf") || exit 1;; \
+	esac
+{%- endif %}
 
 # ─── Verify ───────────────────────────────────────────────────────────────────
 # What CI checks once `make build` has run. The version is checked only when

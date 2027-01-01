@@ -2,8 +2,8 @@
 """Packaging helpers that replace external CLI tools with stdlib Python.
 
 Subcommands:
-  package.py xml-get-name <driver.xml>
-      Print /devicedata/name. (replaces: xmlstarlet sel)
+  package.py doc-name <built driver folder>
+      Print the title of its document and its PDF's file name.
 
   package.py c4z-filename <driver.c4zproj>
       Print the packed archive filename declared in the project.
@@ -16,6 +16,10 @@ Subcommands:
       Create a zip of the given paths. Files are stored flat by basename;
       directories are added recursively, preserving their relative paths.
       (replaces: the `zip` CLI)
+
+  package.py listing-zips <build> [<extra doc>...]
+      Zip each DriverCentral listing's drivers and PDFs, and each extra doc in
+      docs/, into dist/<build>/<listing>.zip.
 
   package.py check-encrypted <build> [<c4z folder>]
       Exit 1 unless every .c4z in dist/<build>/c4z, or the folder given, holds
@@ -77,12 +81,17 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 
-def xml_get_name(xml_path: Path) -> None:
-    root = ElementTree.parse(xml_path).getroot()
-    name = root.findtext("name")
-    if name is None:
-        raise SystemExit(f"no /devicedata/name in {xml_path}")
-    sys.stdout.write(name)
+def doc_name(driver: Path) -> str:
+    """A built driver's "<name> Documentation": the "pdf" name in variants.json,
+    which its variants share, or else the driver's own."""
+    marker = driver / ".variant_pdf"
+    if marker.is_file():
+        name = marker.read_text(encoding="utf-8")
+    else:
+        name = ElementTree.parse(driver / "driver.xml").getroot().findtext("name")
+    if not name:
+        raise SystemExit(f"no /devicedata/name in {driver / 'driver.xml'}")
+    return f"{name} Documentation"
 
 
 def c4z_filename(project: Path) -> str:
@@ -123,6 +132,22 @@ def make_zip(output_path: Path, inputs: list[str]) -> None:
                 zf.write(p, arcname=p.name)
             else:
                 raise FileNotFoundError(f"zip: no such file or directory: {item}")
+
+
+def listing_zips(build: str, *extra_docs: str) -> None:
+    """Each DriverCentral listing's own zip, of the built drivers whose .listing names it."""
+    dist = Path("dist") / build
+    listings: dict[str, set[str]] = {}
+    for marker in (Path("build") / build / "drivers").glob("*/.listing"):
+        driver = marker.parent
+        listings.setdefault(marker.read_text(encoding="utf-8"), set()).update(
+            [f"c4z/{c4z_filename(driver / 'driver.c4zproj')}"],
+            [f"docs/{pdf}" for pdf in (f"{doc_name(driver)}.pdf", *extra_docs)],
+        )
+    for listing, members in listings.items():
+        with zipfile.ZipFile(dist / f"{listing}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+            for member in sorted(members):
+                zf.write(dist / member, arcname=member)
 
 
 def asks_for_encryption(xml: bytes) -> bool:
@@ -386,14 +411,16 @@ def check_sort_order(xml_paths: list[str]) -> int:
 def main() -> int:
     args = sys.argv[1:]
     cmd, rest = (args[0], args[1:]) if args else ("", [])
-    if cmd == "xml-get-name" and len(rest) == 1:
-        xml_get_name(Path(rest[0]).resolve())
+    if cmd == "doc-name" and len(rest) == 1:
+        print(doc_name(Path(rest[0])))
     elif cmd == "c4z-filename" and len(rest) == 1:
         print(c4z_filename(Path(rest[0])))
     elif cmd == "xml-set" and len(rest) == 3:
         xml_set(Path(rest[0]).resolve(), rest[1], rest[2])
     elif cmd == "zip" and len(rest) >= 2:
         make_zip(Path(rest[0]).resolve(), rest[1:])
+    elif cmd == "listing-zips" and len(rest) >= 1:
+        listing_zips(*rest)
     elif cmd == "check-encrypted" and len(rest) in (1, 2):
         return check_encrypted(*rest)
     elif cmd == "check-license" and len(rest) == 1:
