@@ -1105,8 +1105,19 @@ DRIVER_GITHUB_REPO = "{{ github_org }}/{{ project_name }}"
 ```
 {%- endif %}
 
+In a Markdown table, a directive takes a row of its own, with the other cells
+empty, since any other line ends the table:
+
+```markdown
+| Property            | Description                    |
+| ------------------- | ------------------------------ |
+| <!-- #ifdef OSS --> |                                |
+| Update Channel      | Which releases an update takes |
+| <!-- #endif -->     |                                |
+```
+
 {% if dc_pid is mapping -%}
-It also resolves `<!-- #embed-changelog -->`, which splices the
+The script also resolves `<!-- #embed-changelog -->`, which splices the
 `resources/drivercentral/<listing>/CHANGELOG.md` of the driver's listing into
 the generated documentation, and `<!-- #embed <path> -->`, which splices the
 file at `<path>`, relative to the file holding the directive. Both run as a
@@ -1114,12 +1125,12 @@ pre-pass, so directives inside the spliced text are still honored. A missing
 `<path>`, an `#embed` inside an embedded file, or an `#embed-changelog` outside
 `drivers/`, where a page has no listing, fails the build.
 {%- else -%}
-It also resolves `<!-- #embed-changelog -->`, which splices `CHANGELOG.md` into
-the generated documentation, and `<!-- #embed <path> -->`, which splices the
-file at `<path>`, relative to the file holding the directive. Both run as a
-pre-pass, so directives inside the spliced text are still honored. A missing
-`CHANGELOG.md` or `<path>`, or an `#embed` inside an embedded file, fails the
-build.
+The script also resolves `<!-- #embed-changelog -->`, which splices
+`CHANGELOG.md` into the generated documentation, and `<!-- #embed <path> -->`,
+which splices the file at `<path>`, relative to the file holding the directive.
+Both run as a pre-pass, so directives inside the spliced text are still honored.
+A missing `CHANGELOG.md` or `<path>`, or an `#embed` inside an embedded file,
+fails the build.
 {%- endif %}
 
 ### Variant Expansion
