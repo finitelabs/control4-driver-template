@@ -376,6 +376,45 @@ do
   grant:GetUserToken("c")
   T.truthy("a 429 answering the code exchange is AccessTokenDenied", lastEvent(events, "AccessTokenDenied"))
   T.eq("with no retry", timers[grant.timerPrefix .. "RefreshToken"], nil)
+
+  T.section("delta 10: a refresh answered after its token is gone changes nothing")
+  local held
+  local function refreshInFlight(code, body)
+    reset()
+    grant, events = newGrant()
+    respond = function()
+      return nil, code, body
+    end
+    local answerNow = urlDo
+    urlDo = function(method, url, data, headers, callback, context)
+      held = function()
+        answerNow(method, url, data, headers, callback, context)
+      end
+    end
+    grant:RefreshToken(nil, "rt-old")
+    urlDo = answerNow
+  end
+
+  refreshInFlight(200, { access_token = "at-late", refresh_token = "rt-late", expires_in = 3600 })
+  grant:DeleteRefreshToken()
+  held()
+  T.eq("signed out: no access token", grant.ACCESS_TOKEN, nil)
+  T.eq("no refresh token", grant.REFRESH_TOKEN, nil)
+  T.eq("no AccessTokenGranted", lastEvent(events, "AccessTokenGranted"), nil)
+  T.eq("no refresh scheduled", timers[grant.timerPrefix .. "RefreshToken"], nil)
+
+  refreshInFlight(400, { error = "invalid_grant" })
+  respond = function()
+    return nil, 200, { access_token = "at-new", refresh_token = "rt-new", expires_in = 3600 }
+  end
+  grant:GetUserToken("c")
+  respond = function()
+    return nil, 400, { error = "invalid_grant" }
+  end
+  held()
+  T.eq("signed in again: the new refresh token stays", grant.REFRESH_TOKEN, "rt-new")
+  T.eq("and the access token", grant.ACCESS_TOKEN, "at-new")
+  T.eq("no AccessTokenDenied", lastEvent(events, "AccessTokenDenied"), nil)
 end
 
 -- make_short_link.lua's deltas against upstream MAKE_SHORT_LINK 8: a transport error,

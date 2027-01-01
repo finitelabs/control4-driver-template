@@ -32,8 +32,11 @@
 --      refresh to retry and the user can link again. Every retry, delta 4's too, waits
 --      for the response's Retry-After, in seconds or as an HTTP date, held to between
 --      30 seconds and an hour, and 30 seconds without one.
+--  10. A refresh answered after its refresh token was deleted or replaced is ignored.
+--      Upstream took the late answer: a 200 signed the account in again after
+--      DeleteRefreshToken, and a 4xx deleted the tokens of a newer sign-in.
 --
--- test/test_oauth.lua covers 2 to 7 and 9.
+-- test/test_oauth.lua covers 2 to 7, 9 and 10.
 
 AUTH_CODE_GRANT_VER = 37
 
@@ -497,12 +500,17 @@ function oauthObject:RefreshToken(contextInfo, newRefreshToken)
   local context = {
     contextInfo = contextInfo,
     reason = "refresh_token",
+    refreshToken = self.REFRESH_TOKEN,
   }
 
   self:urlPost(url, data, headers, "GetTokenResponse", context)
 end
 
 function oauthObject:GetTokenResponse(strError, responseCode, tHeaders, data, context, url)
+  if context.reason == "refresh_token" and context.refreshToken ~= self.REFRESH_TOKEN then
+    return
+  end
+
   CancelTimer(self.timerPrefix .. "RefreshCollisionAvoidance")
   self.RefreshingToken = false
 
