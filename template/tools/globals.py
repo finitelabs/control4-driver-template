@@ -35,7 +35,9 @@ def lua_files(base: Path) -> list[Path]:
 def source_of(built: Path, build_dir: Path, root: Path) -> Path | None:
     """
     The source file a built one came from. A variant's folder, drivers/<driver>_<suffix>,
-    came from drivers/<driver>, which holds the variants.json.
+    came from drivers/<driver>, which holds the variants.json. A driver's own copy of a
+    shared module, as each has of lib/drivercentral.lua in a repo with several
+    DriverCentral listings, came from src/.
     """
     rel = built.relative_to(build_dir)
     source = root / rel
@@ -49,8 +51,11 @@ def source_of(built: Path, build_dir: Path, root: Path) -> Path | None:
             variant == driver.name or variant.startswith(driver.name + "_")
         ):
             candidate = driver.joinpath(*rel.parts[2:])
-            return candidate if candidate.is_file() else None
-    return None
+            if candidate.is_file():
+                return candidate
+            break
+    shared = root.joinpath("src", *rel.parts[2:])
+    return shared if shared.is_file() else None
 
 
 def globals_of(files: list[Path]) -> tuple[dict, dict]:

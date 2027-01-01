@@ -132,16 +132,13 @@ def add_example(name, directory):
         for embedded in [host] + names.split(","):
             if not (drivers / embedded).exists():
                 copy_example(drivers, embedded)
-    # So is a driver a dc_pid listing sells that isn't an example driver. Each listing has its own changelog.
+    # So is a driver a dc_pid listing sells that isn't an example driver.
     listings = answers(RENDERS / f"{name}.yml").get("dc_pid")
     if isinstance(listings, dict):
-        for listing, sold in listings.items():
+        for sold in listings.values():
             for driver in sold["drivers"]:
                 if not (drivers / driver).exists():
                     copy_example(drivers, driver)
-            changelog = Path(directory) / "resources" / "drivercentral" / listing / "CHANGELOG.md"
-            changelog.parent.mkdir(parents=True, exist_ok=True)
-            changelog.write_text("# Changelog\n\n## Unreleased\n", encoding="utf-8")
     # The first host loads lib.embedded itself, any other through a module of its own, as a driver may.
     for i, host in enumerate(hosts):
         lua = HOST_LUA
@@ -389,16 +386,20 @@ def check_icon_source(data, directory):
 
 
 def check_product_id(data, directory):
-    """One product's dc_pid answer is in lib/drivercentral.lua, and several listings' is the Makefile's DC_LISTINGS,
-    which build_checks.py's listings check follows into each driver."""
+    """lib/drivercentral.lua has the dc_pid answer, or the first listing's. Several listings are also the Makefile's
+    DC_LISTINGS, which build_checks.py's listings check follows into each driver."""
     answer = data.get("dc_pid", 0)
-    file, want = "src/lib/drivercentral.lua", f"DriverCentral.PRODUCT_ID = {answer}"
+    wants = {}
     if isinstance(answer, dict):
         listings = " ".join(f"{name}={listing['pid']}:{','.join(listing['drivers'])}" for name, listing in answer.items())
-        file, want = "Makefile", f"DC_LISTINGS   := {listings}"
-    if want not in (Path(directory) / file).read_text(encoding="utf-8").splitlines():
-        return [f"{file} does not set {want}"]
-    return []
+        wants["Makefile"] = f"DC_LISTINGS   := {listings}"
+        answer = next(iter(answer.values()))["pid"]
+    wants["src/lib/drivercentral.lua"] = f"DriverCentral.PRODUCT_ID = {answer}"
+    return [
+        f"{file} does not set {want}"
+        for file, want in wants.items()
+        if want not in (Path(directory) / file).read_text(encoding="utf-8").splitlines()
+    ]
 
 
 def render_texts(root):

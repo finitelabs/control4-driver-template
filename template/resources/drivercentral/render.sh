@@ -123,10 +123,8 @@ listing() {
 }
 
 # One listing keeps its set here; a repo with several keeps each in its own <listing>/ folder.
-if [ -d "$here/banners" ]; then
-	listing ""
-else
-	for dir in "$here"/*/; do
-		if [ -d "$dir/banners" ]; then listing "$(basename "$dir")/"; fi
-	done
-fi
+for page in "$here"/banners/spotlight-4096x848.html "$here"/*/banners/spotlight-4096x848.html; do
+	[ -f "$page" ] || continue
+	dir=${page#"$here"/}
+	listing "${dir%banners/*}"
+done

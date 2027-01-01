@@ -8,8 +8,8 @@ state_<id>.svg a state's, and header.svg the documentation header. A folder name
 a driver holds that driver's own. Then each file a driver already has under
 drivers/*/www/ is refreshed, from its own render where it has one, and so is the
 repo-root documentation/ a root-docs README is built from. The DriverCentral card is
-rendered from resources/drivercentral/product-card.svg and copied beside it, and so is
-the card of a listing whose resources/drivercentral/<listing>/ has its own. Needs resvg.
+rendered from product-card.svg in resources/drivercentral/, or in each listing's folder
+there, and copied beside it. Needs resvg.
 """
 
 from __future__ import annotations

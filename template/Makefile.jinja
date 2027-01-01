@@ -6,7 +6,7 @@ DISTRIBUTIONS := {{ distributions | sort | join(' ') }}
 README_DRIVER := {{ readme_driver_slug }}
 {%- if dc_pid is mapping %}
 # The DriverCentral listings, from the dc_pid answer: each <listing>=<product id>:<driver>[,<driver>...], the drivers/
-# folders it sells. preprocess.py gives each driver its listing's product id and changelog.
+# folders it sells. preprocess.py gives each driver its listing's product id and changelog entries.
 DC_LISTINGS   := {% for name, listing in dc_pid.items() %}{{ name }}={{ listing.pid }}:{{ listing.drivers | join(',') }}{% if not loop.last %} {% endif %}{% endfor %}
 {%- endif %}
 # A new repo has no driver until its first lands, and builds and verifies nothing.
@@ -109,7 +109,7 @@ fmt-py: $(VENV_STAMP)
 
 # docs.py fmt is mdformat, keeping a GitHub alert's marker on its own line.
 fmt-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md resources/drivercentral/*/CHANGELOG.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --wrap 80 $$files
@@ -153,7 +153,7 @@ check-py: $(VENV_STAMP)
 	$(VENV_BLACK) --check tools/*.py
 
 check-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md resources/drivercentral/*/CHANGELOG.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --check --wrap 80 $$files
@@ -413,18 +413,19 @@ package: $(VENV_STAMP) $(PACKAGER) ## Create .c4z driver packages
 	done
 
 .PHONY: zip
-zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution{% if dc_pid is mapping %}, and each DriverCentral listing's own{% endif %}
+zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution{% if dc_pid is mapping %}, and for drivercentral per listing{% endif %}
 	@for build in $(DISTRIBUTIONS); do \
+{%- if dc_pid is mapping %}
+		if [ "$$build" = drivercentral ]; then \
+			$(VENV_PY) tools/package.py listing-zips "$$build" \
+				$(foreach name,$(EXTRA_DOCS),"$(EXTRA_DOC_TITLE_$(name)).pdf") || exit 1; \
+			continue; \
+		fi; \
+{%- endif %}
 		(cd "dist/$$build" && \
 			"$(CURDIR)/$(VENV_PY)" "$(CURDIR)/tools/package.py" zip \
 				"$(PROJECT_NAME).zip" c4z docs); \
 	done
-{%- if dc_pid is mapping %}
-	@case " $(DISTRIBUTIONS) " in *" drivercentral "*) \
-		$(VENV_PY) tools/package.py listing-zips drivercentral \
-			$(foreach name,$(EXTRA_DOCS),"$(EXTRA_DOC_TITLE_$(name)).pdf") || exit 1;; \
-	esac
-{%- endif %}
 
 # ─── Verify ───────────────────────────────────────────────────────────────────
 # What CI checks once `make build` has run. The version is checked only when

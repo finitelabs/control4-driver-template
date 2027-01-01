@@ -194,8 +194,8 @@ with the driver's art first. A deleted placeholder comes back at the next `copie
 
 With the `drivercentral` distribution, `resources/drivercentral/product-card.svg` is the
 DriverCentral card, 300x300, rendered to `product-card-300x300.png` beside it. It belongs to the
-listing, not to a driver, so it isn't in `resources/icons/`. In a repo with several listings it is
-the card of each listing without its own `resources/drivercentral/<listing>/product-card.svg`.
+listing, not to a driver, so it isn't in `resources/icons/`. In a repo with several listings each has
+its own, in `resources/drivercentral/<listing>/`.
 
 Each SVG is scaled to its file's size, and one of another shape fails, since resvg keeps its aspect
 ratio. The refresh is the same, except that a driver's own render wins over the repo's, so a repo
@@ -203,8 +203,9 @@ whose drivers share an icon or header keeps one SVG and a driver that looks diff
 The light and dark website cards come only from the Sketch file, so an `svg` repo has none.
 Switching `icon_source` with `copier update` removes the other source's files that the template
 renders, even with your own art in them: the Sketch file, or `icon.svg`, `header.svg` and
-`product-card.svg`. The repo's own `state_<id>.svg`, `<driver>/` folders and listings'
-`product-card.svg` stay for you to delete. Commit them first if you may switch back.
+`product-card.svg`. The repo's own `state_<id>.svg` and `<driver>/` folders stay for you to delete,
+as does each listing's `product-card-300x300.png` in a repo with several.
+Commit them first if you may switch back.
 
 ### Update an Existing Driver with Latest Template
 
@@ -228,7 +229,7 @@ Copier will show diffs for any files that changed in the template and let you re
 | `github_org` | GitHub organization | (required) |
 | `repo_visibility` | The repository's visibility, `private` or `public`. `tools/github-setup` creates the repository with it and changes an existing one to it with `--apply`. Build artifacts keep 1 day on a PR, 3 on main and 14 on a tag in a private repository; 3 on a PR and 14 otherwise in a public one, whose Actions storage is free. No default, so an update that leaves it out stops instead of recording a public repository as private | (required) |
 | `distributions` | The editions the repo builds, each a distribution: `oss` (open source, released on GitHub; always one) and `drivercentral` (encrypted and licensed, sold on DriverCentral). With `oss` alone the repo has no DriverCentral secrets, listing, artifact or Finite Labs logo, and a tag build needs no secret its code doesn't read | `drivercentral oss` for `github_org` `finitelabs`, otherwise `oss` |
-| `dc_pid` | DriverCentral product id; 0 until the product exists (asked with the `drivercentral` distribution). A repo sold as several products gives a map of listings instead, `{<listing>: {pid: <id>, drivers: [<driver>, ...]}}`: each listing is a `resources/drivercentral/<listing>/` folder with its own upload, each driver sells in exactly one, and the DriverCentral build gives each driver its listing's id. Before an update that turns one product into several, move `CHANGELOG.md` and the `resources/drivercentral/` files, except `README.md`, `render.sh` and the product card, into the listings' folders, take `#embed-changelog` out of a suite page in `documentation/`, which belongs to no listing, and commit: the update removes them from where they were, and a build stops while a listing has no `CHANGELOG.md` | `0` |
+| `dc_pid` | DriverCentral product id; 0 until the product exists (asked with the `drivercentral` distribution). A repo sold as several products gives a map of listings instead, `{<listing>: {pid: <id>, drivers: [<driver>, ...]}}`: each listing is a `resources/drivercentral/<listing>/` folder with its own upload, each driver sells in exactly one, and the DriverCentral build gives each driver its listing's id. Every listing's folder starts with its own copy of the template's files. Before an update that turns one product into several, move the `resources/drivercentral/` files, except `README.md`, `render.sh` and the Sketch file's product card, into the first listing's folder, delete that `README.md` unless the repo changed it, and commit: the update removes the files from where they were, and brings the `README.md` for several listings. `CHANGELOG.md` stays one file, and an entry for one listing goes in `#ifdef LISTING_<NAME>` | `0` |
 | `readme_driver_slug` | Driver slug for README generation (`root` for a suite README) | (required) |
 | `primary_color` | Accent color for generated docs | `#17BCF2` |
 | `icon_source` | Where `make icons` takes the icons, documentation header and DriverCentral card from: `sketch` (`resources/Driver Icons.sketch`) or `svg` (SVGs rendered with resvg: the icons and header in `resources/icons/`, the card at `resources/drivercentral/product-card.svg`) | `sketch` |

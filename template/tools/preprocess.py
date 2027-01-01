@@ -233,7 +233,7 @@ def process_file(
         embed_match = embed_pattern.match(line)
         if changelog_pattern.match(line):
             try:
-                # The nearest one: a driver's own, from its DriverCentral listing, or the repo's.
+                # The nearest one: a driver's own, with its DriverCentral listing's entries, or the repo's.
                 changelog_path = next(
                     (
                         folder / "CHANGELOG.md"
@@ -638,38 +638,66 @@ def process_directory(
             )
 
 
-def apply_listings(build_dir: Path, art: Path, listings: str) -> None:
+PRODUCT_ID = re.compile(r"(?<=^DriverCentral\.PRODUCT_ID = )\d+$", re.M)
+
+
+def listing_condition(name: str) -> str:
+    """The condition a changelog entry for one DriverCentral listing sits in."""
+    return f"LISTING_{name.upper()}"
+
+
+def check_listing_conditions(changelog: Path, known: set[str]) -> None:
     """
-    Give each driver its DriverCentral listing's changelog and product id, and a
-    `.listing` file naming it. Runs before variants expand, so each variant's
-    copy of the folder has them too. Each listing's changelog is also built as
+    Stop on a changelog entry for a listing the repo doesn't have, renamed or
+    misspelled, which every build would leave out, and on an #ifndef, which the
+    OSS build would: it defines every listing's condition.
+    """
+    for directive, name in re.findall(
+        r"#(ifn?def)\s+(LISTING_\w+)", changelog.read_text(encoding="utf-8")
+    ):
+        if directive == "ifndef" or name not in known:
+            raise ValueError(
+                f"{changelog.name} has #{directive} {name}: an entry for one listing"
+                f" needs #ifdef with one of {sorted(known) or 'none: dc_pid has no listings'}"
+            )
+
+
+def apply_listings(build_dir: Path, changelog: Path, listings: str) -> None:
+    """
+    Give each driver its DriverCentral listing's product id, its own copy of the
+    changelog without the other listings' entries, and a `.listing` file naming
+    the listing. Runs before variants expand, so each variant's copy of the
+    folder has them too. Each listing's changelog is also built as
     listings/<listing>.md, for its Revisions tab.
 
     Args:
         build_dir: Build directory
-        art: resources/drivercentral, with a folder per listing
+        changelog: The repo's CHANGELOG.md
         listings: The Makefile's DC_LISTINGS
     """
     drivers_dir = build_dir / "drivers"
     shared = build_dir / "src" / "lib" / "drivercentral.lua"
+    source = shared.read_text(encoding="utf-8")
     (build_dir / "listings").mkdir()
     for entry in listings.split():
         name, product_id, drivers = re.split("[=:]", entry)
-        changelog = art / name / "CHANGELOG.md"
-        if not changelog.is_file():
-            raise ValueError(f"the {name} listing has no changelog: add {changelog}")
-        shutil.copyfile(changelog, build_dir / "listings" / f"{name}.md")
+        own, count = PRODUCT_ID.subn(product_id, source)
+        if count != 1:
+            raise ValueError(f"{shared} sets DriverCentral.PRODUCT_ID {count} times")
+        releases = build_dir / "listings" / f"{name}.md"
+        shutil.copyfile(changelog, releases)
+        # The other listings' entries stay in their directives, which the last pass drops.
+        process_file(releases, {listing_condition(name)}, passthrough_unknown=True)
         for driver in drivers.split(","):
             driver_dir = drivers_dir / driver
             if not driver_dir.is_dir():
                 raise ValueError(
                     f"the {name} listing names {driver}, which drivers/ has no folder for"
                 )
-            shutil.copyfile(changelog, driver_dir / "CHANGELOG.md")
+            shutil.copyfile(releases, driver_dir / "CHANGELOG.md")
             (driver_dir / ".listing").write_text(name, encoding="utf-8")
             (driver_dir / "lib").mkdir(exist_ok=True)
-            own = shutil.copyfile(shared, driver_dir / "lib" / "drivercentral.lua")
-            replace_template_variables(own, {"DC_PRODUCT_ID": product_id})
+            (driver_dir / "lib" / shared.name).write_text(own, encoding="utf-8")
     # A driver can only bundle its own copy.
     shared.unlink()
     for driver_dir in sorted(drivers_dir.iterdir()):
@@ -1006,6 +1034,7 @@ def main():
     )
     parser.add_argument(
         "--listings",
+        default="",
         help="The DriverCentral listings, as the Makefile's DC_LISTINGS holds them",
     )
     args = parser.parse_args()
@@ -1013,12 +1042,17 @@ def main():
     if args.check_secrets:
         sys.exit(check_build_secrets(Path(__file__).parent.parent))
 
+    listing_conditions = {
+        listing_condition(entry.split("=")[0]) for entry in args.listings.split()
+    }
     if args.drivercentral:
         distribution = "drivercentral"
         conditions = {"DRIVERCENTRAL"}
     elif args.oss:
         distribution = "oss"
         conditions = {"OSS"}
+        # One open-source release holds every listing's drivers.
+        conditions |= listing_conditions
     else:
         distribution = None
         conditions = set()
@@ -1051,10 +1085,10 @@ def main():
     if documentation_dir.is_dir():
         shutil.copytree(documentation_dir, build_dir / "documentation")
 
-    if args.listings:
-        apply_listings(
-            build_dir, repo_root / "resources" / "drivercentral", args.listings
-        )
+    if (repo_root / "CHANGELOG.md").is_file():
+        check_listing_conditions(repo_root / "CHANGELOG.md", listing_conditions)
+    if args.listings and args.drivercentral:
+        apply_listings(build_dir, repo_root / "CHANGELOG.md", args.listings)
 
     # Expand template variants before processing conditionals
     expand_variants(build_dir / "drivers")

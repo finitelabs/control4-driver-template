@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from globals import check  # noqa: E402
+from globals import check, source_of  # noqa: E402
 from preprocess import process_file  # noqa: E402
 
 BUILDS = {"oss": {"OSS"}, "drivercentral": {"DRIVERCENTRAL"}}
@@ -56,6 +56,16 @@ class GlobalsTest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("drivercentral build reads `ids`", problems[0])
         self.assertIn('"drivers/d/driver.lua"', problems[0])
+
+    def test_a_drivers_copy_of_a_shared_module_came_from_src(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared = root / "src" / "lib" / "drivercentral.lua"
+            shared.parent.mkdir(parents=True)
+            shared.touch()
+            (root / "drivers" / "d").mkdir(parents=True)
+            built = root / "build" / "drivers" / "d" / "lib" / "drivercentral.lua"
+            self.assertEqual(source_of(built, root / "build", root), shared)
 
     def test_a_global_only_one_build_sets_fails_the_other(self):
         problems = self._check(

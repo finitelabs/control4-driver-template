@@ -140,10 +140,13 @@ built from it, and the `narrowed` build check covers both cases. A tag build
 hold. `dc_pid` names the DriverCentral product and renders into
 `src/lib/drivercentral.lua`. As a map of listings it is a repo sold as several
 products: the Makefile holds it as `DC_LISTINGS`, `preprocess.py` writes each
-listing's id over `__DC_PRODUCT_ID__` in its drivers' own copies of
-`lib/drivercentral.lua`, and `_exclude` drops the flat
-`resources/drivercentral/` set, since each listing keeps its own in
-`resources/drivercentral/<listing>/`; the `dc-listings` render covers it.
+listing's id over the first one's in its drivers' own copies of
+`lib/drivercentral.lua`, and each listing gets its own copy of the starter set in
+`resources/drivercentral/<listing>/`. The template holds that set once, in a
+folder whose name is a Copier `yield` over the hidden `listing_folders` answer, which is `.`
+for a single product. `CHANGELOG.md` stays one file: an entry inside `#ifdef LISTING_<NAME>`
+is left out of the other listings' DriverCentral docs and Revisions tabs, and the `oss`
+build defines every listing's condition. The `dc-listings` render covers it.
 
 `_skip_if_exists` holds `CHANGELOG.md`, `src/constants.lua`, `.env.default`,
 `resources/Driver Icons.sketch`, `resources/icons/**` and `resources/drivercentral/**` except

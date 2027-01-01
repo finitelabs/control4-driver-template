@@ -17,7 +17,7 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
                                                 fails a package without it
     tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS := oss and stops when oss is left out
     tests/build_checks.py listings DIR          with several DriverCentral listings, each driver's build carries its
-                                                listing's product id, and each listing its own changelog and upload
+                                                listing's product id, and each listing its own changelog entries and upload
 
 encrypted, cloud-monitoring, ui-page and load-check each wire a probe into the example driver, run `make build-nodocs`,
 the first two with fake secrets, and put the files they edit back afterwards. None depends on how those files are
@@ -774,7 +774,20 @@ def load_check(render):
     return report(problems, "Every module start-up requires is bundled, and check-loads fails a package without one")
 
 
-LISTING_RELEASE = "## v20260101 - 2026-01-01\n\n### Added\n\n- Added the {listing} listing's first release.\n"
+LISTING_CHANGELOG = """# Changelog
+
+## v20260101 - 2026-01-01
+
+### Added
+
+- Added a change every listing has.
+
+<!-- #ifdef LISTING_{condition} -->
+
+- Added a change only {listing} has.
+
+<!-- #endif -->
+"""
 
 
 # Stands in for resvg, which CI doesn't have: a PNG header of the asked size, then the SVG it was given.
@@ -808,8 +821,8 @@ def listing_cards(render):
 
 def listings(render):
     """With several DriverCentral listings, each driver's DriverCentral build bundles its listing's product id, each
-    listing's Revisions tab comes from its own CHANGELOG.md, its upload gets its own product card or else the shared one,
-    and each listing's zip holds only the drivers it sells."""
+    listing's Revisions tab and docs leave out another listing's changelog entry, which the OSS docs keep, its upload gets
+    its own product card or else the shared one, and its zip holds only the drivers it sells."""
     import yaml
 
     answer = (yaml.safe_load((render / ".copier-answers.yml").read_text(encoding="utf-8")) or {}).get("dc_pid")
@@ -820,15 +833,15 @@ def listings(render):
         return report(["the render's dc_pid needs two listings"], "")
     last = list(answer)[-1]
     art = Path("resources") / "drivercentral"
-    own = art / last / "CHANGELOG.md"
+    changelog = Path("CHANGELOG.md")
     card, own_card = art / "product-card-300x300.png", art / last / "product-card-300x300.png"
     cards = [art / name / card.name for name in answer]
     problems = listing_cards(render) if (render / "tools" / "svg_icons.py").exists() else []
-    with restored(render, own, card, *cards):
+    with restored(render, changelog, card, *cards):
         for path in cards:
             (render / path).unlink(missing_ok=True)
-        (render / own).parent.mkdir(parents=True, exist_ok=True)
-        (render / own).write_text("# Changelog\n\n" + LISTING_RELEASE.format(listing=last), encoding="utf-8")
+        condition = last.upper()
+        (render / changelog).write_text(LISTING_CHANGELOG.format(listing=last, condition=condition), encoding="utf-8")
         (render / card).parent.mkdir(parents=True, exist_ok=True)
         (render / card).write_bytes(b"shared card")
         (render / own_card).write_bytes(b"own card")
@@ -839,8 +852,9 @@ def listings(render):
             got_card = dist / name / card.name
             if not got_card.exists() or got_card.read_bytes() != want_card:
                 problems.append(f"{got_card.relative_to(render)} is not the {name} listing's product card")
-        if (dist / "listing").exists():
-            problems.append("a build with several listings made dist/drivercentral/listing")
+        zips = {path.stem for path in dist.glob("*.zip")}
+        if (dist / "listing").exists() or zips != set(answer):
+            problems.append(f"dist/drivercentral holds the zips {sorted(zips)}, or a listing/ folder no product has")
         drivers = render / "build" / "drivercentral" / "drivers"
         markers = list(drivers.glob("*/.listing"))
         for name, listing in answer.items():
@@ -850,7 +864,7 @@ def listings(render):
             want = set()
             for driver in built:
                 own = driver / "lib" / "drivercentral.lua"
-                line = f'DriverCentral.PRODUCT_ID = tonumber("{listing["pid"]}") or 0'
+                line = f"DriverCentral.PRODUCT_ID = {listing['pid']}"
                 if not own.exists() or line not in own.read_text(encoding="utf-8").splitlines():
                     problems.append(f"the DriverCentral build of {driver.name} does not set {line}")
                 if 'Module "lib.drivercentral" "./lib/drivercentral.lua"' not in (driver / "squishy").read_text(encoding="utf-8"):
@@ -868,14 +882,18 @@ def listings(render):
                     problems.append(f"{upload.relative_to(render)} holds {sorted(got)}, not {sorted(want)}")
                 if not docs:
                     problems.append(f"{upload.relative_to(render)} holds no PDF")
-            revisions = dist / name / "revisions.html"
-            if not revisions.exists():
-                problems.append(f"the build made no {revisions.relative_to(render)}")
-                continue
-            has_release = f"the {name} listing's first release" in revisions.read_text(encoding="utf-8")
-            if has_release != (name == last):
-                problems.append(f"{revisions.relative_to(render)} {'lacks' if name == last else 'has'} {last}'s own changelog")
-    return report(problems, "Each listing's drivers carry its product id, and each listing has its own changelog and upload")
+            doc = Path("www") / "documentation" / "index.md"
+            pages = {dist / name / "revisions.html": name == last}
+            for driver in built:
+                pages[driver / doc] = name == last
+                pages[render / "build" / "oss" / "drivers" / driver.name / doc] = True
+            for page, want_own in pages.items():
+                text = page.read_text(encoding="utf-8") if page.exists() else ""
+                if "a change every listing has" not in text:
+                    problems.append(f"{page.relative_to(render)} lacks the changelog entry every listing has")
+                if (f"a change only {last} has" in text) != want_own:
+                    problems.append(f"{page.relative_to(render)} {'lacks' if want_own else 'has'} {last}'s own changelog entry")
+    return report(problems, "Each listing's drivers carry its product id, and each listing has its own entries and upload")
 
 
 CHECKS = {
