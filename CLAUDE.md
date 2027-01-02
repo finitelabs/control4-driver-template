@@ -137,14 +137,16 @@ with `DISTRIBUTIONS := oss` in `Makefile.local`.
 `check-distributions` stops any build that leaves out `oss`, since releases are
 built from it, and the `narrowed` build check covers both cases. A tag build
 (`REQUIRE_SECRETS`) needs only the secrets whose placeholder its own built files
-hold. `dc_pid` names the DriverCentral product and renders into
-`src/lib/drivercentral.lua`. As a map of listings it is a repo sold as several
-products: the Makefile holds it as `DC_LISTINGS`, `preprocess.py` writes each
-listing's id over the first one's in its drivers' own copies of
-`lib/drivercentral.lua`, and each listing gets its own copy of the starter set in
-`resources/drivercentral/<listing>/`. The template holds that set once, in a
-folder whose name is a Copier `yield` over the hidden `listing_folders` answer, which is `.`
-for a single product. `CHANGELOG.md` stays one file: an entry inside `#ifdef LISTING_<NAME>`
+hold. `dc_pid` is a DriverCentral product id, or a map of listings in a repo that
+names its listing or sells several products. copier.yml turns both into the hidden
+`listings` map, a lone id being one listing with the repo's name that sells every
+driver, and only it is read after that, so every repo has one layout. The Makefile
+holds it as `DC_LISTINGS`, `preprocess.py` writes each listing's id over the first one's in its
+drivers' own copies of `lib/drivercentral.lua`, and each listing gets its own copy of the
+starter set in `resources/drivercentral/<listing>/`. The template holds that set once, in
+a folder whose name is a Copier `yield` over `listings`. The `_migrations` entry moves an
+older repo's set into its listing's folder during `copier update`, and can go once every
+repo has updated. `CHANGELOG.md` stays one file: an entry inside `#ifdef LISTING_<NAME>`
 is left out of the other listings' DriverCentral docs and Revisions tabs, and the `oss`
 build defines every listing's condition. The `dc-listings` render covers it.
 
@@ -167,7 +169,8 @@ template's files of the other source, but not its own `state_<id>.svg` or `<driv
 folders; the README says so. A render carries one source's code and docs only:
 `tools/icons.py` exports from Sketch and `tools/svg_icons.py` renders the SVGs, so a change to
 what one refreshes goes in both, and `check_icon_source` fails a render that names the other.
-Only the SVGs draw a listing's own product card: the Sketch file has one card.
+Only the SVGs draw each listing's own product card: the Sketch file has one card, which
+`make icons` copies to the listing's folder only when the repo has one listing.
 
 ## Jinja
 

@@ -7,9 +7,9 @@ www/documentation/images/) plus cards/ for DriverCentral. icon.svg is the icon,
 state_<id>.svg a state's, and header.svg the documentation header. A folder named after
 a driver holds that driver's own. Then each file a driver already has under
 drivers/*/www/ is refreshed, from its own render where it has one, and so is the
-repo-root documentation/ a root-docs README is built from. The DriverCentral card is
-rendered from product-card.svg in resources/drivercentral/, or in each listing's folder
-there, and copied beside it. Needs resvg.
+repo-root documentation/ a root-docs README is built from. Each DriverCentral listing's
+card is rendered from product-card.svg in its resources/drivercentral/ folder, and copied
+beside it. Needs resvg.
 """
 
 from __future__ import annotations
@@ -32,10 +32,8 @@ STATE_PREFIX = "state_"
 
 # Where the header and the DriverCentral card land, and their sizes.
 HEADER_PNG = "www/documentation/images/header.png"
-CARD_PNG = "cards/Driver Central Driver Card.png"
 HEADER_SIZE = (3358, 649)
 CARD_SIZE = (300, 300)
-CARD_SVG = "product-card.svg"
 
 
 def svg_targets(svg: Path, dest: Path) -> list[tuple[Path, int, int]]:
@@ -53,14 +51,11 @@ def svg_targets(svg: Path, dest: Path) -> list[tuple[Path, int, int]]:
     return []
 
 
-def card_folders(root: Path, out: Path) -> list[tuple[Path, Path]]:
-    """Each folder a DriverCentral card can be in, the repo's and then each listing's,
-    and where under out its card renders."""
-    art = root / "resources/drivercentral"
-    return [(art, out)] + [
-        (folder, out / "listings" / folder.name)
-        for folder in sorted(art.glob("*"))
-        if folder.is_dir()
+def cards(root: Path, out: Path) -> list[tuple[Path, Path]]:
+    """Each DriverCentral listing's product-card.svg, and where under out it renders."""
+    return [
+        (svg, out / "cards" / f"{svg.parent.name}.png")
+        for svg in sorted((root / "resources/drivercentral").glob("*/product-card.svg"))
     ]
 
 
@@ -84,9 +79,8 @@ def render_svg(resvg: str, svg: Path, png: Path, width: int, height: int) -> boo
 
 
 def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path, root: Path) -> int:
-    """Render the repo's SVGs to out/, a driver's own to out/drivers/<driver>/, the
-    DriverCentral card to out/ if the repo has one, and a listing's own to
-    out/listings/<listing>/."""
+    """Render the repo's SVGs to out/, a driver's own to out/drivers/<driver>/, and each
+    DriverCentral listing's card to out/cards/<listing>.png."""
     folders = [(icons, out)]
     for folder in sorted(p for p in icons.iterdir() if p.is_dir()):
         if (drivers / folder.name).is_dir():
@@ -103,12 +97,10 @@ def render_svgs(resvg: str, icons: Path, out: Path, drivers: Path, root: Path) -
                 if not render_svg(resvg, svg, png, width, height):
                     return 1
             rendered += bool(targets)
-    for folder, dest in card_folders(root, out):
-        card = folder / CARD_SVG
-        if card.is_file():
-            if not render_svg(resvg, card, dest / CARD_PNG, *CARD_SIZE):
-                return 1
-            rendered += 1
+    for svg, png in cards(root, out):
+        if not render_svg(resvg, svg, png, *CARD_SIZE):
+            return 1
+        rendered += 1
     if not rendered:
         print(f"no SVG to render in {icons}", file=sys.stderr)
         return 1
@@ -155,12 +147,10 @@ def refresh(args: argparse.Namespace) -> int:
         if root.is_file():
             shutil.copyfile(src, root)
             refreshed.append(root)
-    for folder, rendered in card_folders(args.root, args.out):
-        card = rendered / CARD_PNG
-        if card.is_file():
-            committed = folder / "product-card-300x300.png"
-            shutil.copyfile(card, committed)
-            refreshed.append(committed)
+    for svg, png in cards(args.root, args.out):
+        committed = svg.with_name("product-card-300x300.png")
+        shutil.copyfile(png, committed)
+        refreshed.append(committed)
     print(f"exported to {args.out}/, refreshed {len(refreshed)} files")
     return 0
 

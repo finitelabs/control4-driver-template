@@ -4,10 +4,11 @@
 PROJECT_NAME  := {{ project_name }}
 DISTRIBUTIONS := {{ distributions | sort | join(' ') }}
 README_DRIVER := {{ readme_driver_slug }}
-{%- if dc_pid is mapping %}
+{%- if drivercentral %}
 # The DriverCentral listings, from the dc_pid answer: each <listing>=<product id>:<driver>[,<driver>...], the drivers/
-# folders it sells. preprocess.py gives each driver its listing's product id and changelog entries.
-DC_LISTINGS   := {% for name, listing in dc_pid.items() %}{{ name }}={{ listing.pid }}:{{ listing.drivers | join(',') }}{% if not loop.last %} {% endif %}{% endfor %}
+# folders it sells, or every one with none named. preprocess.py gives each driver its listing's product id and changelog
+# entries.
+DC_LISTINGS   := {% for name, listing in listings.items() %}{{ name }}={{ listing.pid }}:{{ listing.drivers | default([]) | join(',') }}{% if not loop.last %} {% endif %}{% endfor %}
 {%- endif %}
 # A new repo has no driver until its first lands, and builds and verifies nothing.
 DRIVERS       := $(wildcard drivers/*/driver.xml)
@@ -109,7 +110,7 @@ fmt-py: $(VENV_STAMP)
 
 # docs.py fmt is mdformat, keeping a GitHub alert's marker on its own line.
 fmt-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if drivercentral %} resources/drivercentral/*/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --wrap 80 $$files
@@ -153,7 +154,7 @@ check-py: $(VENV_STAMP)
 	$(VENV_BLACK) --check tools/*.py
 
 check-md: $(VENV_STAMP)
-	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if dc_pid is mapping %} resources/drivercentral/*/description.md{% elif drivercentral %} resources/drivercentral/description.md{% endif %}; do \
+	@files=""; for g in ./drivers/*/www/documentation/*.md documentation/*.md *.md{% if drivercentral %} resources/drivercentral/*/description.md{% endif %}; do \
 		[ -e "$$g" ] && files="$$files $$g"; \
 	done; \
 	[ -z "$$files" ] || $(VENV_PY) tools/docs.py fmt --check --wrap 80 $$files
@@ -200,7 +201,7 @@ check-distributions:
 .PHONY: preprocess
 preprocess: check-distributions ## Run preprocessor for all distributions
 	@for build in $(DISTRIBUTIONS); do \
-		./tools/preprocess.py --$$build{% if dc_pid is mapping %} --listings "$(DC_LISTINGS)"{% endif %} || exit 1; \
+		./tools/preprocess.py --$$build --listings "$(DC_LISTINGS)" || exit 1; \
 	done
 
 # ─── Squishy ──────────────────────────────────────────────────────────────────
@@ -270,39 +271,27 @@ docs-readme: preprocess $(VENV_STAMP)
 {%- if drivercentral %}
 
 # What a DriverCentral upload needs beyond the zip and the PDFs: the listing's
-# description, Revisions tab and images{% if dc_pid is mapping %}, in dist/drivercentral/<listing>/ for each listing
-# in DC_LISTINGS{% endif %}. It sits beside the zip integrators
-# download, not in it. An oss-only repo has no listing and writes nothing under
-# dist/drivercentral, so CI uploads no drivercentral artifact. Makefile.local is
-# included last, so the check is made in the recipe, which expands once every
-# makefile is read: a prerequisite list here would still see the default.
+# description, Revisions tab and images, in dist/drivercentral/<listing>/. It
+# sits beside the zip integrators download, not in it. An oss-only repo has no
+# listing and writes nothing under dist/drivercentral, so CI uploads no
+# drivercentral artifact. Makefile.local is included last, so the check is made
+# in the recipe, which expands once every makefile is read: a prerequisite list
+# here would still see the default.
 docs-drivercentral: preprocess $(VENV_STAMP)
 	$(if $(filter drivercentral,$(DISTRIBUTIONS)),$(DOCS_DRIVERCENTRAL),@echo "No drivercentral in DISTRIBUTIONS: no DriverCentral listing")
 
-# releases is the built page whose changelog fills the Revisions tab.
-{%- if dc_pid is mapping %} A listing without its own product card takes the repo's.{% endif %}
 define DOCS_DRIVERCENTRAL
-	@set -e; for name in {% if dc_pid is mapping %}{{ dc_pid | join(' ') }}{% else %}listing{% endif %}; do \
+	@set -e; for name in {{ listings | join(' ') }}; do \
 		out="dist/drivercentral/$$name"; \
-{%- if dc_pid is mapping %}
 		src="resources/drivercentral/$$name"; \
-		releases="build/drivercentral/listings/$$name.md"; \
-{%- else %}
-		src="resources/drivercentral"; \
-		releases="build/drivercentral/{% if readme_driver_slug == "root" %}documentation{% else %}drivers/$(README_DRIVER)/www/documentation{% endif %}/index.md"; \
-{%- endif %}
-		rm -rf "dist/drivercentral/$$name"; mkdir -p "$$out"; \
-		$(VENV_PY) tools/docs.py revisions "$$releases" "$$out/revisions.html"; \
+		rm -rf "$$out"; mkdir -p "$$out"; \
+		$(VENV_PY) tools/docs.py revisions "build/drivercentral/listings/$$name.md" "$$out/revisions.html"; \
 		if [ -f "$$src/description.md" ]; then \
 			$(VENV_PY) tools/docs.py description "$$src/description.md" "$$out/description.html"; \
 		fi; \
 		if grep -q FACTS-STRIP-URL "$$src/description.md" 2>/dev/null; then \
 			echo "::warning file=$$src/description.md::The facts strip isn't uploaded to DriverCentral yet, so description.html has no facts strip. Upload banners/facts-strip-1200x68.png through the description editor and put its URL in place of FACTS-STRIP-URL."; \
 		fi; \
-{%- if dc_pid is mapping %}
-		card="resources/drivercentral/product-card-300x300.png"; \
-		if [ -f "$$card" ]; then cp "$$card" "$$out/"; fi; \
-{%- endif %}
 		for image in "$$src"/product-card-300x300.png "$$src"/banners/*.png "$$src"/photos/*.png; do \
 			[ -f "$$image" ] || continue; \
 			dest="$$out/$${image#$$src/}"; \
@@ -413,9 +402,9 @@ package: $(VENV_STAMP) $(PACKAGER) ## Create .c4z driver packages
 	done
 
 .PHONY: zip
-zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution{% if dc_pid is mapping %}, and for drivercentral per listing{% endif %}
+zip: $(VENV_STAMP) ## Zip the c4z/ and docs/ subfolders per distribution{% if drivercentral %}, and for drivercentral per listing{% endif %}
 	@for build in $(DISTRIBUTIONS); do \
-{%- if dc_pid is mapping %}
+{%- if drivercentral %}
 		if [ "$$build" = drivercentral ]; then \
 			$(VENV_PY) tools/package.py listing-zips "$$build" \
 				$(foreach name,$(EXTRA_DOCS),"$(EXTRA_DOC_TITLE_$(name)).pdf") || exit 1; \

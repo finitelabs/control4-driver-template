@@ -532,7 +532,7 @@ class CheckBuildSecretsTest(unittest.TestCase):
 
 
 class ListingsTest(unittest.TestCase):
-    """A repo sold as several DriverCentral products: each driver gets its listing's product id and changelog."""
+    """Each driver gets its DriverCentral listing's product id and changelog."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -565,12 +565,12 @@ class ListingsTest(unittest.TestCase):
             '{"variants": [{"suffix": "", "conditions": ["PLAIN"]},'
             ' {"suffix": "pro", "conditions": ["PRO"]}]}'
         )
-        self._apply("hub_kit=12:hub,hub_light solo=34:solo")
+        self._apply("hub-kit=12:hub,hub_light solo=34:solo")
         preprocess.expand_variants(self.build / "drivers")
         preprocess.process_directory(self.build, {"DRIVERCENTRAL"})
         for driver, listing, product_id, changes in (
-            ("hub", "hub_kit", 12, "every driver\nLISTING_HUB_KIT\n"),
-            ("hub_light", "hub_kit", 12, "every driver\nLISTING_HUB_KIT\n"),
+            ("hub", "hub-kit", 12, "every driver\nLISTING_HUB_KIT\n"),
+            ("hub_light", "hub-kit", 12, "every driver\nLISTING_HUB_KIT\n"),
             ("solo", "solo", 34, "every driver\nLISTING_SOLO\n"),
             ("solo_pro", "solo", 34, "every driver\nLISTING_SOLO\nPRO\n"),
         ):
@@ -585,6 +585,12 @@ class ListingsTest(unittest.TestCase):
         self.assertEqual(self._read("listings/solo.md"), "every driver\nLISTING_SOLO\n")
         self.assertFalse((self.build / "src" / "lib" / "drivercentral.lua").exists())
 
+    def test_a_listing_that_names_no_drivers_sells_every_one(self):
+        (self.build / "drivers" / ".DS_Store").touch()
+        self._apply("all=12:")
+        for driver in ("hub", "hub_light", "solo"):
+            self.assertEqual(self._read(f"drivers/{driver}/.listing"), "all")
+
     def test_a_host_and_the_drivers_it_embeds_share_a_listing(self):
         self._apply("hub=12:hub,hub_light solo=34:solo")
         drivers = self.build / "drivers"
@@ -597,7 +603,7 @@ class ListingsTest(unittest.TestCase):
     def test_a_changelog_entry_every_build_would_drop_is_a_hard_error(self):
         for directive, known, error in (
             ("ifdef LISTING_SOLO", {"LISTING_HUB"}, r"one of \['LISTING_HUB'\]"),
-            ("ifdef LISTING_SOLO", set(), "dc_pid has no listings"),
+            ("ifdef LISTING_SOLO", set(), "it has no DriverCentral listing"),
             ("ifndef LISTING_SOLO", {"LISTING_SOLO"}, "needs #ifdef"),
         ):
             with self.subTest(directive=directive, known=known):

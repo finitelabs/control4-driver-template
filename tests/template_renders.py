@@ -136,7 +136,7 @@ def add_example(name, directory):
     listings = answers(RENDERS / f"{name}.yml").get("dc_pid")
     if isinstance(listings, dict):
         for sold in listings.values():
-            for driver in sold["drivers"]:
+            for driver in sold.get("drivers", []):
                 if not (drivers / driver).exists():
                     copy_example(drivers, driver)
     # The first host loads lib.embedded itself, any other through a module of its own, as a driver may.
@@ -385,16 +385,20 @@ def check_icon_source(data, directory):
     ]
 
 
-def check_product_id(data, directory):
-    """lib/drivercentral.lua has the dc_pid answer, or the first listing's. Several listings are also the Makefile's
-    DC_LISTINGS, which build_checks.py's listings check follows into each driver."""
-    answer = data.get("dc_pid", 0)
-    wants = {}
-    if isinstance(answer, dict):
-        listings = " ".join(f"{name}={listing['pid']}:{','.join(listing['drivers'])}" for name, listing in answer.items())
-        wants["Makefile"] = f"DC_LISTINGS   := {listings}"
-        answer = next(iter(answer.values()))["pid"]
-    wants["src/lib/drivercentral.lua"] = f"DriverCentral.PRODUCT_ID = {answer}"
+def check_listings(data, directory):
+    """The Makefile's DC_LISTINGS has the dc_pid answer, a lone id being a listing with the repo's name that sells every
+    driver, and lib/drivercentral.lua the first listing's id, which a repo's tests run with. build_checks.py's listings
+    check follows DC_LISTINGS into each driver."""
+    if not data["drivercentral"]:
+        return []
+    answer = data["dc_pid"]
+    if not isinstance(answer, dict):
+        answer = {data["project_name"]: {"pid": answer}}
+    listings = " ".join(f"{name}={listing['pid']}:{','.join(listing.get('drivers', []))}" for name, listing in answer.items())
+    wants = {
+        "Makefile": f"DC_LISTINGS   := {listings}",
+        "src/lib/drivercentral.lua": f"DriverCentral.PRODUCT_ID = {next(iter(answer.values()))['pid']}",
+    }
     return [
         f"{file} does not set {want}"
         for file, want in wants.items()
@@ -457,7 +461,7 @@ CHECKS = [
     check_named_secrets,
     check_icon_style,
     check_icon_source,
-    check_product_id,
+    check_listings,
     check_distributions,
     check_branding,
 ]

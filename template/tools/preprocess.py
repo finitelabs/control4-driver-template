@@ -643,7 +643,7 @@ PRODUCT_ID = re.compile(r"(?<=^DriverCentral\.PRODUCT_ID = )\d+$", re.M)
 
 def listing_condition(name: str) -> str:
     """The condition a changelog entry for one DriverCentral listing sits in."""
-    return f"LISTING_{name.upper()}"
+    return f"LISTING_{name.upper().replace('-', '_')}"
 
 
 def check_listing_conditions(changelog: Path, known: set[str]) -> None:
@@ -658,7 +658,7 @@ def check_listing_conditions(changelog: Path, known: set[str]) -> None:
         if directive == "ifndef" or name not in known:
             raise ValueError(
                 f"{changelog.name} has #{directive} {name}: an entry for one listing"
-                f" needs #ifdef with one of {sorted(known) or 'none: dc_pid has no listings'}"
+                f" needs #ifdef with one of {sorted(known) or 'none: it has no DriverCentral listing'}"
             )
 
 
@@ -678,6 +678,7 @@ def apply_listings(build_dir: Path, changelog: Path, listings: str) -> None:
     drivers_dir = build_dir / "drivers"
     shared = build_dir / "src" / "lib" / "drivercentral.lua"
     source = shared.read_text(encoding="utf-8")
+    folders = sorted(path.name for path in drivers_dir.iterdir() if path.is_dir())
     (build_dir / "listings").mkdir()
     for entry in listings.split():
         name, product_id, drivers = re.split("[=:]", entry)
@@ -688,22 +689,23 @@ def apply_listings(build_dir: Path, changelog: Path, listings: str) -> None:
         shutil.copyfile(changelog, releases)
         # The other listings' entries stay in their directives, which the last pass drops.
         process_file(releases, {listing_condition(name)}, passthrough_unknown=True)
-        for driver in drivers.split(","):
-            driver_dir = drivers_dir / driver
-            if not driver_dir.is_dir():
+        # One listing alone may name no drivers, and sells them all.
+        for driver in drivers.split(",") if drivers else folders:
+            if driver not in folders:
                 raise ValueError(
                     f"the {name} listing names {driver}, which drivers/ has no folder for"
                 )
+            driver_dir = drivers_dir / driver
             shutil.copyfile(releases, driver_dir / "CHANGELOG.md")
             (driver_dir / ".listing").write_text(name, encoding="utf-8")
             (driver_dir / "lib").mkdir(exist_ok=True)
             (driver_dir / "lib" / shared.name).write_text(own, encoding="utf-8")
     # A driver can only bundle its own copy.
     shared.unlink()
-    for driver_dir in sorted(drivers_dir.iterdir()):
-        if driver_dir.is_dir() and not (driver_dir / ".listing").exists():
+    for driver in folders:
+        if not (drivers_dir / driver / ".listing").exists():
             raise ValueError(
-                f"{driver_dir.name} is in no DriverCentral listing: add it to one in"
+                f"{driver} is in no DriverCentral listing: add it to one in"
                 " the dc_pid answer"
             )
 

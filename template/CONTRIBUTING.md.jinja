@@ -252,18 +252,12 @@ with `copier update`.
 - `drivers/*/www/`: documentation and icons
 - `CHANGELOG.md`, seeded by the template on first render and left alone after
   that
-{%- if dc_pid is mapping %}
+{%- if drivercentral %}
 - `resources/drivercentral/<listing>/`: each DriverCentral listing in the
-  `dc_pid` answer, one per product, seeded once. Besides the banners, photos and
+  `dc_pid` answer, seeded once. Besides the product card, banners, photos and
   `assets/` it holds `description.md`, the listing's description. It starts from
   the docs' Overview and Features, written to sell the drivers rather than
   document them. Its first image is the facts strip, uploaded through
-  DriverCentral's description editor, which gives the URL for its `src`
-{%- elif drivercentral %}
-- `resources/drivercentral/`: the DriverCentral listing, seeded once. Besides
-  the banners and photos it holds `description.md`, the listing's description.
-  It starts from the docs' Overview and Features, written to sell the driver
-  rather than document it. Its first image is the facts strip, uploaded through
   DriverCentral's description editor, which gives the URL for its `src`
 {%- endif %}
 - Any additional `src/` modules specific to this driver
@@ -278,17 +272,19 @@ README.
 Start every `CHANGELOG.md` bullet with its section's word, as in "Added ...",
 "Changed X to do Y", "Fixed ..." and "Removed ...". Write it as one plain
 past-tense sentence about what an installer sets up, uses or sees change.
-{%- if dc_pid is mapping %}
+{%- if drivercentral %}
 
-`CHANGELOG.md` covers every listing. An entry that only one listing's drivers
-have goes in that listing's condition, `LISTING_` and its name in capitals:
+In a repo with several DriverCentral listings, an entry that only one listing's
+drivers have goes in that listing's condition, `LISTING_` and its name in
+capitals with `_` for `-`, as in `LISTING_CONTROL4_EXAMPLE` for
+`control4-example`:
 
 ```markdown
 - Fixed something every driver shares.
 
-<!-- #ifdef LISTING_{{ dc_pid | first | upper }} -->
+<!-- #ifdef LISTING_CONTROL4_EXAMPLE -->
 
-- Fixed something only {{ dc_pid | first }} has.
+- Fixed something only the control4-example drivers have.
 
 <!-- #endif -->
 ```
@@ -461,7 +457,7 @@ on a clean tree until something has populated `build/`.
 1. **Generate docs**: Markdown -> HTML -> PDF, plus README
 {%- endif %}
 1. **Package**: run driverpackager to create .c4z files
-1. **Zip**: bundle the c4z and docs folders per distribution{% if dc_pid is mapping %}, and per listing
+1. **Zip**: bundle the c4z and docs folders per distribution{% if drivercentral %}, and per listing
    for DriverCentral{% endif %}
 
 {% if numbered_releases -%}
@@ -479,7 +475,7 @@ nothing, and CI uploads nothing, so a new repo's first pull request goes green.
 
 Each distribution's outputs are grouped by type under `dist/<distribution>/`:
 `c4z/` (packaged drivers), `docs/` (generated PDFs) and `source/` (the squished
-{% if dc_pid is mapping -%}
+{% if drivercentral -%}
 per-driver Lua). `<repo>.zip` sits alongside them in `dist/oss/`, and a
 `<listing>.zip` for each listing in `dist/drivercentral/`. A zip contains `c4z/`
 and `docs/` only: `source/` is the driver's unencrypted Lua, which an encrypted
@@ -501,7 +497,7 @@ EXTRA_DOC_TITLE_homeowner-guide := Example Homeowner Guide
 `make docs` builds it after the preprocessor, so `#ifdef DRIVERCENTRAL` works in
 it, into `docs/Example Homeowner Guide.pdf` in each distribution. The zip and
 the release carry it with the drivers' PDFs. It ships in no `.c4z`.
-{%- if dc_pid is mapping %}
+{%- if drivercentral %}
 
 Each listing in the `dc_pid` answer is its own upload. `dist/drivercentral/`
 holds `<listing>.zip`, the `c4z/` and `docs/` of the drivers that listing sells
@@ -510,28 +506,13 @@ zip and the PDFs. `description.html` is made from
 `resources/drivercentral/<listing>/description.md`. `revisions.html` is the
 Revisions tab, every released `CHANGELOG.md` section as the DriverCentral build
 shows it, without the other listings' entries. The product card, the banners and
-the listing photos are copied from `resources/drivercentral/<listing>/`; a
-listing without a card of its own gets
-`resources/drivercentral/product-card-300x300.png`. A tag build's drivercentral
-CI artifact holds every listing's upload. `make dc-release` downloads the newest
-release's into `dist/release/<tag>/`, or another's with `TAG=v20261111`, from
-the Build run of the tag's push, or of a manual run on the tag, and stops if any
-`.c4z` in it is not encrypted. It needs the GitHub CLI, signed in. When the
-artifact has expired, run the Build workflow on the tag again from the Actions
-tab.
-{%- elif drivercentral %}
-
-`dist/drivercentral/listing/` holds what a DriverCentral upload needs beyond the
-zip and the PDFs. `description.html` is the listing's description, made from
-`description.md` in `resources/drivercentral/`. `revisions.html` is the
-Revisions tab, every released `CHANGELOG.md` section as the DriverCentral build
-shows it. The product card, the banners and the listing photos are copied from
-`resources/drivercentral/`. A tag build's drivercentral CI artifact is the whole
-upload. `make dc-release` downloads the newest release's into
-`dist/release/<tag>/`, or another's with `TAG=v20261111`, from the Build run of
-the tag's push, or of a manual run on the tag, and stops if any `.c4z` in it is
-not encrypted. It needs the GitHub CLI, signed in. When the artifact has
-expired, run the Build workflow on the tag again from the Actions tab.
+the listing photos are copied from `resources/drivercentral/<listing>/`. A tag
+build's drivercentral CI artifact holds every listing's upload.
+`make dc-release` downloads the newest release's into `dist/release/<tag>/`, or
+another's with `TAG=v20261111`, from the Build run of the tag's push, or of a
+manual run on the tag, and stops if any `.c4z` in it is not encrypted. It needs
+the GitHub CLI, signed in. When the artifact has expired, run the Build workflow
+on the tag again from the Actions tab.
 {%- endif %}
 {%- if drivercentral %}
 
@@ -571,36 +552,36 @@ The DriverCentral build reports to DriverCentral as the product named by the
 `dc_pid` answer in `.copier-answers.yml`. It is 0 until the product exists in
 DriverCentral's vendor panel. Setting it and running `copier update` is all a
 repo needs before its first DriverCentral upload.
-{%- if dc_pid is mapping %}
 
-This repo sells its drivers as several products, so `dc_pid` is a map of
-listings, each a `resources/drivercentral/<listing>/` folder with its product id
-and the `drivers/` folders it sells:
+An id alone sells every driver as one product, in a listing with the repo's
+name. A listing's name is its `resources/drivercentral/<listing>/` folder and
+its `<listing>.zip`. To choose that name, or sell the drivers as several
+products, make `dc_pid` a map of listings, each with its product id and the
+`drivers/` folders it sells. A listing that is the only one leaves out `drivers`
+to sell them all:
 
 ```yaml
 dc_pid:
-  first:
+  control4-first:
     pid: 1234
     drivers: [first_driver]
-  second:
+  control4-second:
     pid: 5678
     drivers: [second_driver, second_driver_extra]
 ```
 
 Every driver sells in exactly one listing, since a `.c4z` is one product, and a
 folder with `variants.json` sells every variant in its listing. The Makefile
-holds the map as `DC_LISTINGS`, and the DriverCentral build gives each driver
-its own copy of `lib/drivercentral.lua` with its listing's product id. The
-source has the first listing's, which the tests run with. A build stops when a
-driver is in no listing, a listing names a folder `drivers/` doesn't have, or a
-host in `embedded_drivers` embeds a driver from another listing, whose license
-its buyers don't have. A listing can't take the name of a folder the repo or its
-build already has: `c4z`, `docs`, `source`, `banners`, `photos` or `assets`.
+holds the listings as `DC_LISTINGS`, and the DriverCentral build gives each
+driver its own copy of `lib/drivercentral.lua` with its listing's product id.
+The source has the first listing's, which the tests run with. A build stops when
+a driver is in no listing, a listing names a folder `drivers/` doesn't have, or
+a host in `embedded_drivers` embeds a driver from another listing, whose license
+its buyers don't have.
 
-To rename a listing, or go back to one product, `git mv` its files to where they
-will be, change its changelog conditions and commit before `copier update`.
-Otherwise the update deletes them and starts the new place from the template.
-{%- endif %}
+To rename a listing, `git mv` its folder, change its changelog conditions and
+commit before `copier update`. Otherwise the update deletes the old folder's
+files and starts the new one from the template.
 
 Every DriverCentral build is packaged encrypted, `encryption="2"` on each
 driver's `<script>`, and `make package` deletes its plain-text
@@ -1237,7 +1218,7 @@ address as `[%%SUPPORT_EMAIL%%](mailto:__SUPPORT_EMAIL__)`, each inside
 escapes a `%` in a link. Set `SUPPORT_PHONE` with dashes, `+1-NNN-NNN-NNNN`, so
 it also makes the `tel:` link. Only the docs and their PDFs give the contacts.
 The README comes from the OSS docs, which never show them, and the listing
-description, `resources/drivercentral/{% if dc_pid is mapping %}<listing>/{% endif %}description.md`, gives neither.
+description, `resources/drivercentral/<listing>/description.md`, gives neither.
 
 A DriverCentral build is packaged encrypted with or without a secret.
 `make package` then opens every package of an encrypted build and fails unless
