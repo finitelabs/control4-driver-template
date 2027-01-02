@@ -346,12 +346,13 @@ end
 --- ADD_SPACING_MS. One that room doesn't show is shown there, and none is hidden in any room. A need `wanted` answers
 --- false for gets no new companion. An add with no answer within ADD_TIMEOUT_MS counts as failed, and setup moves on to
 --- the next need. If that add answers later, its companion takes the binding if the binding is still free. Only spares
---- are renamed, and only with `renameSpares`. No companion is unbound or removed. Navigators are refreshed at the end
---- if anything was bound. Each need with a `key` whose binding this run keeps or binds is recorded as set up, for
---- `setupNew`; one a late add binds is recorded by the next run, which keeps it. A `reset` ends the run, which resolves
---- with `stopped`: no need after it is set up, and an add under way is left bound to nothing in the project, for a
---- later setup's spares or the integrator to delete. A driver file with no companion in the project before is installed
---- again at the end if one was added from it: the store's copy had no version to compare until then.
+--- are renamed, and only with `renameSpares`. No companion is removed, and none is unbound except one that fails to
+--- connect. Navigators are refreshed at the end if anything was bound. Each need with a `key` whose binding this run
+--- keeps or binds is recorded as set up, for `setupNew`; one a late add binds is recorded by the next run, which keeps
+--- it. A `reset` ends the run, which resolves with `stopped`: no need after it is set up, and an add under way is left
+--- bound to nothing in the project, for a later setup's spares or the integrator to delete. A driver file with no
+--- companion in the project before is installed again at the end if one was added from it: the store's copy had no
+--- version to compare until then.
 --- @param needs CompanionNeed[]
 --- @param options? CompanionOptions
 --- @return Deferred<CompanionResult, string> result Rejected only when a setup is already running.
