@@ -569,16 +569,18 @@ class ListingZipsTest(InTempDir):
             ["c4z/solo_a.c4z", "c4z/solo_b.c4z", "docs/Solo Documentation.pdf"],
         )
 
-    def test_every_listing_zips_the_extra_docs(self):
+    def test_every_listing_zips_the_docs_that_are_no_drivers(self):
         self._driver("hub", "hub", "hub", "Hub")
         self._driver("solo", "solo", "solo", "Solo")
-        Path("dist", "drivercentral", "docs", "Guide.pdf").write_text(
-            "guide", encoding="utf-8"
-        )
-        listing_zips("drivercentral", "Guide.pdf")
+        for name in ("Guide.pdf", "NOTICE"):
+            Path("dist", "drivercentral", "docs", name).write_text(
+                name, encoding="utf-8"
+            )
+        listing_zips("drivercentral")
         for listing in ("hub", "solo"):
             with zipfile.ZipFile(Path("dist", "drivercentral", f"{listing}.zip")) as zf:
-                self.assertIn("docs/Guide.pdf", zf.namelist())
+                names = {"docs/Guide.pdf", "docs/NOTICE"}
+                self.assertLessEqual(names, set(zf.namelist()))
 
     def test_a_listing_missing_a_package_fails(self):
         self._driver("hub", "hub", "hub", "Hub")

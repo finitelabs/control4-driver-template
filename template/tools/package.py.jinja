@@ -17,9 +17,9 @@ Subcommands:
       directories are added recursively, preserving their relative paths.
       (replaces: the `zip` CLI)
 
-  package.py listing-zips <build> [<extra doc>...]
-      Zip each DriverCentral listing's drivers and PDFs, and each extra doc in
-      docs/, into dist/<build>/<listing>.zip.
+  package.py listing-zips <build>
+      Zip each DriverCentral listing's drivers and PDFs, and everything in docs/
+      that is no driver's, into dist/<build>/<listing>.zip.
 
   package.py check-encrypted <build> [<c4z folder>]
       Exit 1 unless every .c4z in dist/<build>/c4z, or the folder given, holds
@@ -134,20 +134,25 @@ def make_zip(output_path: Path, inputs: list[str]) -> None:
                 raise FileNotFoundError(f"zip: no such file or directory: {item}")
 
 
-def listing_zips(build: str, *extra_docs: str) -> None:
-    """Each DriverCentral listing's own zip, of the built drivers whose .listing names it."""
+def listing_zips(build: str) -> None:
+    """Each DriverCentral listing's own zip: the drivers whose .listing names it, their
+    PDFs, and whatever else is in docs/, which every listing gets."""
     dist = Path("dist") / build
-    listings: dict[str, set[str]] = {}
+    sold: dict[str, set[Path]] = {}
     for marker in (Path("build") / build / "drivers").glob("*/.listing"):
         driver = marker.parent
-        listings.setdefault(marker.read_text(encoding="utf-8"), set()).update(
-            [f"c4z/{c4z_filename(driver / 'driver.c4zproj')}"],
-            [f"docs/{pdf}" for pdf in (f"{doc_name(driver)}.pdf", *extra_docs)],
+        sold.setdefault(marker.read_text(encoding="utf-8"), set()).update(
+            [
+                dist / "c4z" / c4z_filename(driver / "driver.c4zproj"),
+                dist / "docs" / f"{doc_name(driver)}.pdf",
+            ]
         )
-    for listing, members in listings.items():
+    docs = {path for path in (dist / "docs").rglob("*") if path.is_file()}
+    shared = docs.difference(*sold.values())
+    for listing, files in sold.items():
         with zipfile.ZipFile(dist / f"{listing}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
-            for member in sorted(members):
-                zf.write(dist / member, arcname=member)
+            for path in sorted(files | shared):
+                zf.write(path, arcname=path.relative_to(dist))
 
 
 def asks_for_encryption(xml: bytes) -> bool:
@@ -419,8 +424,8 @@ def main() -> int:
         xml_set(Path(rest[0]).resolve(), rest[1], rest[2])
     elif cmd == "zip" and len(rest) >= 2:
         make_zip(Path(rest[0]).resolve(), rest[1:])
-    elif cmd == "listing-zips" and len(rest) >= 1:
-        listing_zips(*rest)
+    elif cmd == "listing-zips" and len(rest) == 1:
+        listing_zips(rest[0])
     elif cmd == "check-encrypted" and len(rest) in (1, 2):
         return check_encrypted(*rest)
     elif cmd == "check-license" and len(rest) == 1:

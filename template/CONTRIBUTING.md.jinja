@@ -501,18 +501,19 @@ the release carry it with the drivers' PDFs. It ships in no `.c4z`.
 
 Each listing in the `dc_pid` answer is its own upload. `dist/drivercentral/`
 holds `<listing>.zip`, the `c4z/` and `docs/` of the drivers that listing sells
-with the `EXTRA_DOCS` PDFs, and `<listing>/`, what its upload needs beyond the
-zip and the PDFs. `description.html` is made from
-`resources/drivercentral/<listing>/description.md`. `revisions.html` is the
+with anything else in `docs/`, such as the `EXTRA_DOCS` PDFs, and `<listing>/`,
+what its upload needs beyond the zip and the PDFs. `description.html` is made
+from `resources/drivercentral/<listing>/description.md`. `revisions.html` is the
 Revisions tab, every released `CHANGELOG.md` section as the DriverCentral build
-shows it, without the other listings' entries. The product card, the banners and
-the listing photos are copied from `resources/drivercentral/<listing>/`. A tag
-build's drivercentral CI artifact holds every listing's upload.
-`make dc-release` downloads the newest release's into `dist/release/<tag>/`, or
-another's with `TAG=v20261111`, from the Build run of the tag's push, or of a
-manual run on the tag, and stops if any `.c4z` in it is not encrypted. It needs
-the GitHub CLI, signed in. When the artifact has expired, run the Build workflow
-on the tag again from the Actions tab.
+shows it, without the other listings' entries. It is made from `CHANGELOG.md`
+alone, so a link reference an entry uses is defined there. The product card, the
+banners and the listing photos are copied from
+`resources/drivercentral/<listing>/`. A tag build's drivercentral CI artifact
+holds every listing's upload. `make dc-release` downloads the newest release's
+into `dist/release/<tag>/`, or another's with `TAG=v20261111`, from the Build
+run of the tag's push, or of a manual run on the tag, and stops if any `.c4z` in
+it is not encrypted. It needs the GitHub CLI, signed in. When the artifact has
+expired, run the Build workflow on the tag again from the Actions tab.
 {%- endif %}
 {%- if drivercentral %}
 
