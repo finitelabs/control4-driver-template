@@ -751,6 +751,10 @@ A hub driver gives each device it finds a companion driver with
 consumer binding, its class and name, and a `key`: a string naming the device or
 part it is for, the same at every start and different for each need.
 
+A companion with more than one connection, such as a garage door with a relay to
+open and another to close, lists the others in `more`. `properties` are set on a
+new companion or a spare before it is connected.
+
 - `companions:setupNew(needs)` is what the driver runs by itself, once a device
   list is complete. It sets up only the needs whose key isn't recorded yet, so a
   device gets a companion once. A companion the integrator deletes is not added
