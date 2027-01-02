@@ -16,8 +16,8 @@ e.g. `uvx --from copier python tests/build_checks.py CHECK DIR`.
     tests/build_checks.py load-check DIR        a module first required during start-up is bundled, and check-loads
                                                 fails a package without it
     tests/build_checks.py narrowed DIR          make build passes with DISTRIBUTIONS := oss and stops when oss is left out
-    tests/build_checks.py listings DIR          with several DriverCentral listings, each driver's build carries its
-                                                listing's product id, and each listing its own changelog and upload
+    tests/build_checks.py listings DIR          each driver's DriverCentral build carries its
+                                                listing's product id, and each listing its own changelog entries and upload
 
 encrypted, cloud-monitoring, ui-page and load-check each wire a probe into the example driver, run `make build-nodocs`,
 the first two with fake secrets, and put the files they edit back afterwards. None depends on how those files are
@@ -25,7 +25,6 @@ formatted.
 """
 
 import contextlib
-import json
 import os
 import re
 import shutil
@@ -775,7 +774,20 @@ def load_check(render):
     return report(problems, "Every module start-up requires is bundled, and check-loads fails a package without one")
 
 
-LISTING_RELEASE = "## v20260101 - 2026-01-01\n\n### Added\n\n- Added the {listing} listing's first release.\n"
+LISTING_CHANGELOG = """# Changelog
+
+## v20260101 - 2026-01-01
+
+### Added
+
+- Added a change every listing has.
+
+<!-- #ifdef LISTING_{condition} -->
+
+- Added a change only {listing} has.
+
+<!-- #endif -->
+"""
 
 
 # Stands in for resvg, which CI doesn't have: a PNG header of the asked size, then the SVG it was given.
@@ -788,73 +800,67 @@ pathlib.Path(png).write_bytes(bytes(16) + size + pathlib.Path(svg).read_bytes())
 
 
 def listing_cards(render):
-    """make icons renders the shared product card and a listing's own, each beside its SVG, and no other listing's."""
+    """make icons renders each listing's product card beside its SVG."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         art = root / "resources" / "drivercentral"
-        for folder in (root / "resources" / "icons", art / "own", art / "plain"):
-            folder.mkdir(parents=True)
-        (art / "product-card.svg").write_text("shared", encoding="utf-8")
-        (art / "own" / "product-card.svg").write_text("own", encoding="utf-8")
+        (root / "resources" / "icons").mkdir(parents=True)
+        for name in ("first", "second"):
+            (art / name).mkdir(parents=True)
+            (art / name / "product-card.svg").write_text(name, encoding="utf-8")
         resvg = root / "resvg"
         resvg.write_text(FAKE_RESVG, encoding="utf-8")
         resvg.chmod(0o755)
         script = [sys.executable, str(render / "tools" / "svg_icons.py")]
         subprocess.run(script, cwd=root, env={**os.environ, "RESVG": str(resvg)}, check=True)
         got = {str(card.parent.relative_to(art)): card.read_bytes()[24:] for card in art.rglob("product-card-*.png")}
-    if got != {".": b"shared", "own": b"own"}:
+    if got != {"first": b"first", "second": b"second"}:
         return [f"make icons rendered the product cards {got}"]
     return []
 
 
 def listings(render):
-    """With several DriverCentral listings, each driver's DriverCentral build bundles its listing's product id, each
-    listing's Revisions tab comes from its own CHANGELOG.md, its upload gets its own product card or else the shared one,
-    and each listing's zip holds only the drivers it sells."""
+    """Each driver's DriverCentral build bundles its listing's product id, each listing's Revisions tab and docs leave out
+    another listing's changelog entry, which the OSS docs keep, its upload gets its own product card, and its zip holds
+    only the drivers it sells. A lone product id is one listing, with the repo's name, that sells every driver."""
     import yaml
 
-    answer = (yaml.safe_load((render / ".copier-answers.yml").read_text(encoding="utf-8")) or {}).get("dc_pid")
-    if not isinstance(answer, dict):
-        print("This render has one DriverCentral listing.")
+    answers = yaml.safe_load((render / ".copier-answers.yml").read_text(encoding="utf-8"))
+    if "dc_pid" not in answers:
+        print("This render has no DriverCentral listing.")
         return 0
-    if len(answer) < 2:
-        return report(["the render's dc_pid needs two listings"], "")
+    answer = answers["dc_pid"]
+    if not isinstance(answer, dict):
+        answer = {answers["project_name"]: {"pid": answer}}
     last = list(answer)[-1]
     art = Path("resources") / "drivercentral"
-    own = art / last / "CHANGELOG.md"
-    card, own_card = art / "product-card-300x300.png", art / last / "product-card-300x300.png"
-    cards = [art / name / card.name for name in answer]
+    changelog = Path("CHANGELOG.md")
+    cards = {name: art / name / "product-card-300x300.png" for name in answer}
     problems = listing_cards(render) if (render / "tools" / "svg_icons.py").exists() else []
-    with restored(render, own, card, *cards):
-        for path in cards:
-            (render / path).unlink(missing_ok=True)
-        (render / own).parent.mkdir(parents=True, exist_ok=True)
-        (render / own).write_text("# Changelog\n\n" + LISTING_RELEASE.format(listing=last), encoding="utf-8")
-        (render / card).parent.mkdir(parents=True, exist_ok=True)
-        (render / card).write_bytes(b"shared card")
-        (render / own_card).write_bytes(b"own card")
+    with restored(render, changelog, *cards.values()):
+        condition = last.upper().replace("-", "_")
+        (render / changelog).write_text(LISTING_CHANGELOG.format(listing=last, condition=condition), encoding="utf-8")
+        for name, card in cards.items():
+            (render / card).write_bytes(name.encode())
         run(["make", "build"], render)
         dist = render / "dist" / "drivercentral"
         for name in answer:
-            want_card = b"own card" if name == last else b"shared card"
-            got_card = dist / name / card.name
-            if not got_card.exists() or got_card.read_bytes() != want_card:
+            got_card = dist / name / cards[name].name
+            if not got_card.exists() or got_card.read_bytes() != name.encode():
                 problems.append(f"{got_card.relative_to(render)} is not the {name} listing's product card")
-        if (dist / "listing").exists():
-            problems.append("a build with several listings made dist/drivercentral/listing")
+        zips = {path.stem for path in dist.glob("*.zip")}
+        if zips != set(answer):
+            problems.append(f"dist/drivercentral holds the zips {sorted(zips)}")
         drivers = render / "build" / "drivercentral" / "drivers"
-        sold = json.loads((render / "build" / "drivercentral" / "listings.json").read_text(encoding="utf-8"))
-        unsold = {driver.name for driver in drivers.iterdir()} - {folder for folders in sold.values() for folder in folders}
-        if unsold:
-            problems.append(f"no listing sells {', '.join(sorted(unsold))}")
+        markers = list(drivers.glob("*/.listing"))
         for name, listing in answer.items():
-            built = [drivers / folder for folder in sold.get(name, [])]
+            built = [marker.parent for marker in markers if marker.read_text(encoding="utf-8") == name]
             if not built:
                 problems.append(f"the build lists no driver for the {name} listing")
             want = set()
             for driver in built:
                 own = driver / "lib" / "drivercentral.lua"
-                line = f'DriverCentral.PRODUCT_ID = tonumber("{listing["pid"]}") or 0'
+                line = f"DriverCentral.PRODUCT_ID = {listing['pid']}"
                 if not own.exists() or line not in own.read_text(encoding="utf-8").splitlines():
                     problems.append(f"the DriverCentral build of {driver.name} does not set {line}")
                 if 'Module "lib.drivercentral" "./lib/drivercentral.lua"' not in (driver / "squishy").read_text(encoding="utf-8"):
@@ -872,14 +878,18 @@ def listings(render):
                     problems.append(f"{upload.relative_to(render)} holds {sorted(got)}, not {sorted(want)}")
                 if not docs:
                     problems.append(f"{upload.relative_to(render)} holds no PDF")
-            revisions = dist / name / "revisions.html"
-            if not revisions.exists():
-                problems.append(f"the build made no {revisions.relative_to(render)}")
-                continue
-            has_release = f"the {name} listing's first release" in revisions.read_text(encoding="utf-8")
-            if has_release != (name == last):
-                problems.append(f"{revisions.relative_to(render)} {'lacks' if name == last else 'has'} {last}'s own changelog")
-    return report(problems, "Each listing's drivers carry its product id, and each listing has its own changelog and upload")
+            doc = Path("www") / "documentation" / "index.md"
+            pages = {dist / name / "revisions.html": name == last}
+            for driver in built:
+                pages[driver / doc] = name == last
+                pages[render / "build" / "oss" / "drivers" / driver.name / doc] = True
+            for page, want_own in pages.items():
+                text = page.read_text(encoding="utf-8") if page.exists() else ""
+                if "a change every listing has" not in text:
+                    problems.append(f"{page.relative_to(render)} lacks the changelog entry every listing has")
+                if (f"a change only {last} has" in text) != want_own:
+                    problems.append(f"{page.relative_to(render)} {'lacks' if want_own else 'has'} {last}'s own changelog entry")
+    return report(problems, "Each listing's drivers carry its product id, and each listing has its own entries and upload")
 
 
 CHECKS = {

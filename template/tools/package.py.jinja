@@ -2,8 +2,8 @@
 """Packaging helpers that replace external CLI tools with stdlib Python.
 
 Subcommands:
-  package.py xml-get-name <driver.xml>
-      Print /devicedata/name. (replaces: xmlstarlet sel)
+  package.py doc-name <built driver folder>
+      Print the title of its document and its PDF's file name.
 
   package.py c4z-filename <driver.c4zproj>
       Print the packed archive filename declared in the project.
@@ -17,12 +17,9 @@ Subcommands:
       directories are added recursively, preserving their relative paths.
       (replaces: the `zip` CLI)
 
-  package.py listing-zips <build> [<extra doc>...]
-      Zip each listing in build/<build>/listings.json, which preprocess.py
-      writes for a repo with several DriverCentral listings, into
-      dist/<build>/<listing>.zip: the c4z/ and docs/ of the drivers it sells,
-      as the build's own zip holds them, and each extra doc, a PDF in docs/
-      that every listing carries. Exit 1 if one is missing.
+  package.py listing-zips <build>
+      Zip each DriverCentral listing's drivers and PDFs, and everything in docs/
+      that is no driver's, into dist/<build>/<listing>.zip.
 
   package.py check-encrypted <build> [<c4z folder>]
       Exit 1 unless every .c4z in dist/<build>/c4z, or the folder given, holds
@@ -76,7 +73,6 @@ Subcommands:
       up is lib.conditionals', for the ones GetConditionals adds.
 """
 
-import json
 import re
 import sys
 import zipfile
@@ -85,12 +81,17 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 
-def xml_get_name(xml_path: Path) -> None:
-    root = ElementTree.parse(xml_path).getroot()
-    name = root.findtext("name")
-    if name is None:
-        raise SystemExit(f"no /devicedata/name in {xml_path}")
-    sys.stdout.write(name)
+def doc_name(driver: Path) -> str:
+    """A built driver's "<name> Documentation": the "pdf" name in variants.json,
+    which its variants share, or else the driver's own."""
+    marker = driver / ".variant_pdf"
+    if marker.is_file():
+        name = marker.read_text(encoding="utf-8")
+    else:
+        name = ElementTree.parse(driver / "driver.xml").getroot().findtext("name")
+    if not name:
+        raise SystemExit(f"no /devicedata/name in {driver / 'driver.xml'}")
+    return f"{name} Documentation"
 
 
 def c4z_filename(project: Path) -> str:
@@ -133,43 +134,25 @@ def make_zip(output_path: Path, inputs: list[str]) -> None:
                 raise FileNotFoundError(f"zip: no such file or directory: {item}")
 
 
-def doc_pdf(driver: Path) -> str:
-    """A built driver's PDF, as the Makefile's SET_DOC_NAME names it: its variants' shared name, or its own."""
-    marker = driver / ".variant_pdf"
-    if marker.is_file():
-        name = marker.read_text(encoding="utf-8").strip()
-    else:
-        name = ElementTree.parse(driver / "driver.xml").getroot().findtext("name") or ""
-    return f"{name} Documentation.pdf"
-
-
-def listing_zips(build: str, *extra_docs: str) -> int:
+def listing_zips(build: str) -> None:
+    """Each DriverCentral listing's own zip: the drivers whose .listing names it, their
+    PDFs, and whatever else is in docs/, which every listing gets."""
     dist = Path("dist") / build
-    listings = json.loads(
-        (Path("build") / build / "listings.json").read_text(encoding="utf-8")
-    )
-    problems = []
-    for name, folders in listings.items():
-        members = {}
-        for folder in folders:
-            driver = Path("build") / build / "drivers" / folder
-            c4z = c4z_filename(driver / "driver.c4zproj")
-            members[f"c4z/{c4z}"] = dist / "c4z" / c4z
-            pdf = doc_pdf(driver)
-            members[f"docs/{pdf}"] = dist / "docs" / pdf
-        for pdf in extra_docs:
-            members[f"docs/{pdf}"] = dist / "docs" / pdf
-        missing = [str(path) for path in members.values() if not path.is_file()]
-        if missing:
-            problems.append(f"{name}: no {', '.join(missing)}")
-            continue
-        with zipfile.ZipFile(dist / f"{name}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
-            for arcname, path in sorted(members.items()):
-                zf.write(path, arcname=arcname)
-        print(f"{build}: {name}.zip, {len(folders)} drivers")
-    for problem in problems:
-        print(f"Error: {problem}", file=sys.stderr)
-    return 1 if problems else 0
+    sold: dict[str, set[Path]] = {}
+    for marker in (Path("build") / build / "drivers").glob("*/.listing"):
+        driver = marker.parent
+        sold.setdefault(marker.read_text(encoding="utf-8"), set()).update(
+            [
+                dist / "c4z" / c4z_filename(driver / "driver.c4zproj"),
+                dist / "docs" / f"{doc_name(driver)}.pdf",
+            ]
+        )
+    docs = {path for path in (dist / "docs").rglob("*") if path.is_file()}
+    shared = docs.difference(*sold.values())
+    for listing, files in sold.items():
+        with zipfile.ZipFile(dist / f"{listing}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+            for path in sorted(files | shared):
+                zf.write(path, arcname=path.relative_to(dist))
 
 
 def asks_for_encryption(xml: bytes) -> bool:
@@ -433,16 +416,16 @@ def check_sort_order(xml_paths: list[str]) -> int:
 def main() -> int:
     args = sys.argv[1:]
     cmd, rest = (args[0], args[1:]) if args else ("", [])
-    if cmd == "xml-get-name" and len(rest) == 1:
-        xml_get_name(Path(rest[0]).resolve())
+    if cmd == "doc-name" and len(rest) == 1:
+        print(doc_name(Path(rest[0])))
     elif cmd == "c4z-filename" and len(rest) == 1:
         print(c4z_filename(Path(rest[0])))
     elif cmd == "xml-set" and len(rest) == 3:
         xml_set(Path(rest[0]).resolve(), rest[1], rest[2])
     elif cmd == "zip" and len(rest) >= 2:
         make_zip(Path(rest[0]).resolve(), rest[1:])
-    elif cmd == "listing-zips" and len(rest) >= 1:
-        return listing_zips(*rest)
+    elif cmd == "listing-zips" and len(rest) == 1:
+        listing_zips(rest[0])
     elif cmd == "check-encrypted" and len(rest) in (1, 2):
         return check_encrypted(*rest)
     elif cmd == "check-license" and len(rest) == 1:

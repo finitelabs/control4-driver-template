@@ -6,9 +6,9 @@ declared build secrets.
 
 import contextlib
 import io
-import json
 import os
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -532,184 +532,95 @@ class CheckBuildSecretsTest(unittest.TestCase):
 
 
 class ListingsTest(unittest.TestCase):
-    """A repo sold as several DriverCentral products: each driver gets its listing's product id and changelog."""
+    """Each driver gets its DriverCentral listing's product id and changelog."""
 
-    def _repo(self, drivers=("hub", "hub_light", "solo")):
+    def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        for name in drivers:
-            (root / "drivers" / name).mkdir(parents=True)
-        return root
-
-    def _changelog(self, root, listing):
-        path = root / "resources" / "drivercentral" / listing / "CHANGELOG.md"
-        path.parent.mkdir(parents=True)
-        path.write_text(f"# Changelog\n\n{listing} changes\n", encoding="utf-8")
-        return path
-
-    def test_parses_each_listing(self):
-        self.assertEqual(
-            preprocess.parse_listings("hub=12:hub,hub_light solo=0:solo"),
-            {"hub": (12, ["hub", "hub_light"]), "solo": (0, ["solo"])},
-        )
-        self.assertEqual(preprocess.parse_listings(""), {})
-
-    def test_a_malformed_listing_is_a_hard_error(self):
-        for value in ("hub=12", "Hub=1:hub", "hub=x:hub"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                preprocess.parse_listings(value)
-
-    def test_each_variant_sells_in_its_source_folders_listing(self):
-        root = self._repo()
-        listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
-        sources = {
-            "hub": "hub",
-            "hub_light": "hub_light",
-            "solo_a": "solo",
-            "solo_b": "solo",
-        }
-        self.assertEqual(
-            preprocess.driver_listings(listings, sources, root / "drivers"),
-            {"hub": "hub", "hub_light": "hub", "solo_a": "solo", "solo_b": "solo"},
+        self.build = Path(tmp.name) / "build"
+        self.changelog = Path(tmp.name) / "CHANGELOG.md"
+        lib = self.build / "src" / "lib" / "drivercentral.lua"
+        lib.parent.mkdir(parents=True)
+        lib.write_text("DriverCentral.PRODUCT_ID = 12\n", encoding="utf-8")
+        for name in ("hub", "hub_light", "solo"):
+            docs = self.build / "drivers" / name / "www"
+            docs.mkdir(parents=True)
+            (docs / "index.md").write_text("<!-- #embed-changelog -->\n")
+        self.changelog.write_text(
+            "every driver\n"
+            + "".join(
+                f"<!-- #ifdef {name} -->\n{name}\n<!-- #endif -->\n"
+                for name in ("LISTING_HUB_KIT", "LISTING_SOLO", "PRO", "OSS")
+            )
         )
 
-    def test_a_driver_in_no_listing_is_a_hard_error(self):
-        root = self._repo()
-        listings = preprocess.parse_listings("hub=12:hub,hub_light")
-        with self.assertRaisesRegex(ValueError, "solo is in no DriverCentral listing"):
-            preprocess.driver_listings(
-                listings,
-                {"hub": "hub", "hub_light": "hub_light", "solo": "solo"},
-                root / "drivers",
-            )
+    def _apply(self, listings):
+        preprocess.apply_listings(self.build, self.changelog, listings)
 
-    def test_a_folder_drivers_lacks_is_a_hard_error(self):
-        root = self._repo()
-        with self.assertRaisesRegex(ValueError, "names gone, which drivers/ has no"):
-            preprocess.driver_listings(
-                preprocess.parse_listings("hub=1:hub,gone"),
-                {"hub": "hub"},
-                root / "drivers",
-            )
+    def _read(self, path):
+        return (self.build / path).read_text(encoding="utf-8")
+
+    def test_each_driver_and_variant_gets_its_listings_id_and_changelog(self):
+        (self.build / "drivers" / "solo" / "variants.json").write_text(
+            '{"variants": [{"suffix": "", "conditions": ["PLAIN"]},'
+            ' {"suffix": "pro", "conditions": ["PRO"]}]}'
+        )
+        self._apply("hub-kit=12:hub,hub_light solo=34:solo")
+        preprocess.expand_variants(self.build / "drivers")
+        preprocess.process_directory(self.build, {"DRIVERCENTRAL"})
+        for driver, listing, product_id, changes in (
+            ("hub", "hub-kit", 12, "every driver\nLISTING_HUB_KIT\n"),
+            ("hub_light", "hub-kit", 12, "every driver\nLISTING_HUB_KIT\n"),
+            ("solo", "solo", 34, "every driver\nLISTING_SOLO\n"),
+            ("solo_pro", "solo", 34, "every driver\nLISTING_SOLO\nPRO\n"),
+        ):
+            with self.subTest(driver=driver):
+                folder = f"drivers/{driver}"
+                self.assertEqual(self._read(f"{folder}/.listing"), listing)
+                self.assertEqual(
+                    self._read(f"{folder}/lib/drivercentral.lua"),
+                    f"DriverCentral.PRODUCT_ID = {product_id}\n",
+                )
+                self.assertEqual(self._read(f"{folder}/www/index.md"), changes)
+        self.assertEqual(self._read("listings/solo.md"), "every driver\nLISTING_SOLO\n")
+        self.assertFalse((self.build / "src" / "lib" / "drivercentral.lua").exists())
+
+    def test_a_listing_that_names_no_drivers_sells_every_one(self):
+        (self.build / "drivers" / ".DS_Store").touch()
+        self._apply("all=12:")
+        for driver in ("hub", "hub_light", "solo"):
+            self.assertEqual(self._read(f"drivers/{driver}/.listing"), "all")
 
     def test_a_host_and_the_drivers_it_embeds_share_a_listing(self):
-        root = self._repo()
-        listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
-        sources = {"hub": "hub", "hub_light": "hub_light", "solo": "solo"}
-        self.assertEqual(
-            preprocess.driver_listings(
-                listings, sources, root / "drivers", [("hub", ["hub_light"])]
-            )["hub_light"],
-            "hub",
-        )
+        self._apply("hub=12:hub,hub_light solo=34:solo")
+        drivers = self.build / "drivers"
+        preprocess.check_embedded_listings(drivers, [("hub", ["hub_light"])])
         with self.assertRaisesRegex(ValueError, "hub embeds solo, which sells in"):
-            preprocess.driver_listings(
-                listings, sources, root / "drivers", [("hub", ["hub_light", "solo"])]
-            )
-        with self.assertRaisesRegex(ValueError, "hub embeds solo_v2, which sells in"):
-            preprocess.driver_listings(
-                listings,
-                {**sources, "solo_v2": "solo"},
-                root / "drivers",
-                [("hub", ["solo_v2"])],
+            preprocess.check_embedded_listings(
+                drivers, [("hub", ["hub_light", "solo"])]
             )
 
-    def test_a_listing_without_a_changelog_is_a_hard_error(self):
-        root = self._repo()
-        (root / "CHANGELOG.md").write_text("# Changelog\n", encoding="utf-8")
-        own = self._changelog(root, "hub")
-        self.assertEqual(preprocess.listing_changelog(root, "hub"), own)
-        with self.assertRaisesRegex(ValueError, "the solo listing has no changelog"):
-            preprocess.listing_changelog(root, "solo")
+    def test_a_changelog_entry_every_build_would_drop_is_a_hard_error(self):
+        for directive, known, error in (
+            ("ifdef LISTING_SOLO", {"LISTING_HUB"}, r"one of \['LISTING_HUB'\]"),
+            ("ifdef LISTING_SOLO", set(), "it has no DriverCentral listing"),
+            ("ifndef LISTING_SOLO", {"LISTING_SOLO"}, "needs #ifdef"),
+        ):
+            with self.subTest(directive=directive, known=known):
+                self.changelog.write_text(f"<!-- #{directive} -->\n")
+                with self.assertRaisesRegex(ValueError, error):
+                    preprocess.check_listing_conditions(self.changelog, known)
+        self.changelog.write_text("<!-- #ifdef LISTING_SOLO -->\n<!-- #ifdef OSS -->\n")
+        preprocess.check_listing_conditions(self.changelog, {"LISTING_SOLO"})
 
-    def test_each_driver_embeds_its_listings_changelog(self):
-        root = self._repo()
-        build = root / "build"
-        for name in ("hub", "solo"):
-            doc = build / "drivers" / name / "www" / "documentation" / "index.md"
-            doc.parent.mkdir(parents=True)
-            doc.write_text("<!-- #embed-changelog -->\n", encoding="utf-8")
-        changelogs = {
-            build / "drivers" / name: self._changelog(root, name)
-            for name in ("hub", "solo")
-        }
-        preprocess.process_directory(build, {"OSS"}, changelogs=changelogs)
-
-        def read(name):
-            doc = build / "drivers" / name / "www" / "documentation" / "index.md"
-            return doc.read_text(encoding="utf-8")
-
-        self.assertEqual(read("hub"), "# Changelog\n\nhub changes\n")
-        self.assertEqual(read("solo"), "# Changelog\n\nsolo changes\n")
-
-    def test_a_variant_with_conditions_embeds_its_listings_changelog(self):
-        root = self._repo(("solo",))
-        solo = root / "drivers" / "solo"
-        doc = Path("www") / "documentation" / "index.md"
-        (solo / doc).parent.mkdir(parents=True)
-        (solo / doc).write_text("<!-- #embed-changelog -->\n", encoding="utf-8")
-        (solo / "variants.json").write_text(
-            json.dumps(
-                {
-                    "variants": [
-                        {"suffix": "", "conditions": ["PLAIN"]},
-                        {"suffix": "pro", "conditions": ["PRO"]},
-                    ]
-                }
-            ),
-            encoding="utf-8",
-        )
-        changelog = self._changelog(root, "solo")
-        with changelog.open("a", encoding="utf-8") as f:
-            f.write("<!-- #ifdef PRO -->\npro changes\n<!-- #endif -->\n")
-        preprocess.expand_variants(root / "drivers", {"solo": changelog})
-        plain = (solo / doc).read_text(encoding="utf-8")
-        pro = (root / "drivers" / "solo_pro" / doc).read_text(encoding="utf-8")
-        self.assertIn("solo changes", plain)
-        self.assertEqual(pro, "# Changelog\n\nsolo changes\npro changes\n")
-
-    def test_each_listing_gets_its_changelog_and_drivers(self):
-        root = self._repo()
-        listings = preprocess.parse_listings("hub=12:hub,hub_light solo=34:solo")
-        built = {"hub": "hub", "hub_light": "hub", "solo": "solo"}
-        out = root / "build" / "drivercentral"
-        for name in built:
-            (out / "drivers" / name).mkdir(parents=True)
-        for name in listings:
-            self._changelog(root, name)
-        preprocess.write_listings(out, root, listings, built, {"DRIVERCENTRAL"})
-        self.assertEqual(
-            json.loads((out / "listings.json").read_text(encoding="utf-8")),
-            {"hub": ["hub", "hub_light"], "solo": ["solo"]},
-        )
-        self.assertIn(
-            "solo changes", (out / "listings" / "solo.md").read_text(encoding="utf-8")
-        )
-
-    def test_each_driver_gets_its_product_id(self):
-        out = self._repo() / "build" / "drivercentral"
-        ids = {"hub": 12, "solo": 34}
-        for name in ids:
-            (out / "drivers" / name).mkdir(parents=True)
-        shared = out / "src" / "lib" / "drivercentral.lua"
-        shared.parent.mkdir(parents=True)
-        shared.write_text('ID = tonumber("__DC_PRODUCT_ID__") or 0\n', encoding="utf-8")
-        preprocess.write_product_ids(out, ids)
-        for name, product_id in ids.items():
-            own = out / "drivers" / name / "lib" / "drivercentral.lua"
-            self.assertEqual(
-                own.read_text(encoding="utf-8"), f'ID = tonumber("{product_id}") or 0\n'
-            )
-        self.assertFalse(shared.exists())
-
-    def test_a_lost_product_id_placeholder_stops_the_build(self):
-        out = self._repo() / "build" / "drivercentral"
-        shared = out / "src" / "lib" / "drivercentral.lua"
-        shared.parent.mkdir(parents=True)
-        shared.write_text("ID = 0\n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "must hold __DC_PRODUCT_ID__ once"):
-            preprocess.write_product_ids(out, {"hub": 12})
+    def test_a_listing_that_cant_be_built_is_a_hard_error(self):
+        for listings, error in (
+            ("hub=12:hub,gone", "names gone, which drivers/ has no"),
+            ("hub=12:hub,hub_light", "solo is in no DriverCentral listing"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                self._apply(listings)
+            shutil.rmtree(self.build / "listings")
 
 
 if __name__ == "__main__":

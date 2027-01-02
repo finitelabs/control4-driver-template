@@ -1,0 +1,4 @@
+# expect: second must list its drivers/ folders, as each of several listings does
+dc_pid:
+  first: {pid: 1, drivers: [example]}
+  second: {pid: 2}

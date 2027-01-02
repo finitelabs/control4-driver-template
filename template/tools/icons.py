@@ -6,7 +6,8 @@ www/documentation/images/) plus cards/ for DriverCentral and the website. Each
 "State Icon / <id>" artboard's icons land in www/icons/ as <id>_<name>.png. Then each
 file a driver already has under drivers/*/www/ is refreshed, and so is the repo-root
 documentation/ a root-docs README is built from. The DriverCentral card is also copied
-to resources/drivercentral/. Needs Sketch.
+to the listing's folder in resources/drivercentral/, in a repo with one listing. Needs
+Sketch.
 """
 
 from __future__ import annotations
@@ -152,8 +153,11 @@ def main(argv: list[str] | None = None) -> int:
             shutil.copyfile(src, root)
             refreshed.append(root)
     card = args.out / FRAMES["Driver Central Driver Card"]
-    committed = args.root / "resources/drivercentral/product-card-300x300.png"
-    if card.is_file() and committed.parent.is_dir():
+    art = args.root / "resources/drivercentral"
+    listings = [path for path in art.glob("*") if path.is_dir()]
+    # The Sketch file has one card, so several listings each keep a card of their own.
+    if card.is_file() and len(listings) == 1:
+        committed = listings[0] / "product-card-300x300.png"
         shutil.copyfile(card, committed)
         refreshed.append(committed)
     print(f"exported to {args.out}/, refreshed {len(refreshed)} files")
