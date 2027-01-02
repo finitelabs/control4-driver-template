@@ -490,6 +490,60 @@ do
   T.contains("a snapshot prints them while disabled", output, "example_device,mac=")
   T.eq("and sends nothing", #sent, 0)
 
+  T.section("A report says when the project last looked for updates, and whether this driver updates itself")
+  local cloudStatus
+  ShimSetUIRequest(function(id, name)
+    return id == 42
+        and name == "GET_PROPERTIES_SYNC"
+        and "<properties><property><name>Cloud Status</name><value>" .. cloudStatus .. "</value></property><property><name>Project Token</name><value>TOKEN-NOT-REAL</value></property></properties>"
+      or ""
+  end)
+  local updates = fresh(SERVER)
+  updates:setEnabled(true)
+  --- The next report, with the Cloud driver's status and this driver's setting as given.
+  local function reportWith(status, setting)
+    cloudStatus = status
+    ShimSetDevices(
+      status and { [42] = { deviceName = "DriverCentral Cloud", driverFileName = "driverCentral-Cloud.c4z" } } or {}
+    )
+    Properties["Automatic Updates"] = setting
+    local body = posted(ShimFireTimers)[1].body
+    T.excludes("never the project's token", body, "TOKEN-NOT-REAL")
+    return body:match("^[^\n]*")
+  end
+  local checked = os.time({ year = 2026, month = 12, day = 24, hour = 14, min = 11, sec = 43 })
+  local line = reportWith("Check-in Success, Last Check-in: Thu Dec 24 14:11:43 2026", "On")
+  T.contains("the last check-in, in epoch seconds", line, string.format(",last_update_check=%di ", checked))
+  T.contains("and that it updates itself", line, ",auto_update=true,")
+  line = reportWith("Check-in Success, Last Check-in: Sat Aug  1 09:05:07 2026", "Off")
+  checked = os.time({ year = 2026, month = 8, day = 1, hour = 9, min = 5, sec = 7 })
+  T.contains("a day of one digit, which is padded", line, string.format(",last_update_check=%di ", checked))
+  T.contains("and that it does not", line, ",auto_update=false,")
+  line = reportWith("Connection error", "On")
+  T.excludes("no time when the last check-in failed", line, "last_update_check")
+  T.contains("while the setting is still sent", line, ",auto_update=true ")
+  line = reportWith(nil, nil)
+  T.excludes("no time without a Cloud driver", line, "last_update_check")
+  T.excludes("nor a setting the driver does not have", line, "auto_update")
+  updates:setEnabled(false)
+  ShimSetUIRequest(nil)
+  ShimResetDevices()
+
+  T.section("A driver's device counts go in one measurement, whichever driver sends them")
+  local counts = fresh(SERVER)
+  counts:onReport(function()
+    return { counts:deviceCounts(3, 5) }
+  end)
+  counts:setEnabled(true)
+  body = posted(ShimFireTimers)[1].body
+  T.truthy("working and known", body:find("\ndriver_devices,mac=[^ ]+ known=5,working=3 %d+") ~= nil, body)
+  counts:onReport(function()
+    return { counts:deviceCounts(0, 0) }
+  end)
+  body = posted(ShimFireTimers)[1].body
+  T.contains("and a driver with nothing set up still says so", body, " known=0,working=0 ")
+  counts:setEnabled(false)
+
   T.section("Asking again for what was last asked changes nothing")
   local log = require("lib.logging")
   local logged = {}

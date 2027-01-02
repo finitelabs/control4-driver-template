@@ -1,6 +1,7 @@
---- Cloud Monitoring: an hourly report of the driver's memory use and its largest tables, and a report of each error
---- the driver hits, written to InfluxDB. Only a DriverCentral build carries the server, its token and the two database
---- names, so an OSS build, or any build missing one of them, reports nothing.
+--- Cloud Monitoring: an hourly report of the driver's memory use and its largest tables, whether it updates itself and
+--- when the project last looked for updates, and a report of each error the driver hits, written to InfluxDB. Only a
+--- DriverCentral build carries the server, its token and the two database names, so an OSS build, or any build missing
+--- one of them, reports nothing.
 ---
 --- While enabled it wraps ON_HANDLER_ERROR, ON_TIMER_ERROR and ON_UNHANDLED_REJECTION, the hooks the vendored
 --- dispatchers, timers and WebSocket, and deferred, call on an error, so an error lib.logging logs is reported too. A
@@ -66,6 +67,18 @@ local REPORT_ID_LENGTH = 6
 --- Most points a driver's onReport callback adds to one report, and the longest string value it may send.
 local DRIVER_POINTS_MAX = 200
 local DRIVER_VALUE_MAX_BYTES = 256
+
+--- The measurement deviceCounts fills, the same for every driver so one query covers them all.
+local DEVICE_COUNTS = "driver_devices"
+
+--- The DriverCentral Cloud driver, which looks for updates on behalf of every driver in the project.
+local CLOUD_DRIVER = "driverCentral-Cloud.c4z"
+--- What its Cloud Status reads once it has reached DriverCentral, such as
+--- "Check-in Success, Last Check-in: Thu Dec 24 14:11:43 2026", in the controller's local time.
+local CHECK_IN = "^Check%-in Success, Last Check%-in: %a+ (%a+) +(%d+) (%d+):(%d+):(%d+) (%d+)"
+--- @type table<string, integer>
+local MONTHS =
+  { Jan = 1, Feb = 2, Mar = 3, Apr = 4, May = 5, Jun = 6, Jul = 7, Aug = 8, Sep = 9, Oct = 10, Nov = 11, Dec = 12 }
 
 --- Cloud Monitoring's own measurements, which a driver's point cannot use.
 --- @type table<string, boolean>
@@ -222,6 +235,16 @@ end
 --- @param callback fun(): DiagnosticsPoint[]|nil
 function Diagnostics:onReport(callback)
   self._onReport = callback
+end
+
+--- The point that says whether the driver is doing its job, for onReport to return: how many of its devices are
+--- connected and working, of how many it knows about. Only the driver that holds the connections returns it, never a
+--- companion too, or a device is counted twice. Return it with 0 of 0 while nothing is set up yet.
+--- @param working integer
+--- @param known integer
+--- @return DiagnosticsPoint
+function Diagnostics:deviceCounts(working, known)
+  return { measurement = DEVICE_COUNTS, fields = { working = working, known = known } }
 end
 
 --- Splits an error into its message and traceback. An HTTP rejection from lib.http is a table whose `error` is
@@ -861,6 +884,19 @@ local function getCloudStatus()
   end
 end
 
+--- When the project last looked for driver updates: the Cloud driver's last check-in. Its other properties include the
+--- project's token, so nothing else read here may be logged or sent.
+--- @return integer|nil seconds Since the epoch; nil unless its status is a successful check-in.
+local function lastUpdateCheck()
+  local ok, seconds = pcall(function()
+    local cloudId = next(C4:GetDevicesByC4iName(CLOUD_DRIVER) or {})
+    local status = cloudId and GetDeviceProperties(tointeger(cloudId))["Cloud Status"] or ""
+    local month, day, hour, min, sec, year = status:match(CHECK_IN)
+    return month and os.time({ year = year, month = MONTHS[month], day = day, hour = hour, min = min, sec = sec })
+  end)
+  return ok and tointeger(seconds) or nil
+end
+
 --- The tags every point carries.
 --- @private
 --- @return string
@@ -904,6 +940,14 @@ function Diagnostics:_writeMetrics(memoryKB, liveKB, totalTables, sorted, sorted
   table.insert(fields, string.format("total_tables=%di", totalTables))
   table.insert(fields, string.format("errors_reported=%di", self._intervalErrorsReported))
   table.insert(fields, string.format("errors_dropped=%di", self._intervalErrorsDropped))
+  local autoUpdate = Properties["Automatic Updates"]
+  if autoUpdate ~= nil then
+    table.insert(fields, "auto_update=" .. tostring(autoUpdate == "On"))
+  end
+  local updateCheck = lastUpdateCheck()
+  if updateCheck then
+    table.insert(fields, string.format("last_update_check=%di", updateCheck))
+  end
 
   local lines = {}
   table.insert(lines, string.format("diagnostics,%s %s %d", tags, table.concat(fields, ","), timestamp))
