@@ -179,7 +179,8 @@ end
 --- Binds a companion to a need's binding, and reads it back from the companion, since C4:Bind answers nothing. The
 --- companion is the binding's from here, bound or not, so a later setup binds it again rather than adding another.
 --- One already on the binding is not bound twice: Director binds a consumer with autobind as it adds it. Of its `more`
---- connections, one that is connected already is left alone.
+--- connections, one that is connected already is left alone. When one doesn't hold, the others are undone, as a later
+--- setup keeps a companion that is on the need's binding and would never try the one that is missing.
 --- @param need CompanionNeed
 --- @param deviceId integer
 --- @param fresh? boolean Whether the need has not had this companion before, so it takes the need's properties.
@@ -197,17 +198,21 @@ local function connect(need, deviceId, fresh)
     log:error("Companions: %s did not bind to binding %s", deviceId, need.binding)
     return false
   end
-  local bound = true
+  local made = { need.consumer }
   for _, link in ipairs(need.more or {}) do
     if unbound(deviceId, link.consumer) then
       Bind(me, link.binding, deviceId, link.consumer, link.class)
       if unbound(deviceId, link.consumer) then
         log:error("Companions: %s did not bind to binding %s", deviceId, link.binding)
-        bound = false
+        for _, consumer in ipairs(made) do
+          C4:Unbind(deviceId, consumer)
+        end
+        return false
       end
+      made[#made + 1] = link.consumer
     end
   end
-  return bound
+  return true
 end
 
 --- The companion a need had, when it is still in the project and bound to nothing, and was for what the need is for.
@@ -266,14 +271,19 @@ local function spare(need, rule, taken)
 end
 
 --- Deletes a .c4z that is not a package. A download that fails leaves one in the driver store, empty or holding the
---- server's error, and every later add of that driver fails on it at once.
+--- server's error, and every later add of that driver fails on it at once. A store that won't open is left as it is.
 --- @param file string
 local function deleteFailedDownload(file)
-  UnlockC4ZRoot()
-  C4:FileSetDir("C4Z_ROOT")
-  if file:find("%.c4z$") and C4:FileExists(file) and (FileRead(file) or ""):sub(1, 2) ~= "PK" then
-    log:info("Companions: deleting %s, left by a failed download", file)
-    C4:FileDelete(file)
+  local ok, err = pcall(function()
+    UnlockC4ZRoot()
+    C4:FileSetDir("C4Z_ROOT")
+    if file:find("%.c4z$") and C4:FileExists(file) and (FileRead(file) or ""):sub(1, 2) ~= "PK" then
+      log:info("Companions: deleting %s, left by a failed download", file)
+      C4:FileDelete(file)
+    end
+  end)
+  if not ok then
+    log:warn("Companions: couldn't check the driver store for %s: %s", file, err)
   end
 end
 

@@ -661,6 +661,16 @@ result = run({ need(5012, "Kitchen Pendant") })
 T.eq("a setup still adds", result and result.added, 1)
 result = run({ need(5013, "Island") })
 T.eq("and the next setup runs too", result and result.added, 1)
+local addDevice, asked = C4.AddDevice, 0
+function C4:AddDevice(_, _, _, done)
+  asked = asked + 1
+  done(0, { Name = "error", Value = "Unable to load driver" })
+end
+project()
+result = run({ need(5012, "Kitchen Pendant"), need(5013, "Island") })
+T.eq("a file it can't add is missing", result and { result.missing, result.failed }, { { LIGHT }, 0 })
+T.eq("and is asked for once", asked, 1)
+C4.AddDevice = addDevice
 C4.FileSetDir = setDir
 
 --- A need with a key.
@@ -1343,18 +1353,33 @@ result = run({ door() })
 T.eq("it is kept", result and result.kept, 1)
 T.eq("a connection someone removed stays removed", doorBindings(500), { ME, 0, OTHER_HUB })
 
-T.section("A connection that does not hold counts as failed")
+T.section("A connection that does not hold counts as failed, and the next setup makes them all")
 project()
+companions:reset()
+companions:begin({})
 local bind = Bind
 function Bind(provider, providerBinding, ...)
   if providerBinding ~= 5013 then
     return bind(provider, providerBinding, ...)
   end
 end
-result = run({ door() })
+local garage = door()
+garage.key = "garage"
+companions:setupNew({ garage }):next(function(r)
+  result = r
+end)
+ShimAnswerAdds()
+ShimFireTimers()
 Bind = bind
 T.eq("it is failed", result and { result.added, result.failed }, { 0, 1 })
-T.eq("the others are made", doorBindings(consumerOf(5012)), { ME, 0, ME })
+local added = next(C4:GetDevicesByC4iName(LIGHT))
+T.eq("no connection is left", doorBindings(added), { 0, 0, 0 })
+companions:setupNew({ garage }):next(function(r)
+  result = r
+end)
+ShimFireTimers()
+T.eq("the next setup binds the same one again", result and { result.rebound, result.added }, { 1, 0 })
+T.eq("on every connection", doorBindings(added), { ME, ME, ME })
 C4.SendToDevice = sendToDevice
 
 T.section("What a failed download leaves is deleted, so the next setup can download it, and a package is not")
