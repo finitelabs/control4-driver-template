@@ -21,6 +21,15 @@ local updateSettings = require("lib.update-settings")
 --- @field room? integer The room a new companion goes in, and a "room" spare is taken from: this driver's when nil.
 --- @field key? string The device or part the need is for, the same at every start and different for each need:
 ---   `setupNew` sets up a need once by it, and a companion is bound again only to the need it had.
+--- @field more? CompanionConnection[] The companion's other connections, as a garage door's close relay and contacts.
+--- @field properties? table<string, string> Properties set on a new companion or a spare before it is bound, as a
+---   property can add the connections to bind.
+
+--- One more connection between this driver and a need's companion.
+--- @class CompanionConnection
+--- @field binding integer This driver's provider binding.
+--- @field consumer integer The companion's consumer binding.
+--- @field class string The binding's class.
 
 --- @alias SpareRule
 --- | "room" # A companion bound to nothing in the need's room.
@@ -169,13 +178,18 @@ end
 
 --- Binds a companion to a need's binding, and reads it back from the companion, since C4:Bind answers nothing. The
 --- companion is the binding's from here, bound or not, so a later setup binds it again rather than adding another.
---- One already on the binding is not bound twice: Director binds a consumer with autobind as it adds it.
+--- One already on the binding is not bound twice: Director binds a consumer with autobind as it adds it. Of its `more`
+--- connections, one that is connected already is left alone.
 --- @param need CompanionNeed
 --- @param deviceId integer
+--- @param fresh? boolean Whether the need has not had this companion before, so it takes the need's properties.
 --- @return boolean bound
-local function connect(need, deviceId)
+local function connect(need, deviceId, fresh)
   local me = tointeger(C4:GetDeviceID())
   remember(need, deviceId)
+  if fresh and need.properties then
+    SetDeviceProperties(deviceId, need.properties)
+  end
   if boundTo(need.binding) ~= deviceId then
     Bind(me, need.binding, deviceId, need.consumer, need.class)
   end
@@ -183,7 +197,17 @@ local function connect(need, deviceId)
     log:error("Companions: %s did not bind to binding %s", deviceId, need.binding)
     return false
   end
-  return true
+  local bound = true
+  for _, link in ipairs(need.more or {}) do
+    if unbound(deviceId, link.consumer) then
+      Bind(me, link.binding, deviceId, link.consumer, link.class)
+      if unbound(deviceId, link.consumer) then
+        log:error("Companions: %s did not bind to binding %s", deviceId, link.binding)
+        bound = false
+      end
+    end
+  end
+  return bound
 end
 
 --- The companion a need had, when it is still in the project and bound to nothing, and was for what the need is for.
@@ -241,6 +265,18 @@ local function spare(need, rule, taken)
   return lowest
 end
 
+--- Deletes a .c4z that is not a package. A download that fails leaves one in the driver store, empty or holding the
+--- server's error, and every later add of that driver fails on it at once.
+--- @param file string
+local function deleteFailedDownload(file)
+  UnlockC4ZRoot()
+  C4:FileSetDir("C4Z_ROOT")
+  if file:find("%.c4z$") and C4:FileExists(file) and (FileRead(file) or ""):sub(1, 2) ~= "PK" then
+    log:info("Companions: deleting %s, left by a failed download", file)
+    C4:FileDelete(file)
+  end
+end
+
 --- Adds a companion in the need's room with its name and this driver's update settings.
 --- @param need CompanionNeed
 --- @return Deferred<{ id: integer, proxy: integer|nil }|nil, string> added Nil when the controller could not add the
@@ -267,6 +303,9 @@ local function add(need)
       end
       added = { id = deviceId, proxy = proxy or proxyOf(deviceId) }
       updateSettings:give(deviceId)
+    else
+      log:warn("Companions: the controller could not add %s: %s", need.file, type(info) == "table" and info.Value or "")
+      deleteFailedDownload(need.file)
     end
     if settled then
       -- Counted as failed, it is still this binding's: it is given the binding now when that is still free.
@@ -277,7 +316,7 @@ local function add(need)
         ShowInRoom(added.proxy or added.id, roomOf(need))
         local holder = boundTo(need.binding)
         local free = holder == nil and unbound(added.id, need.consumer)
-        if (free or holder == added.id) and connect(need, added.id) then
+        if (free or holder == added.id) and connect(need, added.id, true) then
           RefreshNavs()
         end
       end
@@ -285,9 +324,6 @@ local function add(need)
     end
     settled = true
     CancelTimer(timer)
-    if not added then
-      log:warn("Companions: the controller could not add %s: %s", need.file, type(info) == "table" and info.Value or "")
-    end
     d:resolve(added)
   end)
   return d
@@ -421,7 +457,7 @@ function Companions:setup(needs, options)
     id = spare(need, options.spares, taken)
     if id then
       taken[id] = true
-      if connect(need, id) then
+      if connect(need, id, true) then
         count("spares")
         setUp[#setUp + 1] = need.key
         if options.renameSpares then
@@ -462,7 +498,7 @@ function Companions:setup(needs, options)
         -- An earlier add for this binding answered late and took it while this one was asked for.
         log:warn("Companions: binding %s was taken already; %s is left bound to nothing", need.binding, added.id)
         count("failed")
-      elseif connect(need, added.id) then
+      elseif connect(need, added.id, true) then
         count("added")
         setUp[#setUp + 1] = need.key
       else

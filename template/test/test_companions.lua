@@ -1274,4 +1274,113 @@ result = run({ keyed(5012, "porch") })
 T.eq("one still bound is kept", result and result.kept, 1)
 T.eq("and takes the key too", persist:get("Companions"), { ["5012"] = { id = 500, key = "porch" } })
 
+-- A garage door: its close relay and closed contact beside the relay it is set up by, and settings of its own.
+local DOOR = { ["Number of Relays"] = "2", ["Relay Configuration"] = "Pulse" }
+local function door()
+  local garage = need(5012, "Garage Door")
+  garage.more = {
+    { binding = 5013, consumer = 5003, class = "RELAY" },
+    { binding = 5014, consumer = 5004, class = "CONTACT_SENSOR" },
+  }
+  garage.properties = DOOR
+  return garage
+end
+--- What the door's companion is bound to, by its own binding.
+local function doorBindings(id)
+  return {
+    C4:GetBoundProviderDevice(id, 5002),
+    C4:GetBoundProviderDevice(id, 5003),
+    C4:GetBoundProviderDevice(id, 5004),
+  }
+end
+local sendToDevice = C4.SendToDevice
+local set, boundWhenSet = {}, nil
+function C4:SendToDevice(id, command, params)
+  if command == "UPDATE_PROPERTY" then
+    set[params.Name] = params.Value
+    boundWhenSet = boundWhenSet or C4:GetBoundProviderDevice(id, 5002) ~= 0
+  end
+  return sendToDevice(self, id, command, params)
+end
+
+T.section("A need's properties are set before its companion is bound, and all its connections are made")
+for _, late in ipairs({ false, true }) do
+  project()
+  set, boundWhenSet = {}, nil
+  companions:setup({ door() })
+  if late then
+    ShimFireTimers()
+  end
+  ShimAnswerAdds()
+  ShimFireTimers()
+  local when = late and "added after its timeout" or "added in time"
+  T.eq(when .. ": its properties are set", set, DOOR)
+  T.eq(when .. ": nothing was bound yet", boundWhenSet, false)
+  T.eq(when .. ": every connection is made", doorBindings(consumerOf(5012)), { ME, ME, ME })
+end
+
+T.section("A spare takes the properties and connections, and keeps a connection it has")
+project({ [500] = existing("Garage Door", KITCHEN) })
+Bind(OTHER_HUB, 7000, 500, 5004, "CONTACT_SENSOR")
+set = {}
+result = run({ door() }, { spares = "named" })
+T.eq("it is a spare", result and { result.spares, result.failed }, { 1, 0 })
+T.eq("its properties are set", set, DOOR)
+T.eq("its own contact stays", doorBindings(500), { ME, ME, OTHER_HUB })
+
+T.section("A companion bound again keeps its settings, and gets the connections it lost")
+C4:Unbind(500, 5002)
+C4:Unbind(500, 5003)
+set = {}
+result = run({ door() })
+T.eq("it is bound again", result and result.rebound, 1)
+T.eq("no property is set", set, {})
+T.eq("its connections are back", doorBindings(500), { ME, ME, OTHER_HUB })
+
+T.section("A companion still on its binding is left as it is")
+C4:Unbind(500, 5003)
+result = run({ door() })
+T.eq("it is kept", result and result.kept, 1)
+T.eq("a connection someone removed stays removed", doorBindings(500), { ME, 0, OTHER_HUB })
+
+T.section("A connection that does not hold counts as failed")
+project()
+local bind = Bind
+function Bind(provider, providerBinding, ...)
+  if providerBinding ~= 5013 then
+    return bind(provider, providerBinding, ...)
+  end
+end
+result = run({ door() })
+Bind = bind
+T.eq("it is failed", result and { result.added, result.failed }, { 0, 1 })
+T.eq("the others are made", doorBindings(consumerOf(5012)), { ME, 0, ME })
+C4.SendToDevice = sendToDevice
+
+T.section("What a failed download leaves is deleted, so the next setup can download it, and a package is not")
+do
+  local addDevice, answer = C4.AddDevice, nil
+  function C4:AddDevice(_, _, _, done)
+    answer = function()
+      done(0, { Name = "error", Value = "Unable to load driver" })
+    end
+  end
+  for _, late in ipairs({ false, true }) do
+    for left, kept in pairs({ [""] = false, ["404: Not Found"] = false, ["PK\3\4 a package"] = true }) do
+      project()
+      ShimFiles("C4Z_ROOT")[LIGHT] = nil
+      companions:setup({ need(5012) })
+      if late then
+        ShimFireTimers()
+      end
+      ShimFiles("C4Z_ROOT")[LIGHT] = left
+      answer()
+      local when = late and "answered after its timeout" or "answered in time"
+      T.eq(string.format("%s: '%s'", when, left:sub(1, 2)), ShimFiles("C4Z_ROOT")[LIGHT], kept and left or nil)
+    end
+  end
+  C4.AddDevice = addDevice
+  ShimFiles("C4Z_ROOT")[LIGHT] = nil
+end
+
 T.finish()
