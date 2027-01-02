@@ -1,0 +1,23 @@
+    <!-- lib.lock: the Lock proxy's capabilities. The library re-sends those that depend on the adapter at start
+         (has_internal_history, max_users and the user capabilities), so these are what a driver without them has. -->
+    <is_management_only>False</is_management_only>
+    <has_admin_code>False</has_admin_code>
+    <has_schedule_lockout>False</has_schedule_lockout>
+    <has_auto_lock_time>False</has_auto_lock_time>
+    <has_log_item_count>False</has_log_item_count>
+    <has_lock_modes>False</has_lock_modes>
+    <has_log_failed_attempts>False</has_log_failed_attempts>
+    <has_wrong_code_attempts>False</has_wrong_code_attempts>
+    <has_shutout_timer>False</has_shutout_timer>
+    <has_language>False</has_language>
+    <has_volume>False</has_volume>
+    <has_one_touch_locking>False</has_one_touch_locking>
+    <has_daily_schedule>False</has_daily_schedule>
+    <has_date_range_schedule>False</has_date_range_schedule>
+    <has_settings>False</has_settings>
+    <has_custom_settings>False</has_custom_settings>
+    <has_internal_history>False</has_internal_history>
+    <max_users>0</max_users>
+    <can_edit_user>False</can_edit_user>
+    <can_edit_user_pin>False</can_edit_user_pin>
+    <can_add_remove_user>False</can_add_remove_user>

@@ -1,0 +1,108 @@
+<devicedata>
+  <name>Example Lock</name>
+  <version/>
+  <manufacturer>Finite Labs</manufacturer>
+  <model>Example Lock</model>
+  <creator>Finite Labs</creator>
+  <control>lua_gen</control>
+  <driver>DriverWorks</driver>
+  <copyright>Copyright 2026 Finite Labs, LLC. Licensed under the GNU AGPL-3.0.</copyright>
+  <created>01/01/2026 12:00:00 PM</created>
+  <modified/>
+  <minimum_os_version>3.3.0</minimum_os_version>
+  <composer_categories>
+    <category>Locks</category>
+  </composer_categories>
+  <conditionals/>
+  <events/>
+  <config>
+    <script file="driver.lua" jit="1"/>
+    <documentation file="www/documentation/index.html"/>
+    <properties>
+      <!-- #ifdef DRIVERCENTRAL -->
+      <property>
+        <name>Cloud Settings</name>
+        <type>LABEL</type>
+        <default>Cloud Settings</default>
+      </property>
+      <property>
+        <name>Cloud Status</name>
+        <default/>
+        <type>STRING</type>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Automatic Updates</name>
+        <type>LIST</type>
+        <items>
+          <item>Off</item>
+          <item>On</item>
+        </items>
+        <default>On</default>
+      </property>
+      <!-- #endif -->
+      <property>
+        <name>Driver Settings</name>
+        <type>LABEL</type>
+        <default>Driver Settings</default>
+      </property>
+      <property>
+        <name>Driver Status</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Driver Version</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+      </property>
+      <property>
+        <name>Log Level</name>
+        <type>DYNAMIC_LIST</type>
+        <default>3 - Info</default>
+      </property>
+      <property>
+        <name>Log Mode</name>
+        <type>LIST</type>
+        <default>Off</default>
+        <items>
+          <item>Off</item>
+          <item>Print</item>
+          <item>Log</item>
+          <item>Print and Log</item>
+        </items>
+      </property>
+      <property>
+        <name>Lock Settings</name>
+        <type>LABEL</type>
+        <default>Lock Settings</default>
+      </property>
+      <!-- #embed ../../src/lib/lock/xml/properties.xml -->
+      <!-- #embed ../../src/lib/lock/xml/lock-code.xml -->
+      <!-- #embed ../../src/lib/lock/xml/manage.xml -->
+      <!-- #ifdef DRIVERCENTRAL -->
+      <property>
+        <name>Support Code</name>
+        <type>STRING</type>
+        <default/>
+        <description>Enter only a code from Finite Labs support. It opens the Lua window for an hour.</description>
+        <password>true</password>
+      </property>
+      <!-- #endif -->
+    </properties>
+    <commands/>
+    <actions/>
+  </config>
+  <capabilities>
+    <!-- #embed ../../src/lib/lock/xml/capabilities.xml -->
+  </capabilities>
+  <proxies>
+    <proxy proxybindingid="5001" primary="True" name="Example Lock">lock</proxy>
+  </proxies>
+  <connections>
+    <!-- #embed ../../src/lib/lock/xml/connection.xml -->
+    <!-- #embed ../../src/lib/lock/xml/relay.xml -->
+  </connections>
+</devicedata>

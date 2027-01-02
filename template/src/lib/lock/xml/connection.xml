@@ -1,0 +1,15 @@
+    <!-- lib.lock: the Lock proxy's binding, 5001 (a profile.proxy other than 5001 writes its own). -->
+    <connection>
+      <id>5001</id>
+      <facing>6</facing>
+      <connectionname>Lock</connectionname>
+      <type>2</type>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>False</linelevel>
+      <classes>
+        <class><classname>LOCK</classname></class>
+      </classes>
+      <hidden>True</hidden>
+    </connection>

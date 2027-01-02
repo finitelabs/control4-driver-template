@@ -1,0 +1,15 @@
+      <!-- lib.lock: Manage Lock's properties, for an adapter with users: what Users holds, and the last change. -->
+      <property>
+        <name>User Codes</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Checking</default>
+        <tooltip>Whether this lock's users can be seen and changed from Control4, and how many there are.</tooltip>
+      </property>
+      <property>
+        <name>Last Command Result</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default />
+        <tooltip>What the last user change from Manage Lock did, or why it was refused.</tooltip>
+      </property>

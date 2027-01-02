@@ -1,0 +1,8 @@
+      <!-- lib.lock: the Lock Code, for profile.commandCode: sent with each command, and never logged or shown. -->
+      <property>
+        <name>Lock Code</name>
+        <type>STRING</type>
+        <password>true</password>
+        <default />
+        <tooltip>Optional. The code the lock needs to lock or unlock. Leave it empty if it needs none, or to use the default code the lock's system keeps.</tooltip>
+      </property>

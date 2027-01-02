@@ -37,6 +37,9 @@ EXAMPLE_LIGHT_RIGS = ROOT / "example-driver" / "test" / "light_rigs.lua"
 # example_thermostat is an adapter over lib.thermostat, so only a render with the thermostat token gets it, and its rig.
 EXAMPLE_THERMOSTAT = "example_thermostat"
 EXAMPLE_THERMOSTAT_RIGS = ROOT / "example-driver" / "test" / "thermostat_rigs.lua"
+# example_lock is an adapter over lib.lock, so only a render with the lock token gets it, and its rig.
+EXAMPLE_LOCK = "example_lock"
+EXAMPLE_LOCK_RIGS = ROOT / "example-driver" / "test" / "lock_rigs.lua"
 RENDERS = ROOT / "tests" / "template-renders"
 INVALID = RENDERS / "invalid"
 FIXTURES = RENDERS / "fixtures.yml"
@@ -93,13 +96,15 @@ def add_example(name, directory):
     """A render has no driver to build; example-driver/, outside template/ so never rendered, is one."""
     drivers = Path(directory) / "drivers"
     tokens = str(answers(RENDERS / f"{name}.yml").get("vendor_modules", "")).split()
-    light, thermostat = "light" in tokens, "thermostat" in tokens
-    skip = [n for n, on in ((EXAMPLE_LIGHT, light), (EXAMPLE_THERMOSTAT, thermostat)) if not on]
+    light, thermostat, lock = "light" in tokens, "thermostat" in tokens, "lock" in tokens
+    skip = [n for n, on in ((EXAMPLE_LIGHT, light), (EXAMPLE_THERMOSTAT, thermostat), (EXAMPLE_LOCK, lock)) if not on]
     shutil.copytree(EXAMPLE_DRIVERS, drivers, ignore=shutil.ignore_patterns(*skip) if skip else None)
     if light:
         shutil.copy(EXAMPLE_LIGHT_RIGS, Path(directory) / "test" / "light_rigs.lua")
     if thermostat:
         shutil.copy(EXAMPLE_THERMOSTAT_RIGS, Path(directory) / "test" / "thermostat_rigs.lua")
+    if lock:
+        shutil.copy(EXAMPLE_LOCK_RIGS, Path(directory) / "test" / "lock_rigs.lua")
     variants = RENDERS / f"{name}.example-variants.json"
     if variants.exists():
         shutil.copy(variants, drivers / "example" / "variants.json")
@@ -262,6 +267,16 @@ def check_contributing(data, directory):
         problems.append(
             f"CONTRIBUTING.md's Writing a Thermostat Driver section is {'there' if has else 'missing'} with the thermostat token {'on' if thermostat else 'off'}"
         )
+    lock = "lock" in str(data.get("vendor_modules", "")).split()
+    has = "\n## Writing a Lock Driver\n" in text
+    if has != lock:
+        problems.append(
+            f"CONTRIBUTING.md's Writing a Lock Driver section is {'there' if has else 'missing'} with the lock token {'on' if lock else 'off'}"
+        )
+    # A section spliced in twice repeats its heading, and its anchor then links to the first.
+    headings = re.findall(r"^#{2,6} .+$", text, re.M)
+    for heading in sorted({h for h in headings if headings.count(h) > 1}):
+        problems.append(f"CONTRIBUTING.md repeats the heading {heading!r}")
     # A file the list leaves out is taken for the repo's own, and an edit to it there conflicts at the next update.
     managed = text.split("### What's Managed by the Template\n", 1)[-1].split("\n### ", 1)[0]
     named = set(re.findall(r"`([^`\n]+)`", managed))
