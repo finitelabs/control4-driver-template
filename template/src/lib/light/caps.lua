@@ -47,6 +47,7 @@ local PROFILE_BOOLEANS = {
   flash = true,
   extras = true,
   loadGroups = true,
+  multiClick = true,
 }
 
 local PROFILE_FIELDS = { api = true, proxy = true, links = true, cct = true, maxMs = true }
@@ -207,6 +208,7 @@ local IN_DRIVER_XML = {
   flash = "disable_flash",
   extras = "has_extras",
   loadGroups = "load_group_support",
+  multiClick = "multi_click",
   maxMs = "brightness_rate_max",
 }
 
@@ -284,6 +286,7 @@ function Caps.fromDriverXml(given, read)
   p.flash = not flag("disable_flash")
   p.extras = flag("has_extras")
   p.loadGroups = flag("load_group_support")
+  p.multiClick = flag("multi_click")
   p.maxMs = tonumber(read("brightness_rate_max"))
   if p.maxMs == nil then
     errors[#errors + 1] = "driver.xml's brightness_rate_max must be a whole number of ms"
@@ -788,7 +791,7 @@ function Caps.expected(profile)
     row("cold_start", "False"),
     row("hide_proxy_properties", "False"),
     row("hide_proxy_events", "False"),
-    row("multi_click", "False"),
+    row("multi_click", bool(profile.multiClick)),
     row("supports_broadcast_scenes", "False"),
     row("supports_multichannel_scenes", "False"),
     row("load_group_support", bool(profile.loadGroups)),
