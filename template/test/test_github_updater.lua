@@ -153,6 +153,7 @@ do
     end, function(err)
       downloadError = err
     end)
+  ShimFireTimers()
   tcp.restore()
 
   T.check(
@@ -398,6 +399,7 @@ do
   local tcp = F.captureTcpClient()
 
   updater:updateAll("example-org/example", { COMPANION_A, RUNNING, COMPANION_B }, false, false)
+  ShimFireTimers()
 
   tcp.restore()
 
@@ -474,12 +476,80 @@ do
     return table.concat(names, ", ")
   end
 
+  T.section("the updates wait five minutes, for Director to save a property just changed")
+  do
+    local tcp = F.captureTcpClient()
+    local waits, setTimer = {}, SetTimer
+    SetTimer = function(id, ms, callback, ...)
+      waits[#waits + 1] = ms
+      return setTimer(id, ms, callback, ...)
+    end
+    local updated
+    updater:updateAll("example-org/example", { COMPANION_A, RUNNING, COMPANION_B }, false, false):next(function(names)
+      updated = names
+    end)
+    SetTimer = setTimer
+    T.eq("one wait for all of them", waits, { 5 * 60 * 1000 })
+    T.eq("the files are in the store at once", ShimFiles("C4Z_ROOT")[COMPANION_A], "payload")
+    T.eq("nothing is sent before it ends", #tcp.writes, 0)
+    T.eq("updateAll is not done before it ends", updated, nil)
+    ShimFireTimers()
+    T.eq("all are sent after it", sentNames(tcp), COMPANION_A .. ", " .. COMPANION_B .. ", " .. RUNNING)
+    tcp.restore()
+
+    tcp = F.captureTcpClient()
+    waits = {}
+    SetTimer = function(id, ms, callback, ...)
+      waits[#waits + 1] = ms
+      return setTimer(id, ms, callback, ...)
+    end
+    local done = {}
+    for i, name in ipairs({ RUNNING, COMPANION_A, COMPANION_A }) do
+      InstallDrivers({ { name = name, body = "payload " .. i } }):next(function(names)
+        done[i] = names[1]
+      end)
+    end
+    SetTimer = setTimer
+    T.eq("calls during the wait join it", #waits, 1)
+    ShimFireTimers()
+    T.eq("each file is sent once, the running driver last", sentNames(tcp), COMPANION_A .. ", " .. RUNNING)
+    T.eq("every call is answered", done, { RUNNING, COMPANION_A, COMPANION_A })
+    local create, refused = C4.CreateTCPClient, {}
+    C4.CreateTCPClient = function()
+      error("no client", 0)
+    end
+    for i = 1, 2 do
+      InstallDrivers({ { name = COMPANION_B, body = "payload " .. i } }):next(nil, function(err)
+        refused[i] = err
+      end)
+    end
+    ShimFireTimers()
+    C4.CreateTCPClient = create
+    T.eq("a failed update rejects every call that joined it", refused, { "no client", "no client" })
+    InstallDrivers({ { name = COMPANION_B, body = "payload" } })
+    ShimFireTimers()
+    T.eq("a call after it waits and is sent itself", #tcp.writes, 3)
+    tcp.restore()
+
+    local inProject = C4.GetDevicesByC4iName
+    C4.GetDevicesByC4iName = function()
+      return {}
+    end
+    updated = nil
+    InstallDrivers({ { name = COMPANION_A, body = "payload" } }):next(function(names)
+      updated = names
+    end)
+    C4.GetDevicesByC4iName = inProject
+    T.eq("a file no device uses has no wait", updated, { COMPANION_A })
+  end
+
   T.section("each update waits for Director's reply")
   local tcp = F.captureTcpClient({ holdReplies = true })
   local result = {}
   updater:updateAll("example-org/example", { COMPANION_A, RUNNING, COMPANION_B }, false, false):next(function(updated)
     result.updated = updated
   end)
+  ShimFireTimers()
   T.eq("only the first update is sent before a reply", sentNames(tcp), COMPANION_A)
   T.check("updateAll waits while companions are pending", result.updated == nil)
   tcp.reply()
@@ -498,6 +568,7 @@ do
   updater:updateAll("example-org/example", { COMPANION_A, COMPANION_B }, false, false):next(function(updated)
     result.updated = updated
   end)
+  ShimFireTimers()
   tcp.reply()
   T.check("updateAll waits for the last companion", result.updated == nil)
   tcp.reply()
@@ -589,6 +660,7 @@ do
     end, function(err)
       result.err = err
     end)
+    ShimFireTimers()
     tcp.restore()
     result.sent = #tcp.writes
     return result

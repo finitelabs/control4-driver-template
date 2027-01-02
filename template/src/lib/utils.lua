@@ -111,7 +111,15 @@ function UnlockC4ZRoot()
   end)
 end
 
---- Gets the version of a driver from its driver.xml file.
+--- Returns a driver version as a number. Versions are build dates, such as 20261125.
+--- @param version string|nil
+--- @return number|nil
+local function versionNumber(version)
+  return tonumber(string.match(tostring(version or ""), "^%d+$") or "")
+end
+
+--- Gets the version of a driver from its driver.xml file, or the oldest version a device of it runs, if that is older:
+--- adding a device unpacks a newer file from the driver store while the others still run the old one.
 --- @param filename string The filename of the driver.
 --- @return string|nil version The version of the driver, or nil if not found.
 function GetDriverVersion(filename)
@@ -127,7 +135,14 @@ function GetDriverVersion(filename)
     UnlockC4ZRoot()
     C4:FileSetDir("C4Z_ROOT", basename)
   end
-  return Select(ParseXml(FileRead("driver.xml")) or {}, "devicedata", "version") or nil
+  local oldest = Select(ParseXml(FileRead("driver.xml")) or {}, "devicedata", "version") or nil
+  for id in pairs(C4:GetDevicesByC4iName(filename) or {}) do
+    local running = C4:GetDeviceData(tointeger(id), "version")
+    if (versionNumber(running) or math.huge) < (versionNumber(oldest) or 0) then
+      oldest = running
+    end
+  end
+  return oldest
 end
 
 --- Writes a file in the current FileSetDir folder and reports whether it reads back. The vendored FileWrite returns
@@ -216,13 +231,6 @@ end
 -- The folder in a host's package where `make package` puts the drivers it embeds.
 local EMBEDDED_DIR = "c4z"
 
---- Returns a driver version as a number. Versions are build dates, such as 20261125.
---- @param version string|nil
---- @return number|nil
-local function versionNumber(version)
-  return tonumber(string.match(tostring(version or ""), "^%d+$") or "")
-end
-
 --- Returns the contents to install for a package, or nil when there is nothing to install. A store copy with no readable
 --- version is left alone unless preparing for first use.
 --- @param package DriverPackage
@@ -267,32 +275,25 @@ local function writePackages(packages)
   return written
 end
 
---- Installs drivers the same way an update in Composer does. Each package is written to the controller's driver store,
---- then Director is asked (on port 5020) to update the project's devices that use each file. A package with no body is
---- the embedded copy. Install it when missing, when older, or on first use if the store version is unknown
---- and the embedded version is known. A file being replaced is first copied to `<name>.bak` in
---- the store. If the new file doesn't read back, the old contents are put back and nothing is sent to Director; the
---- copy is kept, and the error names it, only when the old contents don't read back either. Director is
---- asked about one file at a time, because it drops requests still queued on a closed socket. An update that fails
---- stops the rest, and a later run asks about them again: GetDriverVersion keeps reporting the old version until
---- Director updates the project. This driver's own file goes last, because updating it reloads this driver. Leaves the
---- current folder set to the driver store, as GetDriverVersion does.
---- @param packages DriverPackage[]
---- @return Deferred<string[], string> installed Resolves with the files written, after Director answers each update or
---- after this driver's own update is sent.
-function InstallDrivers(packages)
-  local ok, written = pcall(writePackages, packages)
-  if not ok then
-    log:error("Couldn't install drivers: %s", written)
-    return reject(written)
-  end
+-- An update rebuilds an item's properties from what Director last saved, and nothing tells a driver when that was. It
+-- is usually within two or three minutes of a change, though one took over six.
+local SAVE_WAIT_MS = 5 * 60 * 1000
 
+-- The update waiting for SAVE_WAIT_MS to pass: the files to ask Director about, and what every call that added some
+-- waits for.
+--- @type { files: string[], done: Deferred<nil, string> }|nil
+local pendingUpdate
+
+--- Asks Director to update the project's devices that use each file, one file at a time, this driver's own last.
+--- @param files string[]
+--- @return Deferred<nil, string> updated
+local function updateProject(files)
   local ownFilename = C4.GetDriverFileName and C4:GetDriverFileName()
   local order, own = {}, nil
-  for _, filename in ipairs(written) do
+  for _, filename in ipairs(files) do
     if filename == ownFilename then
       own = filename
-    elseif not IsEmpty(C4:GetDevicesByC4iName(filename) or {}) then
+    else
       table.insert(order, filename)
     end
   end
@@ -300,12 +301,12 @@ function InstallDrivers(packages)
     table.insert(order, own)
   end
 
-  --- @type Deferred<string[], string>
+  --- @type Deferred<nil, string>
   local d = deferred.new()
   local function send(index)
     local filename = order[index]
     if filename == nil then
-      return d:resolve(written)
+      return d:resolve(nil)
     end
     log:info("Updating the project's %s", filename)
     C4:CreateTCPClient()
@@ -314,7 +315,7 @@ function InstallDrivers(packages)
         client:ReadUntil("\0")
         if filename == own then
           -- Updating this driver reloads it, usually before Director replies.
-          d:resolve(written)
+          d:resolve(nil)
         end
       end)
       :OnRead(function(client)
@@ -331,6 +332,63 @@ function InstallDrivers(packages)
   end
   send(1)
   return d
+end
+
+--- Installs drivers the same way an update in Composer does. Each package is written to the controller's driver store,
+--- then Director is asked (on port 5020) to update the project's devices that use each file. A package with no body is
+--- the embedded copy. Install it when missing, when older, or on first use if the store version is unknown
+--- and the embedded version is known. A file being replaced is first copied to `<name>.bak` in
+--- the store. If the new file doesn't read back, the old contents are put back and nothing is sent to Director; the
+--- copy is kept, and the error names it, only when the old contents don't read back either. Director is
+--- asked about one file at a time, because it drops requests still queued on a closed socket. An update that fails
+--- stops the rest, and a later run asks about them again: GetDriverVersion keeps reporting the old version until
+--- Director updates the project. This driver's own file goes last, because updating it reloads this driver. Leaves the
+--- current folder set to the driver store, as GetDriverVersion does.
+---
+--- Director is asked SAVE_WAIT_MS after the files are written. A property changed late in the wait, or saved slowly, can
+--- still go back to its older value. A call during the wait joins the update already waiting. With no device to update
+--- there is no wait.
+--- @param packages DriverPackage[]
+--- @return Deferred<string[], string> installed Resolves with the files written, after Director answers each update or
+--- after this driver's own update is sent.
+--- @return string[]|nil written The files written, at once. Nil when writing failed.
+function InstallDrivers(packages)
+  local ok, written = pcall(writePackages, packages)
+  if not ok then
+    log:error("Couldn't install drivers: %s", written)
+    return reject(written)
+  end
+
+  local ownFilename = C4.GetDriverFileName and C4:GetDriverFileName()
+  local files = {}
+  for _, filename in ipairs(written) do
+    if filename == ownFilename or not IsEmpty(C4:GetDevicesByC4iName(filename) or {}) then
+      table.insert(files, filename)
+    end
+  end
+  if IsEmpty(files) then
+    return resolve(written), written
+  end
+  if pendingUpdate == nil then
+    local queued = {}
+    pendingUpdate = {
+      files = queued,
+      done = delay(SAVE_WAIT_MS):next(function()
+        pendingUpdate = nil
+        return updateProject(queued)
+      end),
+    }
+  end
+  local waiting = TableReverse(pendingUpdate.files)
+  for _, filename in ipairs(files) do
+    if waiting[filename] == nil then
+      table.insert(pendingUpdate.files, filename)
+    end
+  end
+  log:info("Updating the project's %s within %d s", table.concat(files, ", "), SAVE_WAIT_MS / 1000)
+  return pendingUpdate.done:next(function()
+    return written
+  end), written
 end
 
 --- What a send's trace shows in place of parameters that hold a secret.

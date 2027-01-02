@@ -528,8 +528,9 @@ local function store(opts)
 end
 
 --- @param capture table
---- @return integer count The update requests sent for the companion's file.
+--- @return integer count The update requests sent for the companion's file, once the install's wait is over.
 local function updatesSent(capture)
+  ShimFireTimers()
   local count = 0
   for _, write in ipairs(capture.writes) do
     if write:find("UpdateProjectC4i", 1, true) and write:find(LIGHT, 1, true) then
